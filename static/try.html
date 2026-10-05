@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>试用调教 · 人味擂台</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.try{max-width:70rem;margin:0 auto;padding:2.2rem 1.25rem 5rem}
+.hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(18rem,.85fr);gap:2rem;align-items:end;margin-bottom:1.5rem}
+.eyebrow{font-size:.78rem;letter-spacing:.14em;text-transform:uppercase;color:var(--pick);font-weight:700}
+.hero h1{font-size:clamp(2.1rem,5vw,4.4rem);line-height:1.1;letter-spacing:-.04em;margin:.45rem 0 .9rem;max-width:10em}
+.hero .lead{font-size:1.05rem;max-width:38rem}
+.promise{border:1px solid var(--rule);background:var(--sheet);border-radius:10px;padding:1rem 1.1rem;box-shadow:0 12px 30px rgba(29,36,33,.06)}
+.promise strong{display:block;font-size:1.1rem;margin-bottom:.25rem}.promise p{margin:.35rem 0 0;color:var(--muted);font-size:.88rem}
+.workspace{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(18rem,.85fr);gap:1rem;align-items:start}
+.panel{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:1.2rem 1.25rem}
+.panel h2{margin:.1rem 0 .4rem}.panel > .meta:first-of-type{margin-top:0}
+.toolbar{display:flex;gap:.55rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}.toolbar .solid{min-width:8.5rem}
+#source{min-height:18rem;font-family:var(--serif);font-size:1rem;line-height:1.9;padding:1rem}.counter{font-variant-numeric:tabular-nums}
+.result{margin-top:1rem}.result-copy{font-family:var(--serif);font-size:1rem;line-height:2;white-space:pre-wrap;max-height:26rem;overflow:auto;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:1rem 0}
+.locked{background:var(--paper);border:1px dashed var(--pick);border-radius:8px;padding:.85rem 1rem;margin-top:1rem}.locked b{display:block;font-size:1.02rem}
+.route{display:grid;gap:.65rem}.route a{display:flex;justify-content:space-between;align-items:center;text-decoration:none;background:var(--paper);border:1px solid var(--rule);border-radius:7px;padding:.7rem .8rem;color:var(--ink)}.route a:hover{border-color:var(--pick)}
+.statusline{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin:.4rem 0 .9rem}.statusline b{font-variant-numeric:tabular-nums}
+.algorithm{margin-top:1rem}.algorithm ol{margin:.5rem 0;padding-left:1.3rem}.algorithm li{padding:.22rem 0}.checks{display:flex;gap:.35rem;flex-wrap:wrap;margin-top:.7rem}
+.upload{margin-top:1rem}.upload textarea{min-height:10rem;font-family:var(--serif);line-height:1.8}.check{display:flex;gap:.45rem;align-items:flex-start;color:var(--muted);font-size:.86rem}.check input{margin-top:.35rem}
+.success{color:var(--good)}.error{color:var(--bad)}
+@media(max-width:760px){.try{padding-top:1.3rem}.hero,.workspace{grid-template-columns:1fr;gap:1rem}.hero h1{font-size:2.45rem}.promise{max-width:34rem}.panel{padding:1rem}.toolbar .solid{flex:1}.result-copy{max-height:none}}
+</style>
+</head>
+<body>
+<main class="try">
+  <section class="hero">
+    <div><div class="eyebrow">Condition writing lab · 初版</div>
+      <h1>让 AI 写得更像有人读过、活过。</h1>
+      <p class="lead">贴一段你自己的原文，先看一次“人味调教”的结果。我们保留故事事实和人物关系，只处理现场反应、对话和那些让读者一眼认出 AI 的痕迹。</p></div>
+    <div class="promise"><b>你会得到什么</b><p>一段可直接对照的改写结果。完成少量人工评价，或上传一段你有权使用的小说内容，就能解锁完整算法说明和全文。</p></div>
+  </section>
+
+  <div class="statusline" id="status"></div>
+  <section class="workspace">
+    <div>
+      <div class="panel">
+        <h2>先试一段</h2><p class="meta">建议贴 500–2,000 字的一段正文。默认只保存调教结果，不保存你的原文。</p>
+        <label class="f"><span>你的原文</span><textarea id="source" maxlength="6000" placeholder="把一段小说正文贴在这里……"></textarea></label>
+        <div class="toolbar"><label class="f" style="margin:0;max-width:12rem"><span>题材（可不填）</span><input id="genre" maxlength="40" placeholder="比如：都市言情"></label><span class="grow"></span><span class="meta counter" id="counter">0 / 6000 字</span></div>
+        <label class="check" style="margin-top:.8rem"><input type="checkbox" id="saveInput"><span>我同意将这段原文保存为改进样本。<br><small>不勾选也能试用；保存前请确认你拥有内容权利或获得了授权。</small></span></label>
+        <div class="toolbar"><button class="solid" id="run" disabled>开始调教</button><span class="meta" id="runHint"></span></div>
+      </div>
+      <div class="panel result" id="result" hidden>
+        <div class="statusline"><h2 style="margin:0">试用结果</h2><span class="pill good" id="resultTag">已生成</span><span class="grow"></span><button class="ghost" id="unlock" hidden>查看完整结果</button></div>
+        <div class="result-copy" id="preview"></div>
+        <div class="locked" id="locked"><b>先看到了方向，完整调教算法还差一步</b><p class="meta" id="lockText">完成人工评价或上传一段你有权使用的内容，就能解锁全文、四步条件算法和检查清单。</p>
+          <div class="route"><a href="/read"><span>去做人工评价 <small class="meta">用读者判断帮助算法迭代</small></span><b>→</b></a><a href="#upload" id="jumpUpload"><span>上传自己的小说 <small class="meta">确认权利后立即获得权益</small></span><b>→</b></a></div></div>
+        <div class="algorithm" id="algorithm" hidden></div>
+      </div>
+    </div>
+    <aside class="panel upload" id="upload">
+      <h2>用你的内容换完整权益</h2><p class="meta">上传不会公开展示。管理员审核后再用于人工抽样、训练数据或后续版本评测；你可以只上传愿意贡献的一段。</p>
+      <label class="f"><span>标题（可不填）</span><input id="title" maxlength="80" placeholder="例如：第一章片段"></label>
+      <label class="f"><span>题材（可不填）</span><input id="uploadGenre" maxlength="40" placeholder="例如：悬疑"></label>
+      <label class="f"><span>可贡献的正文</span><textarea id="uploadContent" maxlength="30000" placeholder="至少 500 字"></textarea></label>
+      <label class="check"><input type="checkbox" id="rights"><span>我确认这是我创作的内容，或我已经获得了使用和评测授权。</span></label>
+      <button class="solid" id="uploadBtn" style="margin-top:.8rem">提交并解锁</button><p class="meta" id="uploadMsg"></p>
+    </aside>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+<script>
+header("/try");
+let CFG = null, current = null, reward = null;
+const nChars = s => (s || "").replace(/\s/g, "").length;
+function paintStatus(){
+  if(!reward) return;
+  const unlocked = reward.unlocked;
+  $("#status").innerHTML = unlocked ? `<span class="pill good">完整权益已解锁</span><b>可以查看完整算法和全文</b>`
+    : `<span class="pill pending">试用中</span><span>人工评价 <b>${reward.ratings} / ${reward.ratings_required}</b>，上传内容 <b>${reward.uploads}</b> 次</span><span class="meta">今日还可试用 ${Math.max(0, reward.trial_limit_per_day - reward.trial_count_today)} 次</span>`;
+  $("#runHint").textContent = reward.trial_count_today >= reward.trial_limit_per_day ? "今日试用次数已用完" : "原文默认不保存";
+  $("#run").disabled = reward.trial_count_today >= reward.trial_limit_per_day || nChars($("#source").value) < CFG.trial.min_chars;
+}
+function paintAlgorithm(a, content){
+  $("#algorithm").hidden = false;
+  $("#algorithm").innerHTML = `<h3>${esc(a.title)}</h3><p>${esc(a.summary)}</p><ol>${a.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol><div class="checks">${a.checks.map(x => `<span class="pill">✓ ${esc(x)}</span>`).join("")}</div><details><summary>复制完整算法模板</summary><pre class="prompt">${esc(a.prompt_template)}</pre><p class="meta">建议参数：temperature ${a.settings.temperature}，输入上限 ${a.settings.input_limit} 字，输出参考 ${a.settings.recommended_output_chars} 字。</p></details><h3>完整改写</h3><div class="result-copy">${esc(content)}</div>`;
+  $("#locked").hidden = true; $("#unlock").hidden = true;
+}
+async function refresh(){ CFG = await api("/api/growth"); reward = CFG.reward; paintStatus(); if(current && reward.unlocked) await unlock(); }
+async function unlock(){ if(!current) return; try{ const r = await api(`/api/trials/${current}`); paintAlgorithm(r.algorithm, r.content); }catch(e){ if(e.status !== 403) toast(e.message); } }
+$("#source").addEventListener("input", () => { const n = nChars($("#source").value); $("#counter").textContent = `${n} / ${CFG?.trial.max_chars || 6000} 字`; paintStatus(); });
+$("#run").addEventListener("click", async () => { const b = $("#run"); b.disabled = true; b.textContent = "正在调教…"; try{ const r = await api("/api/trial", {method:"POST", body:{source:$("#source").value, genre:$("#genre").value, save_input:$("#saveInput").checked}}); current = r.id; try{sessionStorage.setItem("rw_trial", current)}catch(e){} $("#result").hidden = false; $("#preview").textContent = r.preview; $("#locked").hidden = !!r.reward.unlocked; reward = r.reward; paintStatus(); if(reward.unlocked) await unlock(); $("#result").scrollIntoView({behavior:"smooth", block:"start"}); }catch(e){ toast(e.message); }finally{ b.textContent = "开始调教"; paintStatus(); } });
+$("#unlock").addEventListener("click", unlock);
+$("#uploadBtn").addEventListener("click", async () => { const b = $("#uploadBtn"), msg = $("#uploadMsg"); b.disabled = true; msg.textContent = "正在提交…"; try{ const r = await api("/api/contributions", {method:"POST", body:{title:$("#title").value, genre:$("#uploadGenre").value, content:$("#uploadContent").value, rights_confirmed:$("#rights").checked}}); reward = r.reward; msg.className = "success"; msg.textContent = `已收到 ${r.chars} 字，完整权益已解锁。`; paintStatus(); if(current) await unlock(); }catch(e){ msg.className = "error"; msg.textContent = e.message; }finally{ b.disabled = false; } });
+(async () => { try{ CFG = await api("/api/growth"); reward = CFG.reward; let saved = ""; try{saved = sessionStorage.getItem("rw_trial") || ""}catch(e){} current = saved; paintStatus(); if(current && reward.unlocked) await unlock(); }catch(e){ toast(e.message); } })();
+</script>
+</body>
+</html>

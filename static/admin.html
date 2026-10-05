@@ -87,7 +87,7 @@ let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = nul
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
 let VIEW = 0;
 const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
-const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","日志"]];
+const TABS = [["variants","写法"],["growth","增长闭环"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","日志"]];
 
 async function load(){
   const my = ++VIEW;
@@ -106,7 +106,7 @@ function paintTabs(){
 }
 function render(){
   VIEW++;
-  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport, logs: rLogs}[tab];
+  const f = {variants: rVariants, growth: rGrowth, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport, logs: rLogs}[tab];
   return f();
 }
 // 重新拉概览：只重画写法和任务两页（别的页有输入框，重画会丢掉正在填的内容）
@@ -417,6 +417,22 @@ function rExport(){
     <div class="card"><p>公开数据（只包含已下线的文章）任何人都能从排行榜页面下载。想公开一批文章的结果，就到「文章」里把它们下线。</p></div>`;
 }
 
+/* ---------- 增长闭环 ---------- */
+async function rGrowth(){
+  const my = ++VIEW;
+  const r = await aapi("/api/admin/contributions");
+  if(my !== VIEW) return;
+  const g = OV.growth || {};
+  const metric = (label, value, note) => `<div class="card"><span class="meta">${label}</span><b style="display:block;font-size:1.45rem">${value ?? "—"}</b><span class="meta">${note}</span></div>`;
+  $("#body").innerHTML = `<p class="lead">试用把目标用户带进来，人工评价和授权上传把他们变成共创者。这里看转化信号和待审核素材，不把上传内容直接公开。</p>
+    <div class="row" style="grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))">
+      ${metric("试用次数", g.trials, "总生成次数")}${metric("试用用户", g.trial_participants, "至少试用过一次")}
+      ${metric("评价解锁", g.rating_unlocks, "达到评价门槛的读者")}${metric("上传贡献者", g.contributors, "未被拒绝的贡献者")}${metric("待审核", g.pending_contributions, "需要确认授权和用途")}
+    </div>
+    <div class="card"><h2 style="margin-top:0">上传内容审核</h2><p class="meta">只有用户确认有权使用的内容才会进入这里。接受后可导出用于人工抽样、训练数据和下一轮算法评测；拒绝后不会计入用户权益。</p>
+      <div id="contribs">${r.items.map(x => `<article class="card" style="margin:.6rem 0;background:var(--paper)"><div class="btns"><b>#${x.id} ${esc(x.title || "未命名片段")}</b><span class="pill">${esc(x.genre || "未分类")}</span><span class="pill ${x.status === "accepted" ? "good" : x.status === "rejected" ? "bad" : "pending"}">${x.status === "accepted" ? "已接受" : x.status === "rejected" ? "已拒绝" : "待审核"}</span><span class="meta">${x.content.replace(/\s/g, "").length} 字 · ${esc(x.created_at || "")}</span><span class="grow"></span>${x.status === "pending" ? `<button class="ghost" data-contrib="${x.id}" data-to="accepted">接受</button><button class="link danger" data-contrib="${x.id}" data-to="rejected">拒绝</button>` : ""}</div><details><summary class="meta">查看正文（管理员可见）</summary><div class="excerpt" style="max-height:18rem;white-space:pre-wrap">${esc(x.content)}</div></details></article>`).join("") || '<p class="meta">还没有上传贡献。</p>'}</div></div>`;
+}
+
 /* ---------- 日志 ---------- */
 const LF = {level: "all", q: ""};
 let LOGS = [];
@@ -473,6 +489,7 @@ document.addEventListener("click", async e => {
       toast(`已撤下，下线了 ${r.texts} 篇文章`); await load(); return;
     }
     if(b.dataset.lf){ LF.level = b.dataset.lf; document.querySelectorAll("[data-lf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintLogs(); return; }
+    if(b.dataset.contrib){ await aapi(`/api/admin/contributions/${b.dataset.contrib}`, {method:"POST", body:{status:b.dataset.to}}); toast(b.dataset.to === "accepted" ? "已接受，用户权益继续有效" : "已拒绝，用户权益已收回"); await load(); tab = "growth"; await render(); return; }
     if(b.id === "logRefresh"){ await rLogs(); return; }
     if(b.dataset.vf){ VF.status = b.dataset.vf; document.querySelectorAll("[data-vf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintVariants(); return; }
     if(b.id === "genAll"){ openGenAll(); return; }

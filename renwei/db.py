@@ -154,6 +154,31 @@ CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
 CREATE INDEX IF NOT EXISTS ix_h_text ON highlights(text_id);
+-- 公开试用：输出存下来，用户完成权益条件后可以查看完整结果；原文只有明确同意改进时才保存。
+CREATE TABLE IF NOT EXISTS trial_runs(
+  id TEXT PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  input_hash TEXT NOT NULL,
+  source_text TEXT DEFAULT '',
+  genre TEXT DEFAULT '',
+  output_text TEXT NOT NULL,
+  algorithm_version TEXT DEFAULT '',
+  model TEXT DEFAULT '',
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_trial_part ON trial_runs(participant_id);
+-- 用户主动上传、并确认拥有或获得使用授权的正文，供后续人工抽样和算法迭代。
+CREATE TABLE IF NOT EXISTS contributions(
+  id INTEGER PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  title TEXT DEFAULT '',
+  genre TEXT DEFAULT '',
+  content TEXT NOT NULL,
+  rights_confirmed INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'pending' CHECK(status IN ('pending','accepted','rejected')),
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_contrib_part ON contributions(participant_id);
 INSERT OR IGNORE INTO meta(key,value) VALUES('data_version','0');
 """
 # 排行榜的缓存版本：这几张表有任何增删改，触发器就把 meta.data_version 加一，排行榜据此判断要不要重算。

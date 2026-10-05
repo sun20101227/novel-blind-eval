@@ -128,7 +128,7 @@ class FlowTest(unittest.TestCase):
 
     def test_1_pages_and_config(self):
         c = Client(self.base)
-        for p in ("/", "/results", "/submit", "/admin", "/about", "/static/app.css"):
+        for p in ("/", "/try", "/results", "/submit", "/admin", "/about", "/static/app.css"):
             with urllib.request.urlopen(self.base + p) as r:
                 self.assertEqual(r.status, 200)
         s, cfg = c.call("GET", "/api/config")
@@ -872,6 +872,8 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM judgments").fetchone()[0], 1)
                 self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='battles'").fetchone())
                 self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='skips'").fetchone())
+                self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='trial_runs'").fetchone())
+                self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='contributions'").fetchone())
                 self.assertEqual(p2["bible"], "")
                 v0 = db.get_meta(conn, "data_version")
                 conn.execute("INSERT INTO judgments(participant_id,text_id,human,read) VALUES('p2',1,0,0)")
@@ -879,6 +881,53 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual(stats.leaderboard(conn)["totals"]["judgments"], 2)
         finally:
             config.DB_PATH = saved
+
+    def test_z_growth_loop_trial_rating_and_contribution(self):
+        """试用只给预览；评价或授权上传后，服务端解锁完整结果并进入管理审核。"""
+        c = Client(self.base)
+        s, g = c.call("GET", "/api/growth")
+        self.assertEqual(s, 200, g)
+        self.assertFalse(g["reward"]["unlocked"])
+        s, trial = c.call("POST", "/api/trial", {"source": CHAPTER, "genre": "测试", "save_input": False})
+        self.assertEqual(s, 200, trial)
+        self.assertTrue(trial["preview"])
+        with db.connect() as conn:
+            raw = conn.execute("SELECT source_text FROM trial_runs WHERE id=?", (trial["id"],)).fetchone()
+            self.assertEqual(raw["source_text"], "")
+        s, locked = c.call("GET", "/api/trials/" + trial["id"])
+        self.assertEqual(s, 403, locked)
+        for _ in range(config.TRIAL_RATINGS_REQUIRED):
+            s, nxt = c.call("GET", "/api/next")
+            self.assertFalse(nxt.get("done"))
+            s, judged = c.call("POST", "/api/judge", {"text_id": nxt["text"]["id"], "human": 1, "read": 0})
+            self.assertEqual(s, 200, judged)
+        s, full = c.call("GET", "/api/trials/" + trial["id"])
+        self.assertEqual(s, 200, full)
+        self.assertIn("steps", full["algorithm"])
+        self.assertIn("prompt_template", full["algorithm"])
+        self.assertGreater(len(full["content"]), len(trial["preview"]))
+
+        u = Client(self.base)
+        s, bad = u.call("POST", "/api/contributions", {"content": CHAPTER, "rights_confirmed": False})
+        self.assertEqual(s, 400, bad)
+        s, uploaded = u.call("POST", "/api/contributions", {"title": "我的片段", "genre": "测试",
+                                                               "content": CHAPTER, "rights_confirmed": True})
+        self.assertEqual(s, 200, uploaded)
+        self.assertTrue(uploaded["reward"]["unlocked"])
+        s, items = c.call("GET", "/api/admin/contributions", admin=True)
+        self.assertEqual(s, 200, items)
+        self.assertTrue(any(x["id"] == uploaded["id"] and x["status"] == "pending" for x in items["items"]))
+        s, _ = c.call("POST", f"/api/admin/contributions/{uploaded['id']}", {"status": "accepted"}, admin=True)
+        self.assertEqual(s, 200)
+        s, public = c.call("GET", "/api/export")
+        self.assertEqual(s, 200)
+        self.assertEqual(public["contributions"], [])
+        s, private = c.call("GET", "/api/admin/export", admin=True)
+        self.assertEqual(s, 200)
+        self.assertTrue(any(x["id"] == uploaded["id"] and x["content"] == CHAPTER for x in private["contributions"]))
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        self.assertGreaterEqual(ov["growth"]["trials"], 1)
+        self.assertGreaterEqual(ov["growth"]["contributions"], 1)
 
 
 if __name__ == "__main__":

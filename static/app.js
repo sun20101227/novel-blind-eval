@@ -24,7 +24,7 @@ async function api(path, opts = {}){
   }
 }
 function header(current){
-  const links = [["/", "擂台对战"], ["/read", "单篇打分"], ["/results", "排行榜"], ["/submit", "提交写法"], ["/about", "关于"]];
+  const links = [["/try", "试用调教"], ["/", "擂台对战"], ["/read", "单篇打分"], ["/results", "排行榜"], ["/submit", "提交写法"], ["/about", "关于"]];
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/" id="siteName">人味擂台</a>
     <nav class="nav">${links.map(([h, l]) => `<a href="${h}" ${h === current ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>

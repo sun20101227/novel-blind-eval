@@ -14,14 +14,14 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from . import arena, config, db, llm, logs, stats, textutil
+from . import arena, config, db, growth, llm, logs, stats, textutil
 
 log = logging.getLogger("renwei")
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
+PAGES = {"/": "arena.html", "/try": "try.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
 
 _rate = defaultdict(list)
 
@@ -197,6 +197,9 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "battle"): self.api_battle_next,
             ("POST", "battle"): self.api_battle_vote,
             ("GET", "arena"): self.api_arena,
+            ("GET", "growth"): self.api_growth,
+            ("POST", "trial"): self.api_trial,
+            ("POST", "contributions"): self.api_contribution,
         }
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
@@ -204,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.api_variant_highlights(c, int(parts[1]))
         if key == ("POST", "battle") and parts[1:] == ["skip"]:
             return self.api_battle_skip(c, parts, q)
+        if key == ("GET", "trials") and len(parts) == 2:
+            return self.api_trial_result(c, parts[1])
         need(key in pub, "没有这个接口", 404)
         return pub[key](c, parts, q)
 
@@ -213,6 +218,74 @@ class Handler(BaseHTTPRequestHandler):
                     llm=llm.enabled(), private=config.PRIVATE,
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS,
                     skip_reasons=list(arena.SKIP_REASONS), skip_whole_premise=list(arena.SKIP_WHOLE_PREMISE))
+
+    def api_growth(self, c, parts, q):
+        pid = self.participant(c)
+        reward = growth.reward(c, pid)
+        return dict(
+            trial=dict(min_chars=config.TRIAL_MIN_CHARS, max_chars=config.TRIAL_MAX_CHARS,
+                       preview_chars=config.TRIAL_PREVIEW_CHARS,
+                       limit_per_day=config.TRIAL_LIMIT_PER_DAY),
+            reward=reward,
+            algorithm=growth.algorithm_card() if reward["unlocked"] else None,
+            configured=llm.enabled(),
+        )
+
+    def api_trial(self, c, parts, q):
+        need(llm.enabled(), "试用调教暂时还没配置模型，请稍后再试", 503)
+        pid = self.participant(c)
+        b = self.body()
+        source = textutil.normalize(textutil.clean(b.get("source") or ""))
+        need(textutil.nchars(source) >= config.TRIAL_MIN_CHARS,
+             f"原文至少需要 {config.TRIAL_MIN_CHARS} 字")
+        need(textutil.nchars(source) <= config.TRIAL_MAX_CHARS,
+             f"试用原文最多 {config.TRIAL_MAX_CHARS} 字，请先截取一段")
+        reward = growth.reward(c, pid)
+        need(reward["trial_count_today"] < config.TRIAL_LIMIT_PER_DAY,
+             "今天的试用次数已用完，参与人工评价或上传授权内容后可以继续体验", 429)
+        try:
+            output = growth.transform(source, clip(b.get("genre"), 40))
+        except llm.Blocked:
+            raise ApiError(422, "这段内容被模型的内容审核拦下了，请换一段再试") from None
+        except llm.LLMError as e:
+            raise ApiError(502, str(e)) from e
+        trial_id = uuid.uuid4().hex
+        # 未勾选时不保存原文，只保留结果，方便解锁后查看；保存输入必须是明确选择。
+        saved_source = source if b.get("save_input") is True else ""
+        with db.tx(c):
+            c.execute("INSERT INTO trial_runs(id,participant_id,input_hash,source_text,genre,output_text,algorithm_version,model,created_at) "
+                      "VALUES(?,?,?,?,?,?,?,?,?)",
+                      (trial_id, pid, growth.input_hash(source), saved_source, clip(b.get("genre"), 40), output,
+                       growth.VERSION, config.LLM_MODEL, db.now()))
+        return {"id": trial_id, "preview": textutil.excerpt(output, config.TRIAL_PREVIEW_CHARS),
+                "chars": textutil.nchars(output), "reward": growth.reward(c, pid), "saved_input": bool(saved_source)}
+
+    def api_trial_result(self, c, trial_id):
+        pid = self.participant(c)
+        reward = growth.reward(c, pid)
+        r = c.execute("SELECT id,output_text,genre,algorithm_version,created_at FROM trial_runs WHERE id=? AND participant_id=?",
+                      (clip(trial_id, 64), pid)).fetchone()
+        need(r, "找不到这次试用记录", 404)
+        need(reward["unlocked"], "完成人工评价或上传一段你有权使用的小说内容后，即可解锁完整调教算法和全文", 403)
+        return {"id": r["id"], "content": r["output_text"], "genre": r["genre"],
+                "algorithm": growth.algorithm_card(), "reward": reward, "created_at": r["created_at"]}
+
+    def api_contribution(self, c, parts, q):
+        pid = self.participant(c)
+        b = self.body()
+        title, genre = clip(b.get("title"), 80), clip(b.get("genre"), 40)
+        content = textutil.normalize(textutil.clean(b.get("content") or ""))
+        need(textutil.nchars(content) >= config.TRIAL_UPLOAD_MIN_CHARS,
+             f"上传内容至少需要 {config.TRIAL_UPLOAD_MIN_CHARS} 字")
+        need(textutil.nchars(content) <= config.TRIAL_UPLOAD_MAX_CHARS,
+             f"上传内容最多 {config.TRIAL_UPLOAD_MAX_CHARS} 字")
+        need(b.get("rights_confirmed") is True,
+             "请确认这是你创作的内容，或你已经获得了使用和评测授权")
+        with db.tx(c):
+            cid = c.execute("INSERT INTO contributions(participant_id,title,genre,content,rights_confirmed,status,created_at) "
+                            "VALUES(?,?,?,?,1,'pending',?)",
+                            (pid, title, genre, content, db.now())).lastrowid
+        return {"ok": True, "id": cid, "chars": textutil.nchars(content), "reward": growth.reward(c, pid)}
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -352,12 +425,16 @@ class Handler(BaseHTTPRequestHandler):
         sk = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, premise_id, text_a, text_b, reason, seconds, created_at FROM skips").fetchall())
             if r["text_a"] in ids and r["text_b"] in ids]
+        contributions = [] if only_retired else [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
+            "SELECT id, participant_id, title, genre, content, rights_confirmed, status, created_at "
+            "FROM contributions ORDER BY id").fetchall())]
         # 设定卡是从原书整理出来的，和前文一样只放进完整数据，不公开
         return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars" + ("" if only_retired else ",bible") +
                                                " FROM premises").fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
-                    texts=texts, judgments=js, highlights=hs, battles=bs, skips=sk)
+                    texts=texts, judgments=js, highlights=hs, battles=bs, skips=sk,
+                    contributions=contributions)
 
     # ------------------------------------------------------------ 擂台
     def api_battle_next(self, c, parts, q):
@@ -494,7 +571,18 @@ class Handler(BaseHTTPRequestHandler):
             for p in prem:
                 p["n_stale"] = h["premises"].get(p["id"], 0)
                 p.update(n_battles=n_battles.get(p["id"], 0), skips=skips.get(p["id"], {}))
-            return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL)
+            funnel = {
+                "trials": c.execute("SELECT COUNT(*) n FROM trial_runs").fetchone()["n"],
+                "trial_participants": c.execute("SELECT COUNT(DISTINCT participant_id) n FROM trial_runs").fetchone()["n"],
+                "contributors": c.execute("SELECT COUNT(DISTINCT participant_id) n FROM contributions WHERE status!='rejected'").fetchone()["n"],
+                "contributions": c.execute("SELECT COUNT(*) n FROM contributions").fetchone()["n"],
+                "pending_contributions": c.execute("SELECT COUNT(*) n FROM contributions WHERE status='pending'").fetchone()["n"],
+                "rating_unlocks": c.execute(
+                    "SELECT COUNT(*) n FROM (SELECT participant_id FROM judgments GROUP BY participant_id HAVING COUNT(*)>=?)",
+                    (config.TRIAL_RATINGS_REQUIRED,)).fetchone()["n"],
+            }
+            return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL,
+                        growth=funnel)
         if method == "GET" and parts == ["jobs"]:
             return dict(jobs=llm.job_rows(c))
         if method == "GET" and parts == ["logs"]:
@@ -503,6 +591,17 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 n = 200
             return dict(lines=logs.tail(n), file=str(logs.path()))
+        if method == "GET" and parts == ["contributions"]:
+            rs = db.rows(c.execute(
+                "SELECT id, participant_id, title, genre, content, rights_confirmed, status, created_at "
+                "FROM contributions ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, id DESC").fetchall())
+            return {"items": rs}
+        if method == "POST" and len(parts) == 2 and parts[0] == "contributions":
+            status = b.get("status")
+            need(status in ("accepted", "rejected", "pending"), "状态不对")
+            with db.tx(c):
+                c.execute("UPDATE contributions SET status=? WHERE id=?", (status, int(parts[1])))
+            return {"ok": True}
         if method == "GET" and parts == ["texts"]:
             vid = int((q.get("variant_id") or ["0"])[0])
             rs = db.rows(c.execute(

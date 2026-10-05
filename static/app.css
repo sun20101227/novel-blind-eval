@@ -35,6 +35,8 @@ button,input,textarea,select{font:inherit; color:inherit}
 .ghost:hover{border-color:var(--muted)}
 .solid{border:0; border-radius:4px; padding:.5rem 1.1rem; background:var(--ink); color:var(--paper); cursor:pointer; font-weight:600}
 .solid:disabled{opacity:.35; cursor:default}
+button{transition:transform 160ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out}
+button:active:not(:disabled){transform:scale(.98)}
 .link{background:none; border:0; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:.85rem}
 .danger{color:var(--bad)}
 input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.45rem .6rem; font-size:.95rem}
@@ -86,3 +88,4 @@ pre.prompt{white-space:pre-wrap; font-family:var(--sans); font-size:.88rem; back
 dialog{border:1px solid var(--rule); background:var(--sheet); color:var(--ink); border-radius:6px; width:min(40rem,94vw); max-height:88vh; padding:1.1rem 1.3rem}
 dialog::backdrop{background:rgba(0,0,0,.35)}
 .foot{max-width:64rem; margin:2rem auto 3rem; padding:0 1.25rem; color:var(--muted); font-size:.82rem}
+@media (prefers-reduced-motion: reduce){button{transition:none}}
