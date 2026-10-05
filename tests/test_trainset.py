@@ -1,4 +1,5 @@
-"""训练数据导出：剧情要点、字数要求和标准答案出自同一段正文；正文或规则变了要点重新概括；验证集按书整本留出。
+"""训练数据导出：剧情要点、字数要求和标准答案出自同一段正文；正文或规则变了要点重新概括；验证集按书整本留出；
+“和真人很接近”要整个范围都在界内。
 模型调用全部换成本地假函数。"""
 import importlib
 import json
@@ -172,6 +173,16 @@ class HoldoutTest(unittest.TestCase):
             tr, ev = train_sft.split_by_book(FakeDataset(rows[:30]), None, max_eval=20)
         self.assertIsNone(ev)
         self.assertEqual(len(tr), 30)
+
+
+class VerdictTest(unittest.TestCase):
+    def test_close_to_human_needs_the_whole_range(self):
+        """报告第 13 项：差值一样是 -0.4，只是范围变了，结论不能从“有差距”变成“很接近”。"""
+        from renwei import stats
+        self.assertEqual(stats.verdict_vs_human(-0.4, -0.6, -0.2), "和真人还有差距")
+        self.assertTrue(stats.verdict_vs_human(-0.4, -1.1, 0.3).startswith("还说不准"))
+        self.assertTrue(stats.verdict_vs_human(-0.4, -0.85, 0.05).startswith("还说不准"))   # 下限还差 0.85，不能算接近
+        self.assertEqual(stats.verdict_vs_human(-0.1, -0.4, 0.3), "已经和真人很接近")
 
 
 if __name__ == "__main__":

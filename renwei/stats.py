@@ -34,12 +34,17 @@ def boot_diff(a, b, iters=2000, seed=13):
     return statistics.mean(a) - statistics.mean(b), d[int(0.025 * iters)], d[int(0.975 * iters)]
 
 
+NEAR_HUMAN = 0.5    # 像人分差在这个范围以内，算“和真人很接近”
+
+
 def verdict_vs_human(d, lo, hi):
     if hi < 0:
         return "和真人还有差距"
     if lo > 0:
         return "比真人还像人"
-    if hi - lo <= 1.0 and abs(d) <= 0.5:
+    # 整个范围都落在 ±NEAR_HUMAN 以内才算很接近（等效检验）。只看差值的话，范围的下限可能还差得远；
+    # 范围跨过 0 只说明没检出差距，不等于没有差距
+    if -NEAR_HUMAN <= lo and hi <= NEAR_HUMAN:
         return "已经和真人很接近"
     return "还说不准（读的人或篇数还不够）"
 
