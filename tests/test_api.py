@@ -871,6 +871,12 @@ class FlowTest(unittest.TestCase):
                 self.assertEqual(llm.health(conn)["variants"][2]["n_stale"], 1)
                 self.assertEqual(conn.execute("SELECT COUNT(*) FROM judgments").fetchone()[0], 1)
                 self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='battles'").fetchone())
+                self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='skips'").fetchone())
+                self.assertEqual(p2["bible"], "")
+                v0 = db.get_meta(conn, "data_version")
+                conn.execute("INSERT INTO judgments(participant_id,text_id,human,read) VALUES('p2',1,0,0)")
+                self.assertNotEqual(db.get_meta(conn, "data_version"), v0)   # 老库也装上了触发器：有新票，排行榜就重算
+                self.assertEqual(stats.leaderboard(conn)["totals"]["judgments"], 2)
         finally:
             config.DB_PATH = saved
 

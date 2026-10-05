@@ -93,9 +93,11 @@ def seed(demo=False):
                           (v["name"], v["description"], v.get("system_prompt", ""), json.dumps(v.get("pre_steps", []), ensure_ascii=False),
                            v.get("final_prefix", ""), json.dumps(v.get("post_steps", []), ensure_ascii=False), "项目初始写法", db.now()))
         if demo and not c.execute("SELECT 1 FROM texts").fetchone():
+            from . import llm
             for genre, items in DEMO.items():
-                pid = c.execute("SELECT id FROM premises WHERE genre=? ORDER BY id LIMIT 1", (genre,)).fetchone()["id"]
+                p = dict(c.execute("SELECT * FROM premises WHERE genre=? ORDER BY id LIMIT 1", (genre,)).fetchone())
                 for vname, content in items.items():
                     vid = c.execute("SELECT id FROM variants WHERE name=?", (vname,)).fetchone()["id"]
-                    c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,model,created_at) VALUES(?,?,?,?,?,?)",
-                              (pid, vid, content, "演示数据：由 Claude 模仿该写法写成，不是真实生成结果", "demo", db.now()))
+                    # 带上出题指纹：不然补齐时会把演示文章当成过期的作废重写
+                    c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,model,spec,created_at) VALUES(?,?,?,?,?,?,?)",
+                              (p["id"], vid, content, "演示数据：由 Claude 模仿该写法写成，不是真实生成结果", "demo", llm.spec(p), db.now()))
