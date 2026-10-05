@@ -1,0 +1,22 @@
+{
+  "endpoints": {
+    "deepseek": {
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-chat"
+    },
+    "qwen_rented": {
+      "base_url": "http://租用机器的IP:8000/v1",
+      "api_key_env": "VLLM_API_KEY",
+      "model": "qwen3.8-27b-novel",
+      "extra": {"chat_template_kwargs": {"reasoning_effort": "none"}}
+    }
+  },
+  "beats_model": "deepseek",
+  "judge_model": "deepseek",
+  "generators": [
+    {"name": "deepseek-baseline", "endpoint": "deepseek", "temperature": 0.9, "versions": 2}
+  ],
+  "context_chars": 3000,
+  "chapter_max_chars": 3000
+}
