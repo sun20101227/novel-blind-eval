@@ -218,6 +218,23 @@ def _upgrade(c):
         set_meta(c, "texts_spec", 1)
 
 
+def revealed_texts(c, pid):
+    """这位读者已经知道（或者下一次揭晓就会知道）是谁写的文章。擂台和单篇打分都不能再把它们发给他。"""
+    out = set()
+    if config.ARENA_REVEAL:
+        for r in c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)):
+            out.update((r["text_a"], r["text_b"]))
+    if config.REVEAL_AFTER > 0:
+        out.update(r["text_id"] for r in c.execute("SELECT text_id FROM judgments WHERE participant_id=?", (pid,)))
+    return out
+
+
+def pool(c, alias="v"):
+    """进读者文章池的写法：已通过，并且不在 AI 预筛中（预筛的 screening 列由第 9 项加上，没加之前不起作用）。"""
+    cols = {r["name"] for r in c.execute("PRAGMA table_info(variants)")}
+    return f"{alias}.status='approved'" + (f" AND {alias}.screening=0" if "screening" in cols else "")
+
+
 def human_variant_id(c):
     return c.execute("SELECT id FROM variants WHERE kind='human' ORDER BY id LIMIT 1").fetchone()["id"]
 
