@@ -53,19 +53,20 @@ python run.py export-train 训练书1.txt 训练书2.txt --max-chapters 300
 | `--margin` | 0.5 | DPO 配对的两篇，读者综合分至少差多少 |
 | `--min-human` | 0.5 | AI 文章的像人分至少多少，才拿来蒸馏 |
 
-概括剧情要点要调用大模型，每章一次。结果缓存在 `<数据目录>/train/beats/`，下次导出不会重复调用。
+概括剧情要点要调用大模型，每章一次。结果缓存在 `<数据目录>/train/beats/`，下次导出不会重复调用。缓存按这一章（截取后）的正文内容认：书改过、`CONT_MAX_CHARS` 改了、概括要点的规则改了（`renwei/trainset.py` 里的 `BEATS_RULE`，改了 `llm.extract_beats` 的提示词就加一），都会重新概括。
 
 导出到 `<数据目录>/train/<时间>/`：
 
 | 文件 | 内容 |
 |---|---|
-| `sft.jsonl` | 每行一条，`prompt` / `completion` 对话格式（TRL、unsloth、LLaMA-Factory 都能直接用）。`origin` 是来源：`book`（真人章节）或 `distill`（高分 AI 文章） |
-| `dpo.jsonl` | `prompt` / `chosen` / `rejected`。`origin` 写着谁赢了谁（比如“真人 > 基线”），`margin` 是分差 |
-| `manifest.json` | 这次的设置和条数，用了哪些书；`used_premises` 是用到的情境，以后不能再拿来评测训练出的模型 |
+| `sft.jsonl` | 每行一条，`prompt` / `completion` 对话格式（TRL、unsloth、LLaMA-Factory 都能直接用）。`origin` 是来源：`book`（真人章节）或 `distill`（高分 AI 文章）；`group` 是来源组：训练书是书名，擂台文章是它的情境出自的书 |
+| `dpo.jsonl` | `prompt` / `chosen` / `rejected`。`origin` 写着谁赢了谁（比如“真人 > 基线”），`margin` 是分差，`group` 同上 |
+| `manifest.json` | 这次的设置和条数，用了哪些书；`used_premises` 是用到的情境，以后不能再拿来评测训练出的模型；`sft_groups` 是每个来源组几条 |
 
 几点说明：
 
-- **提问方式和擂台上完全一样**（`llm.task_text`），不带任何写法的提示词。所以训练出的模型可以直接上擂台，和其他写法公平比较。
+- **提问方式和擂台上完全一样**（`llm.task_message`），不带任何写法的提示词。所以训练出的模型可以直接上擂台，和其他写法公平比较。
+- **训练书的一章和导入擂台时一样截取：** 超长的只取前面 `CONT_MAX_CHARS`（默认 5000）字。剧情要点从这一段概括，“约 N 字”按这一段算，标准答案也是这一段。三者出自同一段文字，不会出现“要求里写了的事，答案里没有”，模型也就不会学到“要求写的事可以不写”。
 - **读者综合分 = 像人分（-2…+2）+ 想读分（-1…+1）。** 既要像人，也要让人想读下去。
 - **DPO 用的是读者真正读到的片段**，不是整章，因为读者只读了片段。
 
@@ -94,6 +95,8 @@ python train/merge_lora.py --lora outputs/sft/lora --out outputs/sft-merged
 python train/train_dpo.py --model outputs/sft-merged --data dpo.jsonl
 python train/merge_lora.py --lora outputs/dpo/lora --out outputs/final
 ```
+
+**验证集按书整本留出：** `train_sft.py` 按 `group` 随机留出几本书（约 5% 的样本）做验证，留出的书一条也不进训练。按行随机切的话，验证集里的章节和训练集来自同一本书，后一章的前文还包含前一章，验证 loss 只能说明“同一本书里的章节学得怎样”。只有一本训练书时没有独立的验证集（脚本会提示）；想看换一本书写得怎样，另导出一本书的数据，用 `--eval-data` 传进去。验证 loss 只是训练过程的参考，写得好不好以第 3 步的盲测为准。
 
 **选基座：** 中文能力强、能下载权重的开源模型（比如 Qwen 系列）。先用 7B～14B 跑通整个流程、上擂台看一看，再换 30B 左右的。擂台上现在用的模型如果只能调用接口，或者大到训练不动，训练用的基座就要另选。
 

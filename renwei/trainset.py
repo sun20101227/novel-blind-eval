@@ -10,13 +10,16 @@
   dpo.jsonl      偏好训练（学读者的选择）：同一情境下读者综合分高的一篇做 chosen、低的做 rejected
   manifest.json  这次导出的设置和条数，用到了哪些书和情境（这些情境以后不能再拿来评测训练出的模型）
 
-提问方式和擂台上完全一样（llm.task_text），不带任何写法的提示词。所以训练好的模型可以直接上擂台：
+提问方式和擂台上完全一样（llm.task_message），不带任何写法的提示词。所以训练好的模型可以直接上擂台：
 在管理页面新建一种什么都不加的写法、填上模型地址，和其他写法一起盲测。
+训练书的一章也和导入续写情境时一样截取：超长的只取前面 CONT_MAX_CHARS 字，剧情要点、字数要求、标准答案都出自这同一段。
+每条都带 group（来源组：训练书是书名，擂台文章是它情境出自的书）：train/train_sft.py 按组切验证集，同一本书不会一半训练一半验证。
 """
+import hashlib
 import json
 import random
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,21 +38,38 @@ def _round(n):
     return max(100, round(n, -2))
 
 
-def load_beats(book, chs, idx, log):
-    """每章的剧情要点，让模型概括（和导入续写情境时一样）。缓存在 train/beats/<书名>.json，下次不用重新概括。"""
+# 概括剧情要点的规则版本：改了 llm.extract_beats 的提示词就加一，缓存里按旧规则概括的要点自动作废
+BEATS_RULE = 1
+
+
+def chapter_body(chapter):
+    """训练用的这一章：和导入续写情境时一样，超长的只取前面 CONT_MAX_CHARS 字。
+    剧情要点从这一段概括、字数要求按这一段算、标准答案也是这一段，三者才对得上
+    （要点从整章概括、答案却截短了，模型会学到“要求写的事可以不写”）。"""
+    return textutil.cut(chapter, config.CONT_MAX_CHARS)
+
+
+def _beats_key(body):
+    return hashlib.sha1(f"{BEATS_RULE}\n{body}".encode("utf-8")).hexdigest()[:16]
+
+
+def load_beats(book, chs, bodies, log):
+    """bodies：{章号: 训练用的正文}。每章的剧情要点让模型从这段正文概括（和导入续写情境时一样）。
+    缓存在 train/beats/<书名>.json，按正文内容和概括规则的指纹认：书改过、截取或概括的规则变了，都会重新概括。"""
     f = config.TRAIN_DIR / "beats" / f"{book}.json"
     cache = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-    ok = lambda i: (cache.get(str(i)) or {}).get("title") == chs[i][0]   # noqa: E731  书改过、章节对不上了就重新概括
-    todo = [i for i in idx if not ok(i)]
+    key = {i: _beats_key(b) for i, b in bodies.items()}
+    ok = lambda i: (cache.get(str(i)) or {}).get("key") == key[i]   # noqa: E731
+    todo = [i for i in bodies if not ok(i)]
     if todo:
         if not llm.enabled():
             raise SystemExit("概括每章的剧情要点需要大模型，请先在 .env 里配置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL，"
                              "或者加 --no-beats（只给前文，不给剧情要点）")
-        log(f"  {book}：让模型概括 {len(todo)} 章的剧情要点（已缓存 {len(idx) - len(todo)} 章）……")
+        log(f"  {book}：让模型概括 {len(todo)} 章的剧情要点（已缓存 {len(bodies) - len(todo)} 章）……")
 
         def one(i):
             try:
-                return i, llm.extract_beats(chs[i][1])
+                return i, llm.extract_beats(bodies[i])
             except Exception:  # noqa: BLE001  个别章节失败就跳过
                 return i, None
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -57,10 +77,10 @@ def load_beats(book, chs, idx, log):
             with ThreadPoolExecutor(max(1, config.LLM_CONCURRENCY)) as ex:
                 for i, b in ex.map(one, todo):
                     if b:
-                        cache[str(i)] = dict(title=chs[i][0], beats=b)
+                        cache[str(i)] = dict(title=chs[i][0], key=key[i], beats=b)
         finally:                                       # 中途按了 Ctrl+C，已经概括好的也存下来
             f.write_text(json.dumps(cache, ensure_ascii=False, indent=0), encoding="utf-8")
-    return {i: cache[str(i)]["beats"] for i in idx if ok(i)}
+    return {i: cache[str(i)]["beats"] for i in bodies if ok(i)}
 
 
 def sft_from_books(files, eval_books, max_chapters, beats, log):
@@ -75,19 +95,24 @@ def sft_from_books(files, eval_books, max_chapters, beats, log):
         idx = list(range(2, len(chs)))
         if max_chapters and len(idx) > max_chapters:
             idx = sorted(random.Random(0).sample(idx, max_chapters))
-        bt = load_beats(book, chs, idx, log) if beats else {}
+        bodies = {i: chapter_body(chs[i][1]) for i in idx}
+        bt = load_beats(book, chs, bodies, log) if beats else {}
         n = 0
         for i in idx:
             if beats and i not in bt:
                 continue
-            target = textutil.excerpt(chs[i][1], config.CHAPTER_CHARS * 2)       # 太长的章节截到两倍目标字数
-            premise = dict(context=novel.context_before(chs, i), beats=bt.get(i, ""))
-            rows.append(_row(llm.task_text(premise, _round(textutil.nchars(target))), completion=_say(target),
-                             origin="book", source=f"{book}#{i}"))
+            body = bodies[i]
+            premise = dict(context=novel.context_before(chs, i), beats=bt.get(i, ""), target_chars=textutil.nchars(body))
+            rows.append(_row(llm.task_message(premise), completion=_say(body), origin="book", source=f"{book}#{i}", group=book))
             n += 1
         log(f"  {book}：{n} 章")
         used.append(book)
     return rows, used
+
+
+def premise_group(p):
+    """情境的来源组：导入的续写情境是它出自的书（同一本书的情境、前文和据此写出的文章算一组），其他情境各自一组。"""
+    return p["source"].rsplit("#", 1)[0] if p.get("source") else f"情境#{p['id']}"
 
 
 def text_scores(c, min_judges):
@@ -107,7 +132,7 @@ def sft_distill(texts, premises, min_human):
             body = t["full_content"] or t["content"]
             rows.append(_row(llm.task_text(premises[t["premise_id"]], _round(textutil.nchars(body))), completion=_say(body),
                              origin="distill", source=f"文章#{t['id']}（{t['name']}，像人分 {t['human']:+.2f}）",
-                             _premise=t["premise_id"]))
+                             group=premise_group(premises[t["premise_id"]]), _premise=t["premise_id"]))
     return rows
 
 
@@ -126,7 +151,7 @@ def dpo_pairs(texts, premises, margin, per_premise=6):
             kind = lambda t: "真人" if t["kind"] == "human" else t["name"]  # noqa: E731
             rows.append(_row(llm.task_text(premises[pid], config.EXCERPT_CHARS), chosen=_say(a["content"]),
                              rejected=_say(b["content"]), origin=f"{kind(a)} > {kind(b)}",
-                             margin=round(a["score"] - b["score"], 2), premise_id=pid))
+                             margin=round(a["score"] - b["score"], 2), premise_id=pid, group=premise_group(premises[pid])))
     return rows
 
 
@@ -158,8 +183,10 @@ def run(paths=(), max_chapters=0, beats=True, min_judges=2, margin=0.5, min_huma
     manifest = dict(
         created_at=db.now(), model_for_beats=config.LLM_MODEL if beats else "",
         settings=dict(max_chapters=max_chapters, beats=beats, min_judges=min_judges, margin=margin, min_human=min_human,
-                      chapter_chars=config.CHAPTER_CHARS, context_chars=config.CONTEXT_CHARS, excerpt_chars=config.EXCERPT_CHARS),
+                      cont_max_chars=config.CONT_MAX_CHARS, beats_rule=BEATS_RULE,
+                      context_chars=config.CONTEXT_CHARS, excerpt_chars=config.EXCERPT_CHARS),
         counts=dict(sft_book=len(book_rows), sft_distill=len(distill), dpo=len(dpo)),
+        sft_groups=dict(Counter(r["group"] for r in book_rows + distill)),   # 每个来源组几条：训练脚本按组切验证集
         books=books, eval_books=sorted(eval_books),
         used_premises=used_premises,    # 训练用到了这些情境：评测训练出的模型时要换新的情境
     )

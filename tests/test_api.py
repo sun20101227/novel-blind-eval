@@ -640,7 +640,9 @@ class FlowTest(unittest.TestCase):
         self.assertIn("【前文（节选）】", books[0]["prompt"][0]["content"])
         self.assertIn("她回到家", books[0]["prompt"][0]["content"])
         self.assertTrue(books[0]["completion"][0]["content"].startswith("第3章第0段"))
-        self.assertTrue(all(set(r) == {"prompt", "completion", "origin", "source"} for r in sft))
+        self.assertTrue(all(set(r) == {"prompt", "completion", "origin", "source", "group"} for r in sft))
+        self.assertEqual({r["group"] for r in books}, {"训练书"})              # 按书切验证集用
+        self.assertTrue(all(r["group"] in ("测试书", "长章节") or r["group"].startswith("情境#") for r in sft if r["origin"] == "distill"))
         self.assertTrue(any(r["origin"] == "distill" for r in sft))
         self.assertTrue(dpo and all(r["margin"] >= 0.5 for r in dpo))
         human_first = [r for r in dpo if r["origin"].startswith("真人 > ")]
