@@ -25,7 +25,7 @@
 }
 *,*::before,*::after{box-sizing:inherit}
 html,body{min-height:100%}
-html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 4rem)}   /* 页内跳转时别被吸顶的导航挡住 */
 body{margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); font-size:15px; line-height:1.6}
 a{color:var(--pick)}
 button,input,textarea,select{font:inherit; color:inherit}
