@@ -224,8 +224,6 @@ def pick(c, pid, last_premise=None, rng=random):
 
     cands = []
     for prem, ts in by_prem.items():
-        if prem == last_premise and len(by_prem) > 1:
-            continue                                         # 避免连续两场同一个情境
         for x in range(len(ts)):
             for y in range(x + 1, len(ts)):
                 a, b = ts[x], ts[y]
@@ -239,6 +237,8 @@ def pick(c, pid, last_premise=None, rng=random):
                          + 1.0 * close
                          - 0.8 * ((a["id"] in seen) + (b["id"] in seen)))
                 cands.append((score, prem, a["id"], b["id"]))
+    # 避免连续两场同一个情境；但只有上一个情境还剩能比的，就还发它，不能误报“已经比完了”
+    cands = [x for x in cands if x[1] != last_premise] or cands
     if not cands:
         return None
     cands.sort(key=lambda x: -x[0])

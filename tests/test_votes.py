@@ -1,4 +1,5 @@
-"""发题凭证：票要对得上发给这位读者的题；阅读时间按服务端算；原样重发返回原结果；揭晓过、下线的文章不能再计票。"""
+"""发题凭证：票要对得上发给这位读者的题；阅读时间按服务端算；原样重发返回原结果；揭晓过、下线的文章不能再计票。
+另外：擂台配对只剩上一个情境能比时照样发出来，不误报“比完了”。"""
 import json
 import os
 import tempfile
@@ -195,6 +196,21 @@ class VoteBindingTest(unittest.TestCase):
         s, r = c.call("POST", "/api/judge", {"text_id": tid, "human": 0, "read": 0})
         self.assertEqual(s, 410, r)
         self.assertEqual((self.count("battles"), self.count("judgments")), (0, 0))
+
+    def test_pick_falls_back_to_last_premise(self):
+        """报告第 4 项：只有上一个情境还剩能比的一对时，照样发它；有别的情境能比时，仍然避开上一个情境。"""
+        p1, p2, p3 = self.prem
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE texts SET active=0 WHERE premise_id IN (?,?) AND variant_id!=?", (p2, p3, self.h))
+        with db.connect() as c:
+            for _ in range(20):
+                got = arena.pick(c, "reader-x", last_premise=p1)
+                self.assertIsNotNone(got)                          # p2、p3 只剩孤零零一篇，不能配对
+                self.assertEqual(got[0], p1)
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE texts SET active=1 WHERE premise_id=?", (p2,))
+        with db.connect() as c:
+            self.assertTrue(all(arena.pick(c, "reader-x", last_premise=p1)[0] == p2 for _ in range(20)))
 
 
 if __name__ == "__main__":
