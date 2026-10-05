@@ -65,7 +65,8 @@ def _leaderboard(c, words):
         "SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,author,parent_id FROM variants WHERE status='approved'")}
     per_text = defaultdict(lambda: {"h": [], "r": []})
     tinfo = {}
-    for r in c.execute("SELECT j.text_id, j.human, j.read, t.variant_id, t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id"):
+    for r in c.execute("SELECT j.text_id, j.human, j.read, t.variant_id, t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id "
+                       "WHERE t.archived=0"):
         per_text[r["text_id"]]["h"].append(r["human"])
         per_text[r["text_id"]]["r"].append(r["read"])
         tinfo[r["text_id"]] = (r["variant_id"], r["premise_id"])
@@ -73,7 +74,7 @@ def _leaderboard(c, words):
     # 禁用词密度：按完整正文算（没有完整正文时用片段）
     banned = defaultdict(lambda: [0, 0])
     n_texts = Counter()
-    for r in c.execute("SELECT variant_id, content, full_content FROM texts"):
+    for r in c.execute("SELECT variant_id, content, full_content FROM texts WHERE archived=0"):
         n_texts[r["variant_id"]] += 1
         body = r["full_content"] or r["content"]
         banned[r["variant_id"]][0] += textutil.banned_hits(body, words)
@@ -122,12 +123,13 @@ def _leaderboard(c, words):
         out.append(item)
     out.sort(key=lambda x: (x["kind"] != "human", -(x["human"] if x["human"] is not None else -9)))
     totals = dict(
-        participants=c.execute("SELECT COUNT(DISTINCT participant_id) n FROM judgments").fetchone()["n"],
-        judgments=c.execute("SELECT COUNT(*) n FROM judgments").fetchone()["n"],
+        participants=c.execute("SELECT COUNT(DISTINCT j.participant_id) n FROM judgments j JOIN texts t ON t.id=j.text_id "
+                               "WHERE t.archived=0").fetchone()["n"],
+        judgments=c.execute("SELECT COUNT(*) n FROM judgments j JOIN texts t ON t.id=j.text_id WHERE t.archived=0").fetchone()["n"],
         texts=c.execute("SELECT COUNT(*) n FROM texts WHERE active=1").fetchone()["n"],
     )
     dec = c.execute("SELECT j.human, v.kind FROM judgments j JOIN texts t ON t.id=j.text_id "
-                    "JOIN variants v ON v.id=t.variant_id WHERE j.human != 0").fetchall()
+                    "JOIN variants v ON v.id=t.variant_id WHERE j.human != 0 AND t.archived=0").fetchall()
     if dec:
         totals["crowd_accuracy"] = sum(1 for r in dec if (r["human"] > 0) == (r["kind"] == "human")) / len(dec)
     return dict(variants=out, totals=totals)
@@ -136,7 +138,7 @@ def _leaderboard(c, words):
 def highlights(c, variant_id, only_retired=True, limit=30):
     """某种写法的文章里，读者最常划出来的句子。公开页面只显示已经下线的文章，避免泄露正在测的答案。"""
     q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-         "WHERE t.variant_id=?" + (" AND t.active=0" if only_retired else ""))
+         "WHERE t.variant_id=? AND t.archived=0" + (" AND t.active=0" if only_retired else ""))
     agg = {}
     for r in c.execute(q, (variant_id,)):
         a = agg.setdefault((r["kind"], r["quote"]), {"who": set(), "tags": Counter(), "comments": []})
@@ -158,7 +160,7 @@ def feedback(c, variant_id):
     hs = highlights(c, variant_id, only_retired=False, limit=200)
     bad_tags, comments, scores = Counter(), [], []
     for r in c.execute("SELECT j.human, j.tags, j.comment FROM judgments j JOIN texts t ON t.id=j.text_id "
-                       "WHERE t.variant_id=?", (variant_id,)):
+                       "WHERE t.variant_id=? AND t.archived=0", (variant_id,)):
         scores.append(r["human"])
         try:
             bad_tags.update(json.loads(r["tags"] or "{}").get("bad", []))
@@ -170,7 +172,8 @@ def feedback(c, variant_id):
     rec = Counter()
     for r in c.execute("SELECT b.winner, b.comment, ta.variant_id va, tb.variant_id vb FROM battles b "
                        "JOIN texts ta ON ta.id=b.text_a JOIN texts tb ON tb.id=b.text_b "
-                       "WHERE b.fast=0 AND (ta.variant_id=? OR tb.variant_id=?) AND ta.variant_id != tb.variant_id",
+                       "WHERE b.fast=0 AND ta.archived=0 AND tb.archived=0 "
+                       "AND (ta.variant_id=? OR tb.variant_id=?) AND ta.variant_id != tb.variant_id",
                        (variant_id, variant_id)):
         side = "a" if r["va"] == variant_id else "b"
         res = "胜" if r["winner"] == side else "平" if r["winner"] == "tie" else "都不行" if r["winner"] == "bad" else "负"
@@ -187,7 +190,8 @@ def feedback(c, variant_id):
 def banned_candidates(c, words, limit=40):
     """读者划成“像 AI”的短句里，出现在多篇文章、还不在禁用词表里的，作为禁用词候选。"""
     seen = defaultdict(set)
-    for r in c.execute("SELECT h.quote, h.text_id FROM highlights h WHERE h.kind='ai'"):
+    for r in c.execute("SELECT h.quote, h.text_id FROM highlights h JOIN texts t ON t.id=h.text_id "
+                       "WHERE h.kind='ai' AND t.archived=0"):
         q = r["quote"].strip()
         if 2 <= len(q) <= 16 and q not in words:
             seen[q].add(r["text_id"])

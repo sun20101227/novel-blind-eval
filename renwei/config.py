@@ -103,3 +103,4 @@ LLM_TIMEOUT = env_int("LLM_TIMEOUT", 300)
 CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长
 EXCERPT_CHARS = env_int("EXCERPT_CHARS", 900)       # 截给读者看的片段多长
 CONTEXT_CHARS = env_int("CONTEXT_CHARS", 2500)      # 续写模式：给 AI 看多长的前文
+CONT_MAX_CHARS = env_int("CONT_MAX_CHARS", 5000)    # 续写模式：AI 按真人这一章的字数写，最多写这么多（更长的章节只取前面这部分）

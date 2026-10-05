@@ -60,14 +60,17 @@ def import_book(path, n, genre="", seed=None, log=print):
 
     def one(i):
         title, body = chs[i]
+        # 超长的章节只取前面 CONT_MAX_CHARS 字：要点只从这部分提炼，AI 也按这部分的字数写，两边篇幅和剧情量才对得上
+        body = textutil.cut(body, config.CONT_MAX_CHARS)
         context = textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
         beats = llm.extract_beats(body)
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
+        n = textutil.nchars(body)
         with db.write(), db.connect() as c:
-            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,created_at) VALUES(?,?,?,?,?,?)",
-                            (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", db.now())).lastrowid
-            c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,created_at) VALUES(?,?,?,?,?,?)",
-                      (pid, db.human_variant_id(c), human, body, f"导入：《{book}》{title}", db.now()))
+            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,target_chars,created_at) VALUES(?,?,?,?,?,?,?)",
+                            (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", n, db.now())).lastrowid
+            c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (pid, db.human_variant_id(c), human, body, f"导入：《{book}》{title}", n, db.now()))
         return title
 
     ok = 0

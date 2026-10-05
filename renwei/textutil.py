@@ -65,6 +65,23 @@ def excerpt(t, target):
     return "\n\n".join(out)
 
 
+def cut(t, limit):
+    """从开头取不超过 limit 字，尽量在段落边界断开；第一段就超长时在句末断开。"""
+    if nchars(t) <= limit:
+        return t
+    out, n = [], 0
+    for p in t.split("\n\n"):
+        k = nchars(p)
+        if n + k > limit:
+            if not out:
+                cuts = [m.end() for m in re.finditer(r"[。！？…]+[”』」]?", p) if nchars(p[:m.end()]) <= limit]
+                out.append(p[:cuts[-1]] if cuts else p[:limit])
+            break
+        out.append(p)
+        n += k
+    return "\n\n".join(out)
+
+
 def tail_chars(text, n):
     """取末尾约 n 字，尽量从一段的开头起。"""
     if len(text) <= n:

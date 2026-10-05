@@ -45,12 +45,21 @@ function render(){
   const f = {variants: rVariants, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
   return f();
 }
+// AI 文章的生成质量：过期（情境或出题规则变了）、写短（不到目标字数七成）、续写时平均写到目标字数的几成
+function health(v){
+  const out = [];
+  if(v.n_stale) out.push(`<span class="pill pending" title="情境或出题规则变了，这些文章是按旧题目写的。补齐时会自动重写并作废旧的">过期 ${v.n_stale}</span>`);
+  if(v.n_short) out.push(`<span class="pill pending" title="写到的字数不到目标的七成">写短 ${v.n_short}</span>`);
+  if(v.len_ratio !== null && v.len_ratio !== undefined) out.push(`<span class="meta" title="续写情境里，实际字数 ÷ 真人这一章的字数">字数比 ${v.len_ratio.toFixed(2)}</span>`);
+  return out.join(" ");
+}
 function rVariants(){
   const st = {pending: '<span class="pill pending">待审核</span>', approved: '<span class="pill">已通过</span>', rejected: '<span class="pill">已拒绝</span>'};
   const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
   $("#body").innerHTML = vs.map(v => `<div class="card">
     <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
-      <span class="meta">文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}</span></div>
+      <span class="meta">文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}</span>
+      ${health(v)}</div>
     <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
     ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
     ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
@@ -70,9 +79,10 @@ async function rTexts(vid){
   $("#body").innerHTML = `<label class="f" style="max-width:22rem"><span>选择写法</span><select id="tv">${opts}</select></label><div id="tlist"></div>`;
   $("#tv").onchange = () => rTexts($("#tv").value);
   const r = await aapi(`/api/admin/texts?variant_id=${$("#tv").value}`);
-  $("#tlist").innerHTML = (r.texts.map(t => `<div class="card"><div class="btns"><b>#${t.id}</b>
-      <span class="meta">情境 #${t.premise_id ?? "—"} · 被读 ${t.n} 次 · 平均 ${t.human === null ? "—" : Number(t.human).toFixed(2)} · ${esc(t.model || t.source_note || "")}</span>
-      <span class="grow"></span><button class="ghost" data-act="${t.id}" data-to="${t.active ? 0 : 1}">${t.active ? "下线" : "重新上线"}</button></div>
+  $("#tlist").innerHTML = (r.texts.map(t => `<div class="card"${t.archived ? ' style="opacity:.55"' : ""}><div class="btns"><b>#${t.id}</b>
+      ${t.archived ? '<span class="pill">已作废</span>' : ""}${t.stale ? '<span class="pill pending">过期</span>' : ""}${t.short ? '<span class="pill pending">写短</span>' : ""}
+      <span class="meta">情境 #${t.premise_id ?? "—"} · 字数 ${t.chars}${t.cont && t.target_chars ? " / " + t.target_chars : ""} · 单篇被读 ${t.n} 次 · 擂台 ${t.n_battles} 场 · 平均 ${t.human === null ? "—" : Number(t.human).toFixed(2)} · ${esc(t.model || t.source_note || "")}</span>
+      <span class="grow"></span>${t.archived ? "" : `<button class="ghost" data-act="${t.id}" data-to="${t.active ? 0 : 1}">${t.active ? "下线" : "重新上线"}</button>`}</div>
       <div class="excerpt">${esc(t.content)}</div></div>`).join("") || '<p class="meta">还没有文章。</p>') +
     (r.highlights.length ? `<h2>这种写法的文章里最常被划的句子</h2>` + r.highlights.map(h => `<div>${h.kind === "ai" ? "像AI" : h.kind === "human" ? "像人" : "评语"}（${h.count} 人）${esc(h.quote)}</div>`).join("") : "");
 }
@@ -100,7 +110,8 @@ function rPremises(){
     `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>` +
     OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
       ${p.context ? '<span class="pill human">续写</span>' : ""}
-      <span class="meta">文章 ${p.n_texts}</span><span class="grow"></span>
+      <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""}</span>
+      ${p.n_stale ? `<span class="pill pending" title="这个情境改过（或出题规则变了），有 AI 文章是按旧题目写的">过期 ${p.n_stale}</span>` : ""}<span class="grow"></span>
       <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}">${p.active ? "停用（以后不再用它生成）" : "启用"}</button></div>
       <p style="margin:.4rem 0 0">${esc(p.text)}</p>
       ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
