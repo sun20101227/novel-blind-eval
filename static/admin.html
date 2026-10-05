@@ -55,17 +55,23 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 <script>
 header("");
 let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = null;
+// 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
+let VIEW = 0;
 const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
 const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
 
 async function load(){
-  OV = await aapi("/api/admin/overview");
+  const my = ++VIEW;
+  const ov = await aapi("/api/admin/overview");
+  if(my !== VIEW) return;
+  OV = ov;
   $("#login").hidden = true; $("#panel").hidden = false;
   $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：不能自动生成文章（在 .env 里设置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重启）";
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
   await render();
 }
 function render(){
+  VIEW++;
   const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
   return f();
 }
@@ -102,7 +108,9 @@ function rVariants(){
 }
 const sc = v => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2);
 async function rPrefs(){
+  const my = ++VIEW;
   const r = await aapi("/api/admin/preferences"), p = r.prefs;
+  if(my !== VIEW) return;
   const enough = p.n_ai_judgments >= r.min_judgments;
   const quotes = (items, note) => `<div class="card quotes"><p class="meta" style="margin-top:0">${note}</p>${items.map(x =>
     `<div>（${x.count} 人${x.tags.length ? "，" + esc(x.tags.join("、")) : ""}）${esc(x.quote)}</div>`).join("") || '<span class="meta">还没有。</span>'}</div>`;
@@ -152,10 +160,12 @@ async function saveEditor(){
   $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
 }
 async function rTexts(vid){
+  const my = ++VIEW;
   const opts = OV.variants.map(v => `<option value="${v.id}" ${String(v.id) === String(vid) ? "selected" : ""}>${esc(v.name)}</option>`).join("");
   $("#body").innerHTML = `<label class="f" style="max-width:22rem"><span>选择写法</span><select id="tv">${opts}</select></label><div id="tlist"></div>`;
   $("#tv").onchange = () => rTexts($("#tv").value);
   const r = await aapi(`/api/admin/texts?variant_id=${$("#tv").value}`);
+  if(my !== VIEW) return;
   $("#tlist").innerHTML = (r.texts.map(t => `<div class="card"${t.archived ? ' style="opacity:.55"' : ""}><div class="btns"><b>#${t.id}</b>
       ${t.archived ? '<span class="pill">已作废</span>' : ""}${t.stale ? '<span class="pill pending">过期</span>' : ""}${t.short ? '<span class="pill pending">写短</span>' : ""}
       <span class="meta">情境 #${t.premise_id ?? "—"} · 字数 ${t.chars}${t.cont && t.target_chars ? " / " + t.target_chars : ""} · 单篇被读 ${t.n} 次 · 擂台 ${t.n_battles} 场 · 平均 ${t.human === null ? "—" : Number(t.human).toFixed(2)} · ${esc(t.model || t.source_note || "")}</span>
@@ -201,7 +211,9 @@ function rJobs(){
     <span class="meta">共 ${j.total} 篇，完成 ${j.done}，失败 ${j.failed}${j.message ? "（" + esc(j.message) + "）" : ""} · ${esc(j.created_at)}</span></div>`).join("") || '<p class="meta">还没有生成任务。</p>');
 }
 async function rBanned(){
+  const my = ++VIEW;
   const r = await aapi("/api/admin/banned");
+  if(my !== VIEW) return;
   $("#body").innerHTML = `<div class="card"><p class="meta">AI 常用的套话，一行一个，# 后面是注释。写法的提示词里写 <code>{banned_words}</code> 会替换成这张表；排行榜的“套话/千字”也按它统计。
       存在数据目录的 banned_words.txt 里。</p>
     <textarea id="bw" rows="16" class="mono">${esc(r.text)}</textarea>
