@@ -6,6 +6,8 @@
 
 本项目基于开源项目 renwei-arena（MIT 许可，原版权声明见 [LICENSE](LICENSE)）改进，在它的基础上加了[续写对照、数据目录、禁用词、AI 起草改进版等功能](#相比原版改进了什么)。
 
+> **安装入口：** 服务器按 [安装与部署](docs/INSTALL.md) 的 Linux 原生方式安装；Windows 用户下载自包含 `.NET 8` 发布包，解压后双击 `Renwei.exe`。文档也说明了私有 GitHub 更新、HTTPS、备份和 Docker 的边界。
+
 - **擂台对战（首页）**：像 Chatbot Arena 一样，两篇同情境的文章左右并排盲读，选更想读下去的一篇，投票后揭晓双方
 - **单篇打分**：一篇一篇地读，判断“人写的还是 AI 写的”“想不想读下去”
 - 两种模式都可以划出露馅的句子
@@ -22,7 +24,7 @@
 
 ## 先在自己电脑上看看（5 分钟）
 
-- **Windows，不想装 Python：** 用 [Windows 版](#windows-版)，解压后双击 `Renwei.exe`。
+- **Windows，不想装 Python 或 .NET：** 用 [Windows 版](#windows-版)，解压后双击 `Renwei.exe`。
 - **Windows，装了 Python 3.9 以上：** 双击 `START_DEMO.bat`，浏览器会打开 http://localhost:8000
 - **Linux / Mac：** 需要 Python 3.9 以上，运行 `./start.sh --demo`，然后打开 http://localhost:8000
 
@@ -145,11 +147,11 @@ python run.py export-train   # 导出训练数据到 train/（后期训练模型
 
 给在自己电脑上跑的人用：**.NET 8 + WebView2 单窗口桌面应用** `Renwei.exe`，打开后直接登录、阅读、管理，**不用去浏览器输入网址，也不用另装 Python**。后端和 Linux 共用同一份代码。
 
-**下载：** 在 GitHub 的 Actions →「打包 Windows 版」→ Run workflow，跑完在这次运行的 Artifacts 里下载；推送 `v` 开头的标签（比如 `git tag v1.0 && git push origin v1.0`）会发布到 Releases。也可以自己打包：装好 .NET 8 SDK，运行 `python windows/package.py`，生成 `dist/renwei-windows-x64-<版本>.zip`。
+**下载：** 在 GitHub 的 Actions →「打包 Windows 版」→ Run workflow，跑完在这次运行的 Artifacts 里下载；推送 `v` 开头的标签（比如 `git tag v1.0 && git push origin v1.0`）会发布到 Releases。也可以自己打包：装好 .NET 8 SDK，运行 `python windows/package.py`，生成包含 .NET 8 运行时的 `dist/renwei-windows-x64-<版本>.zip`。完整安装步骤见 [安装与部署](docs/INSTALL.md)。
 
 **用法：** 解压后双击 `Renwei.exe`。
 - 登录、阅读、管理员工作台、版本更新都在主窗口内；“本机设置”也是窗口内的一页。日志默认收起，关闭主窗口就会停止后台服务。
-- Actions 默认打包内置 .NET 8 的版本。手动打包用 `python windows/package.py --self-contained`；不带此参数的轻量包需要另装 .NET 8 桌面运行时。
+- Actions 和手动打包默认都是内置 .NET 8 的版本。只有明确执行 `python windows/package.py --framework-dependent` 时才生成需要另装 .NET 8 Desktop Runtime 的轻量包。
 - 缺少 WebView2 Runtime 时会自动运行随包提供的 Microsoft 安装引导程序，执行前校验签名；首次安装需要联网。
 - 默认只允许本机访问；局域网共享在“本机设置”中开启。大模型、端口、数据目录在 `app\.env`，账户和邮件/云盘设置在 `app\data\renwei.db`。
 - 点侧栏“版本更新”即可从私有 GitHub 仓库更新，自动重启并在原窗口恢复页面。桌面外壳本身升级需换新版压缩包，复制旧的 `app\.env` 和 `app\data` 即可保留数据。

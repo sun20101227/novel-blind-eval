@@ -13,6 +13,7 @@
 # 再运行一次就是更新到最新版（已有的 .env 和数据都不动）。
 # 可以改的：REPO（所有者/仓库名）、BRANCH、DIR（装到哪）、APP_USER（运行网站的用户）、PORT
 set -euo pipefail
+umask 077
 
 REPO="${REPO:-sun20101227/novel-blind-eval}"
 BRANCH="${BRANCH:-main}"
@@ -22,6 +23,33 @@ PORT="${PORT:-8000}"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\n安装没有完成：%s\n' "$*" >&2; exit 1; }
+
+case "$DIR" in
+  /*) ;;
+  *) die "DIR 必须是绝对路径：$DIR" ;;
+esac
+case "$DIR" in
+  /|/opt|/srv|*'|'*|*' '*|*'	'*) die "DIR 不能是系统根目录、包含空格或包含 |：$DIR" ;;
+esac
+[ "$APP_USER" != "root" ] || die "APP_USER 不能是 root"
+
+# 把 token 放进 Git 的临时配置环境，不放进 remote URL，也尽量不放在进程参数里。
+git_auth() {
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    local header major minor
+    header="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+    major=$(git --version | sed -n 's/.* \([0-9][0-9]*\)\..*/\1/p')
+    minor=$(git --version | sed -n 's/.* [0-9][0-9]*\.\([0-9][0-9]*\).*/\1/p')
+    if [ "${major:-0}" -gt 2 ] || { [ "${major:-0}" -eq 2 ] && [ "${minor:-0}" -ge 31 ]; }; then
+      GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$header" \
+        git "$@"
+    else
+      git -c "http.extraHeader=$header" "$@"
+    fi
+  else
+    git "$@"
+  fi
+}
 
 [ "$(id -u)" -eq 0 ] || die "请用 root 运行：sudo GITHUB_TOKEN=... bash $0"
 if [ -z "${GITHUB_TOKEN:-}" ]; then
@@ -33,9 +61,9 @@ fi
 say "检查 git 和 Python 3"
 if ! command -v git >/dev/null || ! command -v python3 >/dev/null; then
   if command -v apt-get >/dev/null; then
-    apt-get update -qq && apt-get install -y -qq git python3 >/dev/null
+    apt-get update -qq && apt-get install -y -qq git python3 ca-certificates >/dev/null
   elif command -v dnf >/dev/null; then
-    dnf install -y -q git python3
+    dnf install -y -q git python3 ca-certificates
   else
     die "请先装好 git 和 python3（3.9 以上）"
   fi
@@ -45,20 +73,29 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || die "Python 太�
 say "运行网站的用户：$APP_USER"
 id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$DIR" --shell /usr/sbin/nologin "$APP_USER"
 
-# 令牌只放在请求头里：不写进 .git/config，git remote -v 也看不到
-AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
 URL="https://github.com/$REPO.git"
 as_app() { runuser -u "$APP_USER" -- env HOME="$DIR" "$@"; }
+git_auth_as_app() {
+  local header major minor
+  header="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+  major=$(git --version | sed -n 's/.* \([0-9][0-9]*\)\..*/\1/p')
+  minor=$(git --version | sed -n 's/.* [0-9][0-9]*\.\([0-9][0-9]*\).*/\1/p')
+  if [ "${major:-0}" -gt 2 ] || { [ "${major:-0}" -eq 2 ] && [ "${minor:-0}" -ge 31 ]; }; then
+    as_app env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$header" "$@"
+  else
+    as_app git -c "http.extraHeader=$header" "$@"
+  fi
+}
 if [ -d "$DIR/.git" ]; then
   say "已经装过了，拉取最新代码"
   chown -R "$APP_USER:" "$DIR"
-  as_app git -C "$DIR" -c http.extraHeader="$AUTH" pull --ff-only "$URL" "$BRANCH" \
+  git_auth_as_app git -C "$DIR" pull --ff-only "$URL" "$BRANCH" \
     || die "拉取失败：令牌不对，或者服务器上改过代码（cd $DIR && git status 看看）"
 else
   say "从 GitHub 克隆 $REPO 的 $BRANCH 分支到 $DIR"
   [ ! -e "$DIR" ] || [ -z "$(ls -A "$DIR")" ] || die "$DIR 已经有别的东西了，换个目录：DIR=/srv/renwei-arena"
   mkdir -p "$(dirname "$DIR")"
-  git -c http.extraHeader="$AUTH" clone --quiet --branch "$BRANCH" "$URL" "$DIR" \
+  git_auth clone --quiet --branch "$BRANCH" "$URL" "$DIR" \
     || die "克隆失败：令牌不对、过期了，或者没有这个仓库的读取权限"
 fi
 cd "$DIR"
@@ -78,6 +115,11 @@ mkdir -p "$DATA"
 ( umask 077 && printf '%s' "$GITHUB_TOKEN" > "$DATA/.github_token" )
 chown -R "$APP_USER:" "$DIR" "$DATA"
 chmod 600 .env "$DATA/.github_token"
+chmod 700 "$DATA"
+
+say "检查 Python 和数据库初始化"
+as_app env PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python3 run.py info >/dev/null \
+  || die "Python 或数据目录检查失败；请查看 $DIR/.env 和目录权限"
 
 if ! command -v systemctl >/dev/null || [ ! -d /run/systemd/system ]; then
   cat <<EOF

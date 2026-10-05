@@ -1,7 +1,7 @@
 """打包 Windows 版：.NET 8 启动器 + 嵌入式 Python + 网站代码 → dist/renwei-windows-x64-<版本>.zip
 
-  python windows/package.py                    启动器用电脑上装的 .NET 8 桌面运行时（exe 很小；没装的话第一次打开会提示去下载）
-  python windows/package.py --self-contained   把 .NET 运行时一起打进去（不用另装，包大约多 60MB）
+  python windows/package.py                    把 .NET 8 运行时一起打进去（不用另装 .NET）
+  python windows/package.py --framework-dependent 生成轻量包（目标电脑要另装 .NET 8 Desktop Runtime）
   python windows/package.py --ref v1.2         打某个标签或提交的代码（默认当前的 HEAD）
 
 需要 .NET 8 SDK 和 git；嵌入式 Python 从 python.org 下载（校验 SHA-256，缓存在 windows/.cache/）。
@@ -35,7 +35,7 @@ GUIDE = """人味擂台 Windows 版
 
 1. 双击 Renwei.exe。阅读、登录、管理和设置都在同一个窗口内直接操作。
    缺少 WebView2 时会自动从 Microsoft 下载并安装；首次安装需要联网。
-   提示缺少 .NET：按提示安装“.NET 8 桌面运行时”（Desktop Runtime）后再打开。
+   本发布包已经包含 .NET 8；只有使用 --framework-dependent 打出的轻量包才需要另装 .NET 8 Desktop Runtime。
    Windows 提示“已保护你的电脑”：点“更多信息”→“仍要运行”（这个程序没有花钱买代码签名）。
 2. 管理员初始账号和密码均为 admin。登录后在“账户”里修改密码，在“邮件与云盘设置”里配置验证邮件。
 3. 配置大模型、读者口令、端口：点“本机设置”。配置保存在 app\\.env，账号和集成服务配置保存在数据库。
@@ -94,7 +94,11 @@ def main():
     ap = argparse.ArgumentParser(description="打包 Windows 版")
     ap.add_argument("--ref", default="HEAD", help="打哪个版本的代码（标签、分支或提交），默认 HEAD")
     ap.add_argument("--python", default=PYTHON, help=f"嵌入式 Python 的版本，默认 {PYTHON}")
-    ap.add_argument("--self-contained", action="store_true", help="把 .NET 运行时一起打进去")
+    ap.add_argument("--self-contained", dest="self_contained", action="store_true",
+                    help="把 .NET 8 运行时一起打进去（默认）")
+    ap.add_argument("--framework-dependent", dest="self_contained", action="store_false",
+                    help="不打包 .NET 运行时，目标电脑需要 .NET 8 Desktop Runtime")
+    ap.set_defaults(self_contained=True)
     ap.add_argument("--out", default=str(ROOT / "dist"))
     a = ap.parse_args()
 

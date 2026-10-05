@@ -22,6 +22,12 @@ ExecStart=/usr/bin/python3 /opt/renwei-arena/run.py
 Restart=always
 RestartSec=2
 User=renwei
+# 网站只需要访问自己的安装目录和数据目录；这些限制降低服务进程被利用后的影响。
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

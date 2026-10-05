@@ -10,7 +10,7 @@
 | `Renwei.Launcher/MainForm.cs`、`SettingsForm.cs` | 主窗口、WebView2 和内嵌设置面板 |
 | `package.py` | 打包：发布启动器、下载嵌入式 Python（校验 SHA-256）、导出网站代码、写安装清单、压缩 |
 
-**打包：** 装好 .NET 8 SDK 和 git，在仓库根目录运行 `python windows/package.py`，生成 `dist/renwei-windows-x64-<版本>.zip`。`--self-contained` 把 .NET 运行时打进 exe，`--ref` 指定打哪个版本。GitHub Actions 里的「打包 Windows 版」做的是同一件事。
+**打包：** 装好 .NET 8 SDK 和 git，在仓库根目录运行 `python windows/package.py`，生成 `dist/renwei-windows-x64-<版本>.zip`。默认把 .NET 8 运行时打进包里；只有使用 `--framework-dependent` 才生成需要另装 .NET 8 Desktop Runtime 的轻量包。`--ref` 指定打哪个版本。GitHub Actions 里的「打包 Windows 版」做的是同一件事。
 
 **开发时试运行：** `dotnet run --project windows/Renwei.Launcher`，它会用仓库里的代码和电脑上装的 Python。
 
