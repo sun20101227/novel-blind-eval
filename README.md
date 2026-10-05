@@ -14,15 +14,15 @@
 - 排行榜：擂台分数（真人固定 1000 分，可换算成“对真人胜率”）、名次范围、对阵表；单篇像人分、套话密度
 - **读者偏好 → 新写法**：把全体读者的打分、标签、划线汇总起来，让大模型总结出读者的偏好和写作准则，并起草一种新写法，审核后上擂台
 - **训练数据导出**：`run.py export-train` 把真人章节、高分 AI 文章、读者的选择导出成 SFT / DPO 数据，配套训练脚本在 `train/`
-- 只用 Python 标准库，**不需要安装任何依赖**，Windows 和 Linux 都能直接运行
+- 只用 Python 标准库，**不需要安装任何依赖**，Windows 和 Linux 都能直接运行；**Windows 版**自带 Python，解压双击就能用
+- **从网页更新**：仓库是私有的也行，在管理页填一个只读的 GitHub 令牌，点一下就更新到最新版（先自检，不通过不动代码，能回退）
 - **所有数据都在一个数据目录里**：数据库、自动备份、导出文件、禁用词表、待导入的小说
 
 ## 先在自己电脑上看看（5 分钟）
 
-需要 Python 3.9 以上。
-
-- **Windows：** 双击 `START_DEMO.bat`，浏览器会打开 http://localhost:8000
-- **Linux / Mac：** 运行 `./start.sh --demo`，然后打开 http://localhost:8000
+- **Windows，不想装 Python：** 用 [Windows 版](#windows-版)，解压后双击 `Renwei.exe`。
+- **Windows，装了 Python 3.9 以上：** 双击 `START_DEMO.bat`，浏览器会打开 http://localhost:8000
+- **Linux / Mac：** 需要 Python 3.9 以上，运行 `./start.sh --demo`，然后打开 http://localhost:8000
 
 演示模式会放入几篇演示文章（存在数据目录的 `demo.db`，和正式数据分开）。终端里会打印管理口令，用它登录 http://localhost:8000/admin 。
 
@@ -58,7 +58,24 @@ python run.py import 某本小说.txt --n 20 --genre 玄幻
 - 不写文件名时，会导入数据目录 `raw/` 文件夹里的所有 txt。
 - 导入过的章节不会重复导入。
 
-### 3. 部署到服务器
+### 3. 部署到服务器（Linux）
+
+仓库是私有的，先在 GitHub 上生成一个**只读令牌**：Settings → Developer settings → [Fine-grained tokens](https://github.com/settings/personal-access-tokens/new) → Generate new token。Repository access 只选这个仓库，Permissions 里 **Contents 选 Read-only**，其他都不用开。
+
+**一键安装（Debian / Ubuntu，推荐）：** 在服务器上用这个令牌下载安装脚本，再运行：
+
+```bash
+TOKEN=github_pat_xxx      # 换成你的令牌
+curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
+  https://api.github.com/repos/sun20101227/novel-blind-eval/contents/deploy/install.sh -o install.sh
+sudo GITHUB_TOKEN=$TOKEN bash install.sh
+```
+
+它会装好 git 和 Python，建一个用户 `renwei`，把代码克隆到 `/opt/renwei-arena`（令牌不写进 git 的配置），生成 `.env`（管理口令随机生成），配好 systemd 服务（开机自启，崩溃了、网页端更新完都会自动重启），最后打印网址和管理口令。令牌会存好，以后在管理页就能[从 GitHub 更新](#从-github-更新网页端)。再运行一次这个脚本，也是更新到最新版。
+
+装好以后编辑 `/opt/renwei-arena/.env`，配上大模型和读者口令，再 `sudo systemctl restart renwei`。用 `deploy/nginx.conf.example` 配置域名和 HTTPS，放在 nginx 后面时在 `.env` 里设 `TRUST_PROXY=1`。
+
+**手动部署：** 把代码克隆到服务器，运行 `./start.sh`（默认 8000 端口；`./start.sh --port 9000` 换端口），或者照 `deploy/renwei.service.example` 配 systemd。网页端更新要改写代码目录，所以代码目录要归运行网站的用户。
 
 **用 Docker：**
 
@@ -67,15 +84,9 @@ cp .env.example .env      # 然后编辑 .env
 docker compose up -d
 ```
 
-**不用 Docker（Linux）：**
+Docker 里不能从网页更新（代码打包在镜像里），更新时在服务器上 `git pull`，再 `docker compose up -d --build`。
 
-```bash
-./start.sh                # 默认监听 8000 端口；./start.sh --port 9000 换端口
-```
-
-用 `deploy/renwei.service.example` 可以设置开机自启，用 `deploy/nginx.conf.example` 配置域名和 HTTPS。放在 nginx 后面时，在 `.env` 里设 `TRUST_PROXY=1`。
-
-**Windows：** 双击 `START.bat`。
+**Windows 电脑：** 用 [Windows 版](#windows-版)，或者装了 Python 的话双击 `START.bat`。
 
 ### 4. 日常管理（/admin）
 
@@ -123,6 +134,30 @@ python run.py export-train   # 导出训练数据到 train/（后期训练模型
 3. 用 vLLM 起服务，在管理页面加一种空写法、填上模型地址，回到擂台和真人、和最好的写法一起盲测。
 
 **现在就要注意：** 用来训练的书不要导入擂台（导入过的是评测书，导出时会自动跳过）；尽量用续写情境测；每篇文章让两三位以上读者读过。
+
+## Windows 版
+
+给在自己电脑上跑的人用：一个 .NET 8 写的启动器 `Renwei.exe`，带着嵌入式 Python 和网站代码，**不用另装 Python**。网站本身和 Linux 上的是同一份代码。
+
+**下载：** 在 GitHub 的 Actions →「打包 Windows 版」→ Run workflow，跑完在这次运行的 Artifacts 里下载；推送 `v` 开头的标签（比如 `git tag v1.0 && git push origin v1.0`）会发布到 Releases。也可以自己打包：装好 .NET 8 SDK，运行 `python windows/package.py`，生成 `dist/renwei-windows-x64-<版本>.zip`。
+
+**用法：** 解压后双击 `Renwei.exe`。
+- 第一次打开会自动启动网站，并在浏览器里打开擂台。窗口里能看到网站的输出，有“打开管理页”“复制管理口令”“设置”“打开数据目录”等按钮。关掉窗口，网站就停了。
+- 需要 [.NET 8 桌面运行时](https://dotnet.microsoft.com/download/dotnet/8.0)（Desktop Runtime），没装的话打开时会提示。不想装的话，用 `python windows/package.py --self-contained` 打包，运行时会打进 exe（包大约多 60MB）。
+- 默认只有这台电脑能打开。想让局域网里的人也能读，在“设置”里勾上（Windows 防火墙会问一次，选“允许”）。
+- 配置都在 `app\.env`，“设置”里能改常用的几项（端口、数据目录、读者口令、管理口令、大模型）。数据默认在 `app\data`。
+- 更新：点“从 GitHub 更新”，在打开的页面里操作（见下一节）。只替换 `app` 里的代码文件，`.env` 和数据不动，更新完网站自动重启。`Renwei.exe` 和嵌入式 Python 本身很少变，要换的话下载新的压缩包，把旧的 `app\.env` 和 `app\data` 拷过去。
+
+## 从 GitHub 更新（网页端）
+
+管理页上方有“从 GitHub 更新网站”，打开后能看到现在的版本，点“检查有没有新版本”会列出 GitHub 上的新提交，确认后点“更新”。
+
+- **私有仓库要令牌：** 第一次在这个页面里填一个只读令牌（生成方法见[部署到服务器](#3-部署到服务器linux)，页面上也有）。令牌存在服务器的数据目录（`.github_token`，只有运行网站的用户能读），不会再显示，也可以写在 `.env` 的 `GITHUB_TOKEN`。令牌过期了，页面会提示，再生成一个换上就行。
+- **先自检，再替换：** 新版本先下载到临时目录，编译全部代码、跑一遍测试（大约一分钟），通过了才替换；替换前备份数据库。不通过就什么都不动，页面上会显示没通过的测试。
+- **两种安装方式自动识别：** git 克隆的（Linux 服务器）用 git 拉取、只做快进合并，服务器上改过代码就不更新；Windows 版和解压安装的，下载源码包、只替换代码文件，`.env`、数据目录、自己加的文件都不动。
+- **自动重启：** 用 `start.sh`、`START.bat`、systemd 或者 Windows 版启动的，更新完会自动重启（大约几秒打不开）。直接 `python run.py` 运行的，页面会提示手动重启。
+- **回到上一版：** 新版本有问题时，在同一个页面点“回到上一版”（只回退代码，数据不回退）。
+- 默认从 `sun20101227/novel-blind-eval` 的 `main` 分支更新，可以在 `.env` 里用 `UPDATE_REPO`、`UPDATE_BRANCH` 改。
 
 ## 一种“写法”由什么组成
 
