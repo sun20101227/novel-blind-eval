@@ -282,10 +282,11 @@ class Handler(BaseHTTPRequestHandler):
         return {"ok": True, "id": vid}
 
     def _dataset(self, c, only_retired):
-        cond = " AND t.active=0" if only_retired else ""
+        # 公开数据只放已下线、没作废的文章；完整数据带上作废标记，自己分析时再筛
+        cond = " AND t.active=0 AND t.archived=0" if only_retired else ""
         texts = db.rows(c.execute(
-            "SELECT t.id, t.premise_id, t.variant_id, v.name AS variant, v.kind, t.content, t.model, t.active, t.created_at "
-            "FROM texts t JOIN variants v ON v.id=t.variant_id WHERE 1=1" + cond).fetchall())
+            "SELECT t.id, t.premise_id, t.variant_id, v.name AS variant, v.kind, t.content, t.model, t.active, t.archived, "
+            "t.chars, t.short, t.created_at FROM texts t JOIN variants v ON v.id=t.variant_id WHERE 1=1" + cond).fetchall())
         ids = {t["id"] for t in texts}
         salt = config.ADMIN_TOKEN.encode()
         anon = lambda p: hashlib.sha256(salt + p.encode()).hexdigest()[:12]  # noqa: E731
@@ -297,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
         bs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, premise_id, text_a, text_b, winner, ai_guess, seconds, fast, seq, comment, created_at "
             "FROM battles").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
-        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source FROM premises").fetchall()),
+        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars FROM premises").fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
                     texts=texts, judgments=js, highlights=hs, battles=bs)
@@ -380,18 +381,35 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body() if method in ("POST", "PUT") else {}
         if method == "GET" and parts == ["overview"]:
             vs = db.rows(c.execute(
-                "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id) AS n_texts, "
+                "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "
                 "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
-            prem = db.rows(c.execute("SELECT p.*, (SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id) AS n_texts FROM premises p ORDER BY p.id").fetchall())
+            # 前文只带最后 600 字给页面看，免得情境一多，概览数据大得拖慢页面
+            prem = db.rows(c.execute("SELECT p.id, p.text, p.genre, substr(p.context, -600) AS context, p.beats, p.source, "
+                                     "p.target_chars, p.active, p.created_at, "
+                                     "(SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id AND t.archived=0) AS n_texts "
+                                     "FROM premises p ORDER BY p.id").fetchall())
+            h = llm.health(c)
+            for v in vs:
+                v.update(h["variants"].get(v["id"], {}))
+            for p in prem:
+                p["n_stale"] = h["premises"].get(p["id"], 0)
             jobs = db.rows(c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20").fetchall())
             return dict(variants=vs, premises=prem, jobs=jobs, llm=llm.enabled(), model=config.LLM_MODEL)
         if method == "GET" and parts == ["texts"]:
             vid = int((q.get("variant_id") or ["0"])[0])
             rs = db.rows(c.execute(
-                "SELECT t.id, t.premise_id, t.content, t.source_note, t.model, t.active, t.created_at, "
+                "SELECT t.id, t.premise_id, t.content, t.source_note, t.model, t.active, t.archived, t.chars, t.short, t.spec, "
+                "t.created_at, p.target_chars, p.context != '' AS cont, "
                 "(SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n, "
+                "(SELECT COUNT(*) FROM battles b WHERE b.text_a=t.id OR b.text_b=t.id) AS n_battles, "
                 "(SELECT AVG(human) FROM judgments j WHERE j.text_id=t.id) AS human "
-                "FROM texts t WHERE t.variant_id=? ORDER BY t.id DESC", (vid,)).fetchall())
+                "FROM texts t LEFT JOIN premises p ON p.id=t.premise_id WHERE t.variant_id=? ORDER BY t.archived, t.id DESC",
+                (vid,)).fetchall())
+            kind = (c.execute("SELECT kind FROM variants WHERE id=?", (vid,)).fetchone() or {"kind": ""})["kind"]
+            specs = llm.health(c)["specs"] if kind == "prompt" else {}
+            for t in rs:
+                t["stale"] = bool(specs) and not t["archived"] and t["spec"] != specs.get(t["premise_id"])
+                t.pop("spec")
             return dict(texts=rs, highlights=stats.highlights(c, vid, only_retired=False))
         if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "status":
             need(b.get("status") in ("approved", "rejected", "pending"), "状态不对")
@@ -445,8 +463,8 @@ class Handler(BaseHTTPRequestHandler):
                     prem = c.execute("INSERT INTO premises(text,genre,active,created_at) VALUES(?,?,?,?)",
                                      (clip(b["premise_text"], 1000), clip(b.get("genre"), 20), 1 if b.get("premise_active") else 0, db.now())).lastrowid
             with db.tx(c):
-                tid = c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,created_at) VALUES(?,?,?,?,?)",
-                                (prem, vid, content, clip(b.get("source_note"), 300), db.now())).lastrowid
+                tid = c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,chars,created_at) VALUES(?,?,?,?,?,?)",
+                                (prem, vid, content, clip(b.get("source_note"), 300), textutil.nchars(content), db.now())).lastrowid
             return {"ok": True, "id": tid, "chars": textutil.nchars(content)}
         if method == "POST" and parts == ["premise_from_text"]:
             need(llm.enabled(), "还没有配置大模型，没法自动提炼，请手动填写情境")

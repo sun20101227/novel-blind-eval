@@ -1,7 +1,7 @@
 """运行：python -m unittest discover tests
 只用标准库：启动一个假的大模型接口和网站本身，把主要流程完整走一遍。"""
 import json
-import random
+import re
 import os
 import sys
 import tempfile
@@ -13,19 +13,18 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-TMP = tempfile.mkdtemp()
-os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCESS_TOKEN="",
-                  LLM_BASE_URL="http://127.0.0.1:18765/v1", LLM_API_KEY="k", LLM_MODEL="mock-model",
-                  EXCERPT_CHARS="300", CHAPTER_CHARS="600", CONTEXT_CHARS="500", RATE_LIMIT_PER_MIN="10000",
-                  BACKUP_EVERY_HOURS="0")
-os.environ.pop("DB_PATH", None)
+def chapter(n, line="她推开门，屋里一股霉味。第{i}段。“你回来了？”他头也没抬。"):
+    """造一段约 n 字的正文。"""
+    paras, total, i = [], 0, 0
+    while total < n:
+        p = line.format(i=i) * 3
+        paras.append(p)
+        total += len(p)
+        i += 1
+    return "\n\n".join(paras)
 
-from renwei import db, seed, server, config, novel, stats, trainset  # noqa: E402
 
-CHAPTER = "\n\n".join(f"她推开门，屋里一股霉味。第{i}段。“你回来了？”他头也没抬。" * 3 for i in range(12))
-POLISHED = "\n\n".join(f"门一开，霉味扑出来。第{i}段。“回来了？”他没抬头。" * 3 for i in range(12))
+CHAPTER = chapter(1000)
 REQUESTS = []          # 假大模型收到的每次请求，测试里检查提示词拼得对不对
 MODELS = []            # 每次请求用的模型名
 
@@ -51,17 +50,34 @@ class MockLLM(BaseHTTPRequestHandler):
         elif "简短要点" in last:
             out = {"choices": [{"message": {"content": "- 她回到家\n- 他没理她"}}]}
         elif "待修改的稿子" in last:
-            out = {"choices": [{"message": {"content": POLISHED}}]}
+            out = {"choices": [{"message": {"content": chapter(len(last) * 0.8, "门一开，霉味扑出来。第{i}段。“回来了？”他没抬头。")}}]}
         elif "提示词工程师" in last:
             out = {"choices": [{"message": {"content": '```json\n{"name": "改进版", "description": "少写心理", '
                                                        '"system_prompt": "你是新手作家。不要用：{banned_words}", "final_prefix": ""}\n```'}}]}
         else:
-            out = {"choices": [{"message": {"content": "好的，以下是正文：\n\n" + CHAPTER}}]}
+            m = re.search(r"约(\d+)字", last)            # 按要求的字数写；情境里带【半】就只写一半
+            n = int(m.group(1)) if m else 1000
+            out = {"choices": [{"message": {"content": "好的，以下是正文：\n\n" + chapter(n // 2 if "【半】" in last else n)}}]}
         data = json.dumps(out).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+TMP = tempfile.mkdtemp()
+# 假大模型用系统分配的空闲端口：写死端口的话，Windows 允许两个进程同时监听同一个端口，
+# 别的测试进程（比如另一个工作目录里同时在跑的测试）会把请求抢走
+MOCK = ThreadingHTTPServer(("127.0.0.1", 0), MockLLM)
+os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCESS_TOKEN="",
+                  LLM_BASE_URL=f"http://127.0.0.1:{MOCK.server_address[1]}/v1", LLM_API_KEY="k", LLM_MODEL="mock-model",
+                  EXCERPT_CHARS="300", CHAPTER_CHARS="600", CONTEXT_CHARS="500", RATE_LIMIT_PER_MIN="10000",
+                  BACKUP_EVERY_HOURS="0")
+os.environ.pop("DB_PATH", None)
+
+from renwei import db, seed, server, config, novel, stats, trainset  # noqa: E402
 
 
 class Client:
@@ -86,7 +102,7 @@ class Client:
 class FlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.mock = ThreadingHTTPServer(("127.0.0.1", 18765), MockLLM)
+        cls.mock = MOCK
         threading.Thread(target=cls.mock.serve_forever, daemon=True).start()
         db.init()
         seed.seed(demo=True)
@@ -266,6 +282,80 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(item["vs_human"]["verdict"], "和真人还有差距")
         self.assertIsNotNone(item["banned_per_k"])
 
+    def test_7b_length_and_stale(self):
+        """第 1 项：续写按真人章节字数写；超长章节截到上限；写短会重写一次并标记；情境改了，旧文章算过期。"""
+        from renwei import llm, textutil
+        c = Client(self.base)
+        with db.connect() as conn:
+            prem = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM premises WHERE source LIKE '测试书#%'")}
+            human = {r["premise_id"]: r["full_content"] for r in conn.execute(
+                "SELECT t.premise_id, t.full_content FROM texts t JOIN variants v ON v.id=t.variant_id WHERE v.kind='human'")}
+            ai = [dict(r) for r in conn.execute(
+                "SELECT t.* FROM texts t JOIN variants v ON v.id=t.variant_id WHERE v.name='贴着前文写 + 去AI味' AND t.premise_id IN (%s)"
+                % ",".join(map(str, prem)))]
+        for p in prem.values():
+            self.assertEqual(p["target_chars"], textutil.nchars(human[p["id"]]))
+            self.assertIn(f"约{p['target_chars']}字", llm.task_message(p))
+        self.assertEqual(len(ai), len(prem))
+        for t in ai:
+            self.assertFalse(t["short"])
+            self.assertGreater(t["chars"] / prem[t["premise_id"]]["target_chars"], 0.7)
+            self.assertEqual(t["spec"], llm.spec(prem[t["premise_id"]]))
+
+        # 超长章节：截到 CONT_MAX_CHARS，要点只从截下来的部分提炼
+        old_cap, config.CONT_MAX_CHARS = config.CONT_MAX_CHARS, 1500
+        try:
+            book = Path(TMP) / "长章节.txt"
+            book.write_text("\n".join(sum(([f"第{i}章 长", *[f"第{i}章第{k}段，雨一直下，林舟没有回头，脚步声越来越远。" * 2 for k in range(60)]]
+                                            for i in range(1, 7)), [])), encoding="utf-8")
+            del REQUESTS[:]
+            self.assertEqual(novel.import_book(book, 2, "测试", seed=3, log=lambda *a: None), 2)
+        finally:
+            config.CONT_MAX_CHARS = old_cap
+        with db.connect() as conn:
+            for r in conn.execute("SELECT p.target_chars, t.full_content FROM premises p JOIN texts t ON t.premise_id=p.id "
+                                  "WHERE p.source LIKE '长章节#%'"):
+                self.assertLessEqual(r["target_chars"], 1500)
+                self.assertEqual(textutil.nchars(r["full_content"]), r["target_chars"])
+        beats_reqs = [m[-1]["content"] for m in REQUESTS if "简短要点" in m[-1]["content"]]
+        self.assertEqual(len(beats_reqs), 2)
+        self.assertTrue(all("第59段" not in b for b in beats_reqs))         # 上限之后的段落没给模型看
+
+        # 写短：模型只写一半 → 重写一次，还是短就标记
+        with db.write(), db.connect() as conn:
+            pid = conn.execute("INSERT INTO premises(text,genre,context,beats,target_chars,created_at) VALUES(?,?,?,?,?,?)",
+                               ("短稿测试（续写）", "测试", "前文。" * 50, "- 【半】她回到家", 2000, db.now())).lastrowid
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        vid = next(v["id"] for v in ov["variants"] if v["name"] == "只代入")
+        del REQUESTS[:]
+        s, r = c.call("POST", f"/api/admin/variants/{vid}/generate", {"premise_ids": [pid]}, admin=True)
+        self.wait_job(c, r["job_id"])
+        self.assertEqual(len([m for m in REQUESTS if "请接着上面的前文" in m[-1]["content"]]), 2)
+        with db.connect() as conn:
+            t = conn.execute("SELECT * FROM texts WHERE premise_id=? AND variant_id=?", (pid, vid)).fetchone()
+        self.assertEqual(t["short"], 1)
+        self.assertLess(t["chars"], 2000 * 0.7)
+
+        # 情境改了 → 这篇算过期
+        with db.write(), db.connect() as conn:
+            conn.execute("UPDATE premises SET beats=? WHERE id=?", ("- 【半】她回到家\n- 门没锁", pid))
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        v = next(x for x in ov["variants"] if x["id"] == vid)
+        self.assertEqual(v["n_stale"], 1)
+        self.assertEqual(v["n_short"], 1)
+        self.assertEqual(next(p for p in ov["premises"] if p["id"] == pid)["n_stale"], 1)
+        s, tl = c.call("GET", f"/api/admin/texts?variant_id={vid}", admin=True)
+        self.assertTrue(next(x for x in tl["texts"] if x["premise_id"] == pid)["stale"])
+
+    def wait_job(self, c, job_id):
+        for _ in range(300):
+            s, ov = c.call("GET", "/api/admin/overview", admin=True)
+            job = next(j for j in ov["jobs"] if j["id"] == job_id)
+            if job["status"] != "running":
+                return job
+            time.sleep(0.05)
+        self.fail("生成任务没跑完")
+
     def test_8_access_token(self):
         config.ACCESS_TOKEN, config.PRIVATE = "reader-pass", True
         try:
@@ -368,7 +458,7 @@ class FlowTest(unittest.TestCase):
                 ha = kind[info(bt["a"]["id"])["variant_id"]] == "human"
                 hb = kind[info(bt["b"]["id"])["variant_id"]] == "human"
                 rc.call("POST", "/api/battle", {"a": bt["a"]["id"], "b": bt["b"]["id"], "seconds": 60,
-                                                "winner": "a" if ha else "b" if hb else random.choice(["a", "b", "tie", "bad"])})
+                                                "winner": "a" if ha else "b" if hb else "tie"})   # AI 之间算平局，排名才是确定的
         s, ar = c.call("GET", "/api/arena")
         self.assertEqual(s, 200, ar)
         human = next(v for v in ar["variants"] if v["kind"] == "human")
@@ -431,7 +521,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(next(x for x in ov["variants"] if x["id"] == v["id"])["name"], "读者偏好版 2")
         # 复制成一种空写法，用“自己训练的模型”（这里还是假接口，换个模型名）生成
         s, r = c.call("POST", "/api/admin/variants", {"kind": "prompt", "name": "训练出的模型", "parent_id": v["id"],
-                                                      "model": "trained-model", "base_url": "http://127.0.0.1:18765/v1"}, admin=True)
+                                                      "model": "trained-model", "base_url": config.LLM_BASE_URL}, admin=True)
         self.assertEqual(s, 200, r)
         s, j = c.call("POST", f"/api/admin/variants/{r['id']}/generate", {"premise_ids": [ov["premises"][0]["id"]]}, admin=True)
         self.assertEqual(self.wait_job(c, j["job_id"])["done"], 1)
@@ -456,7 +546,7 @@ class FlowTest(unittest.TestCase):
         read = lambda f: [json.loads(x) for x in (out / f).read_text(encoding="utf-8").splitlines()]  # noqa: E731
         sft, dpo = read("sft.jsonl"), read("dpo.jsonl")
         man = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual((man["books"], man["eval_books"]), (["训练书"], ["测试书"]))   # 导入过擂台的书不拿来训练
+        self.assertEqual((man["books"], sorted(man["eval_books"])), (["训练书"], ["测试书", "长章节"]))   # 导入过擂台的书不拿来训练
         books = [r for r in sft if r["origin"] == "book"]
         self.assertEqual(len(books), 8)
         self.assertIn("【前文（节选）】", books[0]["prompt"][0]["content"])
@@ -475,6 +565,52 @@ class FlowTest(unittest.TestCase):
         self.assertNotIn("下一章要发生的事", read("sft.jsonl")[0]["prompt"][0]["content"])
         trainset.run([book], log=lambda *a: None)
         self.assertEqual(n_beats(), before)
+
+    def test_9z_upgrade_old_db(self):
+        """用旧版本建的数据库直接启动：补列、回填字数和指纹，老文章、老票都还在。"""
+        import sqlite3
+        from renwei import llm
+        old = Path(TMP) / "old.db"
+        conn = sqlite3.connect(old)
+        conn.executescript("""
+        CREATE TABLE premises(id INTEGER PRIMARY KEY, text TEXT NOT NULL, genre TEXT DEFAULT '', context TEXT DEFAULT '',
+          beats TEXT DEFAULT '', source TEXT DEFAULT '', active INTEGER DEFAULT 1, created_at TEXT);
+        CREATE TABLE variants(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, description TEXT DEFAULT '',
+          system_prompt TEXT DEFAULT '', pre_steps TEXT DEFAULT '[]', final_prefix TEXT DEFAULT '', post_steps TEXT DEFAULT '[]',
+          author TEXT DEFAULT '', parent_id INTEGER, status TEXT DEFAULT 'pending', participant_id TEXT, created_at TEXT);
+        CREATE TABLE texts(id INTEGER PRIMARY KEY, premise_id INTEGER, variant_id INTEGER NOT NULL, content TEXT NOT NULL,
+          full_content TEXT DEFAULT '', source_note TEXT DEFAULT '', model TEXT DEFAULT '', active INTEGER DEFAULT 1, created_at TEXT);
+        CREATE TABLE judgments(id INTEGER PRIMARY KEY, participant_id TEXT NOT NULL, text_id INTEGER NOT NULL, human INTEGER NOT NULL,
+          read INTEGER NOT NULL, tags TEXT DEFAULT '{}', comment TEXT DEFAULT '', seconds INTEGER DEFAULT 0, seq INTEGER, created_at TEXT,
+          UNIQUE(participant_id, text_id));
+        CREATE TABLE highlights(id INTEGER PRIMARY KEY, judgment_id INTEGER NOT NULL, text_id INTEGER NOT NULL,
+          participant_id TEXT NOT NULL, quote TEXT NOT NULL, kind TEXT NOT NULL, tags TEXT DEFAULT '[]', comment TEXT DEFAULT '');
+        INSERT INTO variants(id,kind,name,status) VALUES(1,'human','真人作者','approved'),(2,'prompt','基线','approved');
+        INSERT INTO premises(id,text) VALUES(1,'普通情境');
+        INSERT INTO premises(id,text,context,beats) VALUES(2,'续写情境','前文……','- 发生了事');
+        INSERT INTO texts(premise_id,variant_id,content,full_content) VALUES(1,2,'AI 写的普通','AI 写的普通情境全文'),
+          (2,1,'真人片段','真人这一章的全文共十二个字'),(2,2,'AI 续写','AI 按旧规则写的续写');
+        INSERT INTO judgments(participant_id,text_id,human,read) VALUES('p1',1,1,0);
+        """)
+        conn.commit()
+        conn.close()
+        saved = config.DB_PATH
+        config.DB_PATH = old
+        try:
+            db.init()
+            db.init()                                            # 再跑一次也不出错
+            with db.connect() as conn:
+                p2 = dict(conn.execute("SELECT * FROM premises WHERE id=2").fetchone())
+                self.assertEqual(p2["target_chars"], len("真人这一章的全文共十二个字"))
+                t = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM texts")}
+                self.assertEqual(t[1]["chars"], len("AI写的普通情境全文"))
+                self.assertEqual(t[1]["spec"], llm.spec(dict(conn.execute("SELECT * FROM premises WHERE id=1").fetchone())))
+                self.assertEqual(t[3]["spec"], "")                   # 续写的旧文章没有指纹 → 算过期
+                self.assertEqual(llm.health(conn)["variants"][2]["n_stale"], 1)
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM judgments").fetchone()[0], 1)
+                self.assertTrue(conn.execute("SELECT name FROM sqlite_master WHERE name='battles'").fetchone())
+        finally:
+            config.DB_PATH = saved
 
 
 if __name__ == "__main__":

@@ -96,7 +96,8 @@ def _battle_rows(c, genre=""):
          "FROM battles b JOIN texts ta ON ta.id=b.text_a JOIN texts tb ON tb.id=b.text_b "
          "JOIN variants va_ ON va_.id=ta.variant_id JOIN variants vb_ ON vb_.id=tb.variant_id "
          "LEFT JOIN premises p ON p.id=b.premise_id "
-         "WHERE va_.status='approved' AND vb_.status='approved'" + (" AND p.genre=?" if genre else ""))
+         "WHERE va_.status='approved' AND vb_.status='approved' AND ta.archived=0 AND tb.archived=0"
+         + (" AND p.genre=?" if genre else ""))
     return [dict(r) for r in c.execute(q, (genre,) if genre else ())]
 
 

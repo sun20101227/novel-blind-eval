@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS premises(
   context TEXT DEFAULT '',
   beats TEXT DEFAULT '',
   source TEXT DEFAULT '',
+  target_chars INTEGER DEFAULT 0,   -- 续写情境：真人这一章（截到上限后）的字数，AI 按这个字数写
   active INTEGER DEFAULT 1,
   created_at TEXT
 );
@@ -47,6 +48,10 @@ CREATE TABLE IF NOT EXISTS texts(
   source_note TEXT DEFAULT '',
   model TEXT DEFAULT '',
   active INTEGER DEFAULT 1,
+  chars INTEGER DEFAULT 0,          -- 完整正文的字数（不含空白）
+  short INTEGER DEFAULT 0,          -- AI 写得不够目标字数的 70%
+  spec TEXT DEFAULT '',             -- 生成时的出题指纹（情境 + 任务 + 字数）；情境或规则变了，指纹对不上就是过期文章
+  archived INTEGER DEFAULT 0,       -- 作废：不发给读者、不参与任何统计、不公开（和“下线”不同，下线的文章会公开结果）
   created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS participants(
@@ -104,6 +109,10 @@ CREATE TABLE IF NOT EXISTS battles(
   comment TEXT DEFAULT '',
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS meta(
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
 CREATE INDEX IF NOT EXISTS ix_b_part ON battles(participant_id);
 -- 读者偏好总结：每次“根据读者的选择总结写法”留一条，能看出每一轮发现了什么、生成了哪种新写法
 CREATE TABLE IF NOT EXISTS summaries(
@@ -114,6 +123,7 @@ CREATE TABLE IF NOT EXISTS summaries(
   variant_id INTEGER,              -- 生成的新写法
   created_at TEXT
 );
+CREATE INDEX IF NOT EXISTS ix_t_prem ON texts(premise_id);
 CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
@@ -129,6 +139,11 @@ MIGRATIONS = [
     ("highlights", "battle_id", "INTEGER"),      # 擂台里划的线：judgment_id 记 0，battle_id 记对战编号
     ("variants", "model", "TEXT DEFAULT ''"),
     ("variants", "base_url", "TEXT DEFAULT ''"),
+    ("premises", "target_chars", "INTEGER DEFAULT 0"),
+    ("texts", "chars", "INTEGER DEFAULT 0"),
+    ("texts", "short", "INTEGER DEFAULT 0"),
+    ("texts", "spec", "TEXT DEFAULT ''"),
+    ("texts", "archived", "INTEGER DEFAULT 0"),
 ]
 
 _write_lock = threading.Lock()
@@ -166,6 +181,41 @@ def init():
             c.execute("INSERT INTO variants(kind,name,description,status,created_at) VALUES('human','真人作者',"
                       "'真人写的小说片段，作为对照。',"
                       "'approved',?)", (now(),))
+        _upgrade(c)
+
+
+def get_meta(c, key):
+    r = c.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+    return r["value"] if r else None
+
+
+def set_meta(c, key, value):
+    c.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
+
+
+def _upgrade(c):
+    """老数据回填，每一步只做一次。"""
+    from . import llm, textutil
+    if not get_meta(c, "texts_chars"):
+        for r in c.execute("SELECT id, content, full_content FROM texts WHERE chars=0").fetchall():
+            c.execute("UPDATE texts SET chars=? WHERE id=?", (textutil.nchars(r["full_content"] or r["content"]), r["id"]))
+        set_meta(c, "texts_chars", 1)
+    if not get_meta(c, "premise_target"):
+        # 续写情境的目标字数：取真人那篇的完整正文
+        for r in c.execute("SELECT p.id, t.full_content FROM premises p JOIN texts t ON t.premise_id=p.id "
+                           "JOIN variants v ON v.id=t.variant_id WHERE v.kind='human' AND p.context!='' "
+                           "AND p.target_chars=0").fetchall():
+            c.execute("UPDATE premises SET target_chars=? WHERE id=?",
+                      (min(textutil.nchars(r["full_content"]), config.CONT_MAX_CHARS), r["id"]))
+        set_meta(c, "premise_target", 1)
+    if not get_meta(c, "texts_spec"):
+        # 普通情境的出题方式没变，旧文章补上指纹就不算过期；续写情境的旧文章留空，会被判为过期
+        prem = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises WHERE context=''")}
+        for r in c.execute("SELECT t.id, t.premise_id FROM texts t JOIN variants v ON v.id=t.variant_id "
+                           "WHERE v.kind='prompt' AND t.spec=''").fetchall():
+            if r["premise_id"] in prem:
+                c.execute("UPDATE texts SET spec=? WHERE id=?", (llm.spec(prem[r["premise_id"]]), r["id"]))
+        set_meta(c, "texts_spec", 1)
 
 
 def human_variant_id(c):

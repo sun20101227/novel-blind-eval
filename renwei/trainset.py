@@ -96,7 +96,7 @@ def text_scores(c, min_judges):
         "SELECT t.id, t.premise_id, t.content, t.full_content, v.kind, v.name, "
         "AVG(j.human) AS human, AVG(j.read) AS read, COUNT(*) AS n "
         "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.premise_id IS NOT NULL GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
+        "WHERE t.premise_id IS NOT NULL AND t.archived=0 GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
 
 
 def sft_distill(texts, premises, min_human):

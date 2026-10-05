@@ -6,6 +6,7 @@
           + 写完后的修改步骤（post_steps，可选，比如去 AI 味润色）。
 提示词里可用的占位符：{premise} 情境、{banned_words} 禁用词表；修改步骤里另有 {draft} 初稿。
 """
+import hashlib
 import json
 import re
 import threading
@@ -43,11 +44,12 @@ def enabled(variant=None):
     return bool(ep["base_url"] and ep["key"] and ep["model"])
 
 
-def chat(messages, temperature=None, ep=None):
-    ep = ep or endpoint()
+def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
+    """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
+    ep = ep or endpoint({"model": model} if model else None)
     body = json.dumps({"model": ep["model"], "messages": messages,
                        "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
-                       "max_tokens": 8000}).encode()
+                       "max_tokens": max_tokens}).encode()
     req = urllib.request.Request(ep["base_url"].rstrip("/") + "/chat/completions", data=body,
                                  headers={"Content-Type": "application/json",
                                           "Authorization": f"Bearer {ep['key']}"})
@@ -90,34 +92,85 @@ def _fill(tpl, **kw):
     return re.sub(r"\{(\w+)\}", lambda m: str(kw[m.group(1)]) if m.group(1) in kw else m.group(0), tpl)
 
 
+def target_chars(p):
+    """这个情境要 AI 写多少字：续写情境和真人这一章一样长（导入时已按 CONT_MAX_CHARS 截过），普通情境用 CHAPTER_CHARS。
+    续写时要点是从真人整章提炼的，字数不对等的话，AI 要把同样多的剧情塞进更短的篇幅，开头那段读起来就会偏赶。"""
+    if p.get("context") and p.get("target_chars"):
+        return int(p["target_chars"])
+    return config.CHAPTER_CHARS
+
+
 def task_text(premise, n=None):
-    """程序统一加在最后的写作任务（所有写法都一样）。导出训练数据时也用它，保证训练和擂台上的提问方式一致。"""
-    return _fill(TASK_CONT if premise.get("context") else TASK, premise=premise_block(premise), n=n or config.CHAPTER_CHARS)
+    """程序统一加在最后的写作任务（不含写法自己的提示词）。所有写法共用，保证比较公平；
+    导出训练数据时也用它（可指定字数），保证训练和擂台上的提问方式一致。"""
+    return _fill(TASK_CONT if premise.get("context") else TASK, premise=premise_block(premise), n=n or target_chars(premise))
+
+
+def task_message(p):
+    return task_text(p)
+
+
+def spec(p):
+    """出题指纹：情境、前文、要点、设定卡、目标字数、任务措辞，任何一项变了指纹就变，旧文章算过期。"""
+    return hashlib.sha1(task_message(p).encode("utf-8")).hexdigest()[:12]
+
+
+SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
 
 
 def generate(variant, premise):
-    """premise 是情境的一行（dict）。返回 (读者看到的片段, 完整正文)。"""
+    """premise 是情境的一行（dict）。返回 (读者看到的片段, 完整正文, 是否写短了)。"""
     banned = "、".join(textutil.load_banned(config.BANNED_WORDS_FILE))
     block = premise_block(premise)
-    ep = endpoint(variant)
+    n = target_chars(premise)
+    mt = min(8000, int(n * 1.5) + 500)
+    opts = dict(temperature=variant.get("temperature"), ep=endpoint(variant))
     msgs = []
     if variant.get("system_prompt"):
         msgs.append({"role": "system", "content": _fill(variant["system_prompt"], banned_words=banned)})
     for step in variant.get("pre_steps") or []:
         msgs.append({"role": "user", "content": _fill(step, premise=block, banned_words=banned)})
-        msgs.append({"role": "assistant", "content": chat(msgs, ep=ep)})
-    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", banned_words=banned) + task_text(premise)})
-    for _ in range(3):
-        full = textutil.clean(chat(msgs, ep=ep))
-        if textutil.nchars(full) >= config.EXCERPT_CHARS * 1.05:
+        msgs.append({"role": "assistant", "content": chat(msgs, **opts)})
+    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", banned_words=banned) + task_message(premise)})
+    best = ""
+    for attempt in range(3):
+        full = textutil.clean(chat(msgs, max_tokens=mt, **opts))
+        if textutil.nchars(full) > textutil.nchars(best):
+            best = full
+        if textutil.nchars(best) >= config.EXCERPT_CHARS * 1.05 and (
+                textutil.nchars(best) >= n * SHORT_RATIO or attempt >= 1):   # 字数不够只多重写一次
             break
+    full = best
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
         revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, ep=ep))
+            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
-    return textutil.excerpt(full, config.EXCERPT_CHARS), full
+    return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
+
+
+def health(c):
+    """AI 文章的生成质量概况：每种写法有几篇过期、几篇写短、平均写到目标字数的几成；每个情境有几篇过期。"""
+    prem = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises")}
+    specs = {pid: spec(p) for pid, p in prem.items()}
+    by_v, by_p = {}, {}
+    for r in c.execute("SELECT t.variant_id, t.premise_id, t.spec, t.chars, t.short FROM texts t "
+                       "JOIN variants v ON v.id=t.variant_id WHERE v.kind='prompt' AND t.archived=0"):
+        p = prem.get(r["premise_id"])
+        if not p:
+            continue
+        h = by_v.setdefault(r["variant_id"], {"n_stale": 0, "n_short": 0, "ratios": []})
+        if r["spec"] != specs[p["id"]]:
+            h["n_stale"] += 1
+            by_p[p["id"]] = by_p.get(p["id"], 0) + 1
+        h["n_short"] += r["short"]
+        if p["context"] and p["target_chars"]:
+            h["ratios"].append(r["chars"] / p["target_chars"])
+    for h in by_v.values():
+        rs = h.pop("ratios")
+        h["len_ratio"] = round(sum(rs) / len(rs), 2) if rs else None
+    return dict(variants=by_v, premises=by_p, specs=specs)
 
 
 def start_job(variant_id, premise_ids, samples=1):
@@ -133,10 +186,11 @@ def start_job(variant_id, premise_ids, samples=1):
     def one(item):
         p, _ = item
         try:
-            ex, full = generate(v, p)
+            ex, full, short = generate(v, p)
             with db.write(), db.connect() as c:
-                c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,created_at) VALUES(?,?,?,?,?,?)",
-                          (p["id"], variant_id, ex, full, endpoint(v)["model"], db.now()))
+                c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,created_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?)",
+                          (p["id"], variant_id, ex, full, endpoint(v)["model"], textutil.nchars(full), int(short), spec(p), db.now()))
                 c.execute("UPDATE jobs SET done=done+1, updated_at=? WHERE id=?", (db.now(), job_id))
         except Exception as e:  # noqa: BLE001
             with db.write(), db.connect() as c:
