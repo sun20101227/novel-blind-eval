@@ -29,7 +29,7 @@ jobs:
       - name: 跑测试
         run: python -m unittest discover tests
       - name: 打包
-        run: python windows/package.py
+        run: python windows/package.py --self-contained
       - uses: actions/upload-artifact@v4
         with:
           name: renwei-windows-x64
@@ -40,4 +40,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "${{ github.ref_name }}" dist/*.zip --title "${{ github.ref_name }}"
-          --notes "Windows 版：解压后双击 Renwei.exe（需要 .NET 8 桌面运行时）。Linux 服务器用 deploy/install.sh 安装，见 README。"
+          --notes "Windows 版：解压后双击 Renwei.exe（内置 .NET 8，单窗口直接操作）。Linux 服务器用 deploy/install.sh 安装，见 README。"

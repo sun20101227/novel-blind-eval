@@ -195,6 +195,8 @@ def init():
                       "'真人写的小说片段，作为对照。',"
                       "'approved',?)", (now(),))
         _upgrade(c)
+        from . import auth
+        auth.init(c)
 
 
 def get_meta(c, key):

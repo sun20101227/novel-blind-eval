@@ -26,10 +26,6 @@ label.check{display:inline-flex; gap:.35rem; align-items:center}
 <main class="wrap narrow">
   <h1>从 GitHub 更新</h1>
   <p class="lead"><a href="/admin">← 回到管理页</a></p>
-  <section id="login" class="card" hidden style="max-width:26rem">
-    <label class="f"><span>管理口令</span><input type="password" id="token" autocomplete="off"></label>
-    <button class="solid" id="loginBtn">进入</button>
-  </section>
   <section id="panel" hidden>
     <div class="card" id="verCard"></div>
     <div class="card" id="jobCard" hidden></div>
@@ -41,8 +37,8 @@ label.check{display:inline-flex; gap:.35rem; align-items:center}
 <script src="/static/app.js"></script>
 <script>
 header("");
-let TOKEN = sessionStorage.getItem("rw_admin") || "", ST = null, CHECK = null, polling = false;
-const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
+let ST = null, CHECK = null, polling = false;
+const aapi = api;
 const short = s => s ? s.slice(0, 7) : "—";
 const when = s => s ? s.slice(0, 16).replace("T", " ") : "";
 const MODES = {git: "git 克隆：从 GitHub 拉取，只做快进合并", archive: "压缩包：下载新版本的源码包，只替换代码文件",
@@ -50,7 +46,7 @@ const MODES = {git: "git 克隆：从 GitHub 拉取，只做快进合并", archi
 
 async function load(){
   ST = await aapi("/api/admin/update");
-  $("#login").hidden = true; $("#panel").hidden = false;
+  $("#panel").hidden = false;
   render();
   if(ST.job && ST.job.running) poll();
 }
@@ -160,7 +156,6 @@ async function waitRestart(){
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if(!b) return;
   try{
-    if(b.id === "loginBtn"){ TOKEN = $("#token").value.trim(); sessionStorage.setItem("rw_admin", TOKEN); await load(); return; }
     if(b.id === "saveTok" || b.id === "clearTok"){
       ST = await aapi("/api/admin/update/token", {method: "POST", body: {token: b.id === "saveTok" ? $("#tok").value : ""}});
       toast(b.id === "saveTok" ? "令牌已保存" : "已清除"); render(); return;
@@ -183,11 +178,9 @@ document.addEventListener("click", async e => {
     }
   }catch(err){
     toast(err.message, 6000);
-    if(/口令/.test(err.message)){ $("#login").hidden = false; $("#panel").hidden = true; }
   }
 });
-$("#token").addEventListener("keydown", e => { if(e.key === "Enter") $("#loginBtn").click(); });
-if(TOKEN) load().catch(e => { toast(e.message); $("#login").hidden = false; }); else $("#login").hidden = false;
+load().catch(e => toast(e.message));
 </script>
 </body>
 </html>

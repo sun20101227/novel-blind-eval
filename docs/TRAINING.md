@@ -82,19 +82,27 @@ python run.py export-train 训练书1.txt 训练书2.txt --max-chapters 300
 
 在 GPU 机器上：
 
+先按 [账号与云盘配置](ACCOUNTS-CLOUD.md) 完成 Google Drive 授权，把四项 `DRIVE_*` 写入 GPU 机器仓库根目录的 `.env`。脚本会在加载模型前检查授权，默认自动上传检查点和最终成果，校验后清理本地成果。不同训练使用新的 `--out` 目录；这里只需网站端时不用安装 GPU 依赖。
+
 ```bash
 pip install -r train/requirements.txt
 
 # ① + ② SFT
 python train/train_sft.py --model <基座模型> --data sft.jsonl
 
-# 合并，作为 DPO 的起点
-python train/merge_lora.py --lora outputs/sft/lora --out outputs/sft-merged
+# 下载刚才存到云盘的 LoRA，合并成 DPO 的起点；合并成果也自动上传
+python -m renwei.drive outputs/sft --download lora --to models/sft-lora
+python train/merge_lora.py --lora models/sft-lora --out outputs/sft-merged
+python -m renwei.drive outputs/sft-merged --download . --to models/sft-merged
 
 # ③ DPO
-python train/train_dpo.py --model outputs/sft-merged --data dpo.jsonl
-python train/merge_lora.py --lora outputs/dpo/lora --out outputs/final
+python train/train_dpo.py --model models/sft-merged --data dpo.jsonl
+python -m renwei.drive outputs/dpo --download lora --to models/dpo-lora
+python train/merge_lora.py --lora models/dpo-lora --out outputs/final
+python -m renwei.drive outputs/final --download . --to models/final
 ```
+
+`outputs/` 成功上传后只留小型上传记录；`models/` 是主动下载用于下一步训练或上线的输入副本，使用完后可自行移走。上传失败则保留未校验的文件并停止训练，运行 `python -m renwei.drive outputs/sft`（换成对应输出目录）续传。检查点只保存模型，不保存优化器状态，不能精确从中断步恢复训练。基座权重、GPU 环境和缓存仍需临时磁盘空间。
 
 **验证集按书整本留出：** `train_sft.py` 按 `group` 随机留出几本书（约 5% 的样本）做验证，留出的书一条也不进训练。按行随机切的话，验证集里的章节和训练集来自同一本书，后一章的前文还包含前一章，验证 loss 只能说明“同一本书里的章节学得怎样”。只有一本训练书时没有独立的验证集（脚本会提示）；想看换一本书写得怎样，另导出一本书的数据，用 `--eval-data` 传进去。验证 loss 只是训练过程的参考，写得好不好以第 3 步的盲测为准。
 
@@ -124,7 +132,7 @@ python train/merge_lora.py --lora outputs/dpo/lora --out outputs/final
 1. **起服务**（vLLM 提供兼容 OpenAI 格式的接口）：
 
    ```bash
-   vllm serve outputs/final --served-model-name renwei-v1 --port 8001
+   vllm serve models/final --served-model-name renwei-v1 --port 8001
    # 不想合并 DPO 的话：
    vllm serve outputs/sft-merged --enable-lora --lora-modules renwei-v1=outputs/dpo/lora --port 8001
    ```

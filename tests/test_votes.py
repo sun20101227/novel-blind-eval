@@ -19,12 +19,14 @@ from renwei import arena, config, db, server  # noqa: E402
 
 class Client:
     def __init__(self, base):
-        self.base, self.cookie = base, ""
+        from account_fixture import reader_session
+        self.base = base
+        self.cookie, self.csrf, self._pid = reader_session()
 
     def call(self, method, path, body=None):
         req = urllib.request.Request(self.base + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json", "Cookie": self.cookie})
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie, "X-CSRF-Token": self.csrf})
         try:
             with urllib.request.urlopen(req) as r:
                 sc = r.headers.get("Set-Cookie")
@@ -37,7 +39,7 @@ class Client:
 
     @property
     def pid(self):
-        return self.cookie.split("=", 1)[1]
+        return self._pid
 
 
 def age(seconds=120):

@@ -13,13 +13,13 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from . import arena, config, db, llm, stats, textutil
+from . import arena, auth, config, db, integrations, llm, stats, textutil
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
-         "/update": "update.html"}
+         "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html"}
 
 _rate = defaultdict(list)
 
@@ -89,36 +89,41 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        need(n <= config.MAX_BODY, "内容太大", 413)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            raise ApiError(400, "格式不对") from None
+        need(0 <= n <= config.MAX_BODY, "内容太大", 413)
         if not n:
             return {}
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
+            out = json.loads(self.rfile.read(n).decode("utf-8"))
+            need(isinstance(out, dict), "需要 JSON 对象")
+            return out
         except (ValueError, UnicodeDecodeError):
             raise ApiError(400, "格式不对")
 
     def participant(self, c):
-        jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        pid = jar["rw_pid"].value if "rw_pid" in jar else ""
-        if not re.fullmatch(r"[0-9a-f]{32}", pid or "") or not c.execute("SELECT 1 FROM participants WHERE id=?", (pid,)).fetchone():
-            pid = uuid.uuid4().hex
-            with db.tx(c):
-                c.execute("INSERT INTO participants(id,created_at,last_seen) VALUES(?,?,?)", (pid, db.now(), db.now()))
-            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-            self._set_cookie = f"rw_pid={pid}; Path=/; Max-Age=63072000; HttpOnly; SameSite=Lax{secure}"
-        return pid
+        need(self._user, "请先登录并验证邮箱", 401)
+        return self._user["participant_id"]
+
+    def token_admin(self):
+        tok = self.headers.get("X-Admin-Token", "")
+        return bool(tok) and hmac.compare_digest(tok.encode(), config.ADMIN_TOKEN.encode())
 
     def is_admin(self):
-        tok = self.headers.get("X-Admin-Token", "")
-        return bool(tok) and hmac.compare_digest(tok, config.ADMIN_TOKEN)
+        return self.token_admin() or bool(self._user and self._user["role"] == "admin")
+
+    def session_cookie(self, value):
+        secure = "; Secure" if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https" else ""
+        self._set_cookie = f"rw_session={value}; Path=/; Max-Age={2592000 if value else 0}; HttpOnly; SameSite=Lax{secure}"
 
     def has_access(self):
         """私有部署（设了 ACCESS_TOKEN）时，读者要带上读者口令；管理员口令也算。"""
         if not config.PRIVATE or self.is_admin():
             return True
         tok = self.headers.get("X-Access-Token", "")
-        return bool(tok) and hmac.compare_digest(tok, config.ACCESS_TOKEN)
+        return bool(tok) and hmac.compare_digest(tok.encode(), config.ACCESS_TOKEN.encode())
 
     # ------------------------------------------------------------ 分发
     def do_GET(self):
@@ -132,25 +137,67 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         self._set_cookie = None
+        self._user = None
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
-            if method == "GET" and (path in PAGES or path.startswith("/static/")):
-                return self.static(PAGES.get(path) or path[len("/static/"):])
-            need(path.startswith("/api/"), "找不到这个页面", 404)
-            need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
-            if path.startswith("/api/admin/"):
-                need(self.is_admin(), "管理口令不对", 401)
-            elif path != "/api/config":
-                need(self.has_access(), "需要读者口令", 403)
             with db.connect() as c:
-                out = self.route(c, method, path, parse_qs(url.query))
+                jar = cookies.SimpleCookie()
+                try:
+                    jar.load(self.headers.get("Cookie", ""))
+                except cookies.CookieError:
+                    pass
+                token = jar["rw_session"].value if "rw_session" in jar else ""
+                self._user = auth.session(c, token)
+                if method == "GET" and (path in PAGES or path.startswith("/static/")):
+                    # Protect direct /static/foo.html access too; scripts/styles stay public.
+                    name = PAGES.get(path) or path[len("/static/"):]
+                    if name.endswith(".html") and name not in ("login.html", "about.html"):
+                        if not self._user:
+                            from urllib.parse import quote
+                            self.send_response(302)
+                            self.send_header("Location", "/login?next=" + quote(path, safe=""))
+                            self.send_header("Content-Length", "0")
+                            self.end_headers()
+                            return
+                        if name in ("admin.html", "update.html", "settings.html"):
+                            need(self.is_admin(), "只有管理员能打开此页面", 403)
+                    return self.static(name)
+                need(path.startswith("/api/"), "找不到这个页面", 404)
+                need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
+                if method != "GET":
+                    need(self.headers.get("Content-Type", "").split(";")[0].strip().lower() == "application/json", "请使用 JSON 提交", 415)
+                    origin = self.headers.get("Origin")
+                    need(not origin or urlparse(origin).netloc == self.headers.get("Host"), "请求来源不正确", 403)
+                    if self._user and not self.token_admin():
+                        need(hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), self._user["csrf"].encode()), "页面已过期，请刷新后重试", 403)
+                if path.startswith("/api/auth/"):
+                    action = path[len("/api/auth/"):]
+                    if method == "GET" and action == "me":
+                        out = {"user": auth.user_info(self._user) if self._user else None,
+                               "csrf": self._user["csrf"] if self._user else ""}
+                    else:
+                        need(method == "POST", "没有这个接口", 404)
+                        out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
+                        if cookie is not None:
+                            self.session_cookie(cookie)
+                else:
+                    if path.startswith("/api/admin/"):
+                        need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
+                    elif path != "/api/config":
+                        need(self._user, "请先登录并验证邮箱", 401)
+                        need(self.has_access(), "需要读者口令", 403)
+                    out = self.route(c, method, path, parse_qs(url.query))
             headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
             self.send_json(out, extra_headers=headers)
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
+        except auth.AuthError as e:
+            self.send_json({"error": str(e)}, e.status)
         except Exception as e:  # noqa: BLE001
-            self.send_json({"error": "服务器出错了：" + str(e)[:200]}, 500)
+            import logging
+            logging.exception("Request failed: %s %s", method, path)
+            self.send_json({"error": "服务器出错了，请稍后重试"}, 500)
 
     def static(self, name):
         f = (config.STATIC_DIR / name).resolve()
@@ -163,6 +210,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(data)
 
@@ -428,6 +477,33 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 管理接口
     def admin(self, c, method, parts, q):
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts == ["settings"]:
+            if method == "GET":
+                return integrations.public(c)
+            if method == "PUT":
+                return integrations.save(c, b)
+        if parts == ["settings", "mail-test"] and method == "POST":
+            email = str(b.get("email", "")).strip()
+            need(len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email), "请输入有效邮箱")
+            auth.send_mail(c, email, config.SITE_NAME + " · 邮件测试", "邮件配置成功，读者现在可以注册并验证邮箱。")
+            return {"ok": True}
+        if parts == ["settings", "drive-test"] and method == "POST":
+            from .drive import DriveClient, DriveError
+            try:
+                return DriveClient(integrations.settings(c)).check_folder()
+            except DriveError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["users"] and method == "GET":
+            return {"users": db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())}
+        if len(parts) == 2 and parts[0] == "users" and method == "PUT":
+            uid = to_int(parts[1])
+            need(isinstance(b.get("disabled"), bool), "状态不正确")
+            with db.tx(c):
+                target = c.execute("SELECT role FROM users WHERE id=?", (uid,)).fetchone()
+                need(target and target["role"] != "admin", "不能停用管理员")
+                c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b["disabled"]), uid))
+                c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            return {"ok": True}
         if parts and parts[0] == "update":                 # 从 GitHub 更新，见 renwei/update.py
             from . import update
             try:
@@ -660,10 +736,11 @@ def serve():
     httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
     print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
     if config.ADMIN_TOKEN_GENERATED:
-        print(f"管理口令（自动生成，存在 {config.DATA_DIR / '.admin_token'}；想自己定请在 .env 里设置 ADMIN_TOKEN）：{config.ADMIN_TOKEN}")
+        print(f"管理 API 令牌保存在 {config.DATA_DIR / '.admin_token'}，正常使用请登录管理员账号。")
+    print("首次安装的管理员账号：admin / admin；可在账户页面修改密码。已有账号不会重置。")
     print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
     print(f"数据目录：{config.DATA_DIR}")
-    print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（任何能打开网站的人都能读）"))
+    print("读者需要注册并验证邮箱。额外读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置"))
     if config.BACKUP_EVERY_HOURS > 0:
         threading.Thread(target=_auto_backup, daemon=True).start()
     try:

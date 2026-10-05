@@ -33,15 +33,16 @@ MANIFEST = ".renwei-install.json"      # 和 renwei/update.py 里的一样：网
 
 GUIDE = """人味擂台 Windows 版
 
-1. 双击 Renwei.exe。第一次打开会自动启动网站，并在浏览器里打开擂台。
+1. 双击 Renwei.exe。阅读、登录、管理和设置都在同一个窗口内直接操作。
+   缺少 WebView2 时会自动从 Microsoft 下载并安装；首次安装需要联网。
    提示缺少 .NET：按提示安装“.NET 8 桌面运行时”（Desktop Runtime）后再打开。
    Windows 提示“已保护你的电脑”：点“更多信息”→“仍要运行”（这个程序没有花钱买代码签名）。
-2. 管理页：点“复制管理口令”，再点“打开管理页”，粘贴口令登录。
-3. 配置大模型、读者口令、端口：点“设置”。所有配置都在 app\\.env 里，用记事本也能改。
-4. 数据（数据库、备份、导出）在“打开数据目录”打开的文件夹里。换电脑时复制整个 renwei-arena 文件夹就行。
-5. 更新：点“从 GitHub 更新”。仓库是私有的，第一次要在那个页面里填一个只读的 GitHub 令牌（页面上有生成方法）。
+2. 管理员初始账号和密码均为 admin。登录后在“账户”里修改密码，在“邮件与云盘设置”里配置验证邮件。
+3. 配置大模型、读者口令、端口：点“本机设置”。配置保存在 app\\.env，账号和集成服务配置保存在数据库。
+4. 数据（数据库、备份、导出）默认在 app\\data。换电脑时复制整个 renwei-arena 文件夹就行。
+5. 更新：点侧栏“版本更新”。仓库是私有的，第一次要填一个只读的 GitHub 令牌（页面上有生成方法）。
    更新只替换 app 里的代码文件，.env 和数据不动；更新完网站会自动重启。
-6. 关掉 Renwei.exe 的窗口，网站就停了。默认只有这台电脑能打开；想让局域网里的人也能读，在“设置”里打开。
+6. 关掉 Renwei.exe 的窗口，服务就停了。默认只有这台电脑能打开；想让局域网里的人也能读，在“本机设置”里打开。
 """
 
 
@@ -101,6 +102,10 @@ def main():
     date, message = git("log", "-1", "--format=%cI%x00%s", sha).split("\x00")
     out = Path(a.out).resolve()
     pkg = out / "renwei-arena"
+    if pkg.resolve().parent != out or pkg.is_symlink():
+        sys.exit("打包目录不安全")
+    if (pkg / "app" / ".env").exists() or (pkg / "app" / "data").exists():
+        sys.exit("旧打包目录已有配置或数据，请用 --out 指定新目录，不覆盖正在使用的软件")
     shutil.rmtree(pkg, ignore_errors=True)
     pkg.mkdir(parents=True)
 
@@ -108,6 +113,10 @@ def main():
     run(["dotnet", "publish", str(HERE / "Renwei.Launcher" / "Renwei.Launcher.csproj"), "-c", "Release", "-r", "win-x64",
          "--self-contained", "true" if a.self_contained else "false", "-p:PublishSingleFile=true",
          "-p:EnableWindowsTargeting=true", "-p:DebugType=none", "-p:GenerateDocumentationFile=false", "-o", str(pkg)])
+
+    # 官方 WebView2 安装引导程序，运行前由 MainForm 校验 Microsoft 签名。
+    with urllib.request.urlopen("https://go.microsoft.com/fwlink/p/?LinkId=2124703", timeout=120) as r:
+        (pkg / "MicrosoftEdgeWebview2Setup.exe").write_bytes(r.read())
 
     # 2. 嵌入式 Python。它有 ._pth 文件：不读 PYTHON 开头的环境变量，也不会把脚本所在的目录加进 sys.path，
     #    所以在 ._pth 里加上 ..\app，让 run.py 找得到 renwei 包

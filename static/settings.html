@@ -1,0 +1,23 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>服务设置 · 人味擂台</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<main class="wrap narrow"><p class="eyebrow">WORKSPACE SETTINGS</p><h1>邮件与云盘</h1><p class="lead">让读者顺利加入，让训练成果安全保存。</p>
+<form id="settingsForm">
+<section class="card"><h2>验证邮件</h2><p class="meta">填写邮箱服务商提供的 SMTP 信息。密码可以使用邮箱的应用专用密码。</p>
+<div class="row"><label class="f"><span>SMTP 服务器</span><input type="text" name="SMTP_HOST" placeholder="smtp.example.com"></label><label class="f"><span>端口</span><input type="number" name="SMTP_PORT" min="1" max="65535" required></label></div>
+<label class="f"><span>加密方式</span><select name="SMTP_SECURITY"><option value="starttls">STARTTLS（通常为 587）</option><option value="ssl">SSL（通常为 465）</option></select></label>
+<label class="f"><span>SMTP 用户名</span><input type="text" name="SMTP_USER" autocomplete="off"></label><label class="f"><span>SMTP 密码</span><input type="password" name="SMTP_PASSWORD" autocomplete="new-password"></label><label class="f"><span>发件人邮箱</span><input type="email" name="SMTP_FROM"></label>
+</section>
+<section class="card"><h2>Google Drive</h2><p class="meta">训练检查点和最终模型上传后会核对文件大小与校验值，成功后清理本地文件。上传中断时保留未确认文件，避免成果丢失。</p>
+<label class="f"><span>目标文件夹 ID</span><input type="text" name="DRIVE_FOLDER_ID" placeholder="授权工具生成的 DRIVE_FOLDER_ID"></label>
+<label class="f"><span>OAuth Client ID</span><input type="text" name="DRIVE_CLIENT_ID" autocomplete="off"></label>
+<label class="f"><span>OAuth Client Secret</span><input type="password" name="DRIVE_CLIENT_SECRET" autocomplete="new-password"></label>
+<label class="f"><span>Refresh Token</span><input type="password" name="DRIVE_REFRESH_TOKEN" autocomplete="new-password"></label>
+<details><summary>如何取得授权</summary><p class="meta">在 Google Cloud 启用 Drive API，创建桌面应用 OAuth 客户端。在你的电脑上运行项目的 <code>python tools/authorize_drive.py --client-file client_secret.json</code>，按提示授权；结果写入本机文件，不会打印令牌。工具会创建「人味擂台训练成果」专用文件夹，只申请访问本应用文件的权限。把文件中的四个 DRIVE_* 配置值填到这里，不要换成任意已有文件夹。</p><p class="meta">若训练在另一台 GPU 服务器运行，需要把相同的 DRIVE_* 配置放入那台机器的 .env。网站保存的设置不会自动传到其他服务器。</p></details>
+</section><button class="solid" id="saveBtn">保存设置</button><p id="saveStatus" role="status"></p></form>
+<section class="card"><h2>检查连接</h2><p class="meta">先保存设置，再进行检查。</p><label class="f"><span>接收测试邮件的邮箱</span><input type="email" id="testEmail"></label><div class="row"><button class="ghost" id="mailTest">发送测试邮件</button><button class="ghost" id="driveTest">检查云盘文件夹</button></div><p role="status" id="testStatus"></p></section>
+</main><script src="/static/app.js"></script><script>
+header('/settings');
+async function loadSettings(){const s=await api('/api/admin/settings');for(const [k,v] of Object.entries(s)){const el=document.querySelector(`[name="${k}"]`);if(!el)continue;if(typeof v==='boolean'){el.value='';el.placeholder=v?'已保存，留空保持不变':'尚未设置';}else el.value=v;}}
+loadSettings().catch(e=>toast(e.message));
+$('#settingsForm').onsubmit=async e=>{e.preventDefault();const b=$('#saveBtn');b.disabled=true;try{await api('/api/admin/settings',{method:'PUT',body:Object.fromEntries(new FormData(e.target))});await loadSettings();$('#saveStatus').textContent='设置已保存，立即生效。';}catch(err){$('#saveStatus').textContent=err.message;}finally{b.disabled=false;}};
+for(const [id,path] of [['mailTest','mail-test'],['driveTest','drive-test']])$('#'+id).onclick=async()=>{const b=$('#'+id);b.disabled=true;$('#testStatus').textContent='正在检查…';try{const r=await api('/api/admin/settings/'+path,{method:'POST',body:{email:$('#testEmail').value}});$('#testStatus').textContent=id==='mailTest'?'测试邮件已发送。':'已连接文件夹：'+r.name;}catch(e){$('#testStatus').textContent=e.message;}finally{b.disabled=false;}};
+</script></body></html>

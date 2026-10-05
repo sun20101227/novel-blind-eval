@@ -10,3 +10,9 @@ dist/
 windows/.cache/
 windows/**/bin/
 windows/**/obj/
+outputs/
+models/
+drive-credentials*.env
+client_secret*.json
+**/.drive-state.json
+**/.drive-state.json.tmp

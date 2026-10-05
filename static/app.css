@@ -1,6 +1,7 @@
 :root{
-  --paper:#eceeeb; --sheet:#fbfcfb; --ink:#1d2421; --muted:#66706b; --rule:#cfd6d2;
-  --pick:#2c5a4e; --pick-ink:#fff; --pick-soft:#d5e5df; --tie:#7b6f52;
+  color-scheme:light;
+  --paper:#f7f5f0; --sheet:#fffdf9; --ink:#2f2d29; --muted:#77736b; --rule:#dfdbd2;
+  --pick:#a44e35; --pick-ink:#fff; --pick-soft:#f0e0d5; --tie:#7b6f52;
   --good:#2f7a52; --good-bg:rgba(47,122,82,.18); --bad:#b5532f; --bad-bg:rgba(214,110,60,.22);
   --note:#4a6a9a; --note-bg:rgba(74,106,154,.16);
   --serif:"Noto Serif SC","Songti SC","STSong","SimSun",serif;
@@ -11,15 +12,15 @@
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-theme="light"]){
-    --paper:#141816; --sheet:#1c211f; --ink:#e2e7e4; --muted:#93a09a; --rule:#2f3833;
-    --pick:#8cc3b1; --pick-ink:#10201b; --pick-soft:#24372f; --tie:#c9b68a;
+    --paper:#242320; --sheet:#2e2c28; --ink:#eeece5; --muted:#b2aca1; --rule:#4a453c;
+    --pick:#e0a185; --pick-ink:#251c18; --pick-soft:#49342b; --tie:#c9b68a;
     --good:#7cc79c; --good-bg:rgba(124,199,156,.2); --bad:#ee9a74; --bad-bg:rgba(238,154,116,.22);
     --note:#9db7e0; --note-bg:rgba(157,183,224,.18);
   }
 }
 :root[data-theme="dark"]{
-  --paper:#141816; --sheet:#1c211f; --ink:#e2e7e4; --muted:#93a09a; --rule:#2f3833;
-  --pick:#8cc3b1; --pick-ink:#10201b; --pick-soft:#24372f; --tie:#c9b68a;
+  --paper:#242320; --sheet:#2e2c28; --ink:#eeece5; --muted:#b2aca1; --rule:#4a453c;
+  --pick:#e0a185; --pick-ink:#251c18; --pick-soft:#49342b; --tie:#c9b68a;
   --good:#7cc79c; --good-bg:rgba(124,199,156,.2); --bad:#ee9a74; --bad-bg:rgba(238,154,116,.22);
   --note:#9db7e0; --note-bg:rgba(157,183,224,.18);
 }
@@ -37,7 +38,7 @@ button,input,textarea,select{font:inherit; color:inherit}
 .solid:disabled{opacity:.35; cursor:default}
 .link{background:none; border:0; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:.85rem}
 .danger{color:var(--bad)}
-input[type=text],input[type=password],input[type=number],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.45rem .6rem; font-size:.95rem}
+input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.45rem .6rem; font-size:.95rem}
 textarea{resize:vertical; line-height:1.6}
 .mono{font-family:var(--mono); font-size:.85rem}
 
@@ -79,3 +80,62 @@ pre.prompt{white-space:pre-wrap; font-family:var(--sans); font-size:.88rem; back
 dialog{border:1px solid var(--rule); background:var(--sheet); color:var(--ink); border-radius:6px; width:min(40rem,94vw); max-height:88vh; padding:1.1rem 1.3rem}
 dialog::backdrop{background:rgba(0,0,0,.35)}
 .foot{max-width:64rem; margin:2rem auto 3rem; padding:0 1.25rem; color:var(--muted); font-size:.82rem}
+
+/* A quiet workspace: warm paper, generous reading space and a persistent navigation rail. */
+.brand-mark{color:var(--pick); font-family:var(--sans); font-size:1.6rem; vertical-align:middle}
+.brand-caption{font-size:.75rem; color:var(--muted); margin:0 0 1.6rem}
+.eyebrow{font-size:.7rem; letter-spacing:.16em; color:var(--muted); font-weight:600; margin:1rem 0}
+.account-nav{display:grid; gap:.5rem; font-size:.85rem; padding-top:1rem; border-top:1px solid var(--rule)}
+.account-nav a{color:var(--muted); text-decoration:none; padding:.3rem 0}
+.account-nav .link{text-align:left; padding:.3rem 0}
+.card{border-radius:14px; padding:1.3rem 1.5rem; box-shadow:0 2px 8px #30291c04}
+.card h2:first-child{margin-top:0}
+.solid,.ghost{border-radius:8px; min-height:40px}
+.solid{background:var(--pick); color:var(--pick-ink); padding:.6rem 1.2rem}
+button{touch-action:manipulation}
+button:disabled{cursor:default; opacity:.5}
+input[type=text],input[type=email],input[type=password],input[type=number],select,textarea{border-radius:8px; padding:.65rem .8rem}
+label.f{gap:.4rem; margin-bottom:1rem}
+.wide{width:100%}
+.form-message{padding:.65rem .8rem; background:var(--paper); border-radius:8px; font-size:.87rem}
+.auth-layout{min-height:100dvh; display:grid; grid-template-columns:1fr 1fr; max-width:1180px; margin:auto; padding:3rem; align-items:center; gap:5rem}
+.auth-intro{align-self:stretch; display:flex; flex-direction:column; justify-content:space-between; padding:1.5rem 0}
+.auth-intro h1{font-size:clamp(2.6rem,4vw,4.2rem); font-weight:500; line-height:1.4; letter-spacing:-.04em; margin:.6rem 0 1.5rem}
+.auth-intro p:not(.eyebrow){color:var(--muted); line-height:1.9}
+.auth-card{background:var(--sheet); border:1px solid var(--rule); padding:2.2rem; border-radius:20px; max-width:440px; width:100%; box-shadow:0 12px 60px #31291405}
+.auth-card h2{font-family:var(--serif); font-size:1.7rem; font-weight:500; margin:.5rem 0}
+.segmented{display:flex; gap:.2rem; border-bottom:1px solid var(--rule); margin:1.4rem 0}
+.segmented button{flex:1; border:0; border-bottom:2px solid transparent; color:var(--muted); background:none; padding:.7rem .1rem; cursor:pointer}
+.segmented button[aria-pressed=true]{color:var(--ink); border-bottom-color:var(--pick)}
+.auth-card #resendBtn{margin-top:1rem}
+@media(min-width:1050px){
+  body.with-sidebar{padding-left:228px}
+  body.with-sidebar .bar{left:228px}
+  .top{position:fixed; left:0; top:0; bottom:0; width:228px; border-bottom:0; border-right:1px solid var(--rule); background:color-mix(in srgb,var(--paper) 90%,var(--rule))}
+  .top .in{height:100%; padding:1.6rem 1.2rem; display:flex; align-items:stretch; flex-direction:column; flex-wrap:nowrap; gap:.6rem}
+  .top .nav{display:flex; flex-direction:column; gap:.3rem}
+  .top .nav a{border:0; border-radius:7px; padding:.55rem .8rem}
+  .top .nav a[aria-current=page]{background:var(--pick-soft); color:var(--ink)}
+  .wrap{padding:2.4rem 2rem}
+  h1{font-size:2.1rem; font-weight:500; margin:0 0 .7rem}
+}
+@media(max-width:1049px){
+  .brand-caption{display:none}
+  .account-nav{display:flex; flex-wrap:wrap; gap:.8rem; padding:0; border:0}
+  .top .in{gap:.5rem 1rem}
+  .top .grow{display:none}
+}
+@media(max-width:700px){
+  .auth-layout{display:flex; flex-direction:column; padding:1.4rem; gap:1.2rem; justify-content:center}
+  .auth-intro{padding:0; align-self:center}
+  .auth-intro>div,.auth-intro>span{display:none}
+  .auth-card{padding:1.6rem}
+  .nav{gap:.7rem; font-size:.85rem}
+  .card{padding:1rem}
+  .top .in{padding:.7rem 1rem}
+  .wrap{padding:1.2rem}
+}
+@media(hover:hover) and (pointer:fine){
+  .solid:hover{filter:brightness(.94)}
+  .nav a:hover,.account-nav a:hover{color:var(--ink)}
+}

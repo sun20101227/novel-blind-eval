@@ -399,10 +399,11 @@ def _restart_soon(delay=1.5):
                         "不会自动重启：请手动重新启动网站，新版本才会生效")
         return
     _job["restarting"] = True
+    exit_process = _exit
 
     def go():
         time.sleep(delay)
-        _exit(RESTART_EXIT)
+        exit_process(RESTART_EXIT)
     threading.Thread(target=go, daemon=True).start()
 
 

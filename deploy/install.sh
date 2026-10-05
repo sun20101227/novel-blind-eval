@@ -110,9 +110,10 @@ cat <<EOF
 
 装好了，版本 $(as_app git -C "$DIR" log -1 --format='%h %s')
   网站：    http://${IP:-服务器地址}:$PORT
-  管理页：  http://${IP:-服务器地址}:$PORT/admin    管理口令：${ADMIN:-（看 $DATA/.admin_token）}
+  管理页：  http://${IP:-服务器地址}:$PORT/admin    初次管理员账号 / 密码：admin / admin（已有账号不重置）
   更新：    管理页 →「从 GitHub 更新」（令牌已经存好了），或者再运行一次这个脚本
 接下来：
+  - 登录后在“账户”修改密码，在“邮件与云盘设置”配置 SMTP；读者注册并验证邮箱后使用
   - 编辑 $DIR/.env：大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL）、读者口令（ACCESS_TOKEN），改完 systemctl restart renwei
   - 域名和 HTTPS：参考 deploy/nginx.conf.example；放在 nginx 后面时，.env 里设 TRUST_PROXY=1
   - 防火墙要放行端口 $PORT（或者 nginx 的 80 / 443）

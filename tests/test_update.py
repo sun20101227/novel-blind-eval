@@ -341,7 +341,7 @@ class ApiTest(Base):
         self.assertEqual(self.call("GET", "/api/admin/update", admin=False)[0], 401)
         s, page = self.call("GET", "/update", admin=False)
         self.assertEqual(s, 200)
-        self.assertIn("从 GitHub 更新", page)
+        self.assertIn('id="authForm"', page)  # protected pages redirect visitors to account login
         s, out = self.call("POST", "/api/admin/update/token", {"token": GOOD})
         self.assertEqual(s, 200, out)
         self.assertNotIn(GOOD, out)

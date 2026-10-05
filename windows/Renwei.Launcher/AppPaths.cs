@@ -7,6 +7,8 @@ namespace Renwei.Launcher;
 /// </summary>
 sealed record AppPaths(string AppDir, string Python, IReadOnlyList<string> PythonArgs, bool Bundled)
 {
+    public string InstallationId => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(AppDir).ToUpperInvariant())))[..16];
     public static AppPaths Locate()
     {
         var exeDir = AppContext.BaseDirectory;

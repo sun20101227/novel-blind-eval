@@ -82,12 +82,14 @@ from renwei import db, seed, server, config, novel, stats, trainset  # noqa: E40
 
 class Client:
     def __init__(self, base):
-        self.base, self.cookie = base, ""
+        from account_fixture import reader_session
+        self.base = base
+        self.cookie, self.csrf, self.pid = reader_session()
 
     def call(self, method, path, body=None, admin=False):
         req = urllib.request.Request(self.base + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json", "Cookie": self.cookie,
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie, "X-CSRF-Token": self.csrf,
                                               **({"X-Admin-Token": "test-token"} if admin else {})})
         try:
             with urllib.request.urlopen(req) as r:
@@ -130,7 +132,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertTrue(cfg["llm"])
         s, _ = c.call("GET", "/api/admin/overview")
-        self.assertEqual(s, 401)
+        self.assertEqual(s, 403)
 
     def test_2_read_and_judge(self):
         c = Client(self.base)
@@ -372,7 +374,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(s, 403)
             s, _ = c.call("GET", "/api/results")
             self.assertEqual(s, 403)
-            req = urllib.request.Request(self.base + "/api/next", headers={"X-Access-Token": "reader-pass"})
+            req = urllib.request.Request(self.base + "/api/next", headers={"X-Access-Token": "reader-pass", "Cookie": c.cookie})
             with urllib.request.urlopen(req) as r:
                 self.assertEqual(r.status, 200)
             s, _ = c.call("GET", "/api/admin/overview", admin=True)

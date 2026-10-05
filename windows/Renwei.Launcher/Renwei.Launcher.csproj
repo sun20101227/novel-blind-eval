@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 人味擂台 Windows 版启动器：管着网站进程（嵌入式 Python 跑 run.py），本身不含网站逻辑。打包见 ../package.py -->
+  <!-- .NET 8 桌面窗口：WebView2 内嵌界面，共用 Python 后端。打包见 ../package.py -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -18,5 +18,14 @@
     <!-- 在 Linux 上（比如 GitHub Actions）也能打出 Windows 版 -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+  </ItemGroup>
+  <!-- The SDK adds WPF references unconditionally; this app only hosts WinForms. -->
+  <Target Name="RemoveUnusedWebViewWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

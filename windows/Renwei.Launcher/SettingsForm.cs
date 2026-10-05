@@ -1,8 +1,10 @@
 namespace Renwei.Launcher;
 
 /// <summary>常用设置：直接改网站的 .env（只改这几行，其他配置和注释都留着）。更多配置见 .env 里的说明。</summary>
-sealed class SettingsForm : Form
+sealed class SettingsForm : UserControl
 {
+    public event Action? Saved;
+    public event Action? Cancelled;
     readonly EnvFile env;
     readonly NumericUpDown port = new() { Minimum = 1024, Maximum = 65535, Width = 120 };
     readonly CheckBox lan = new() { Text = "局域网里的其他电脑、手机也能打开（Windows 防火墙会问一次，选“允许”）", AutoSize = true };
@@ -18,11 +20,8 @@ sealed class SettingsForm : Form
         env = EnvFile.Load(paths.AppDir);
         Text = "设置";
         Font = new Font("Microsoft YaHei UI", 9f);
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        AutoScroll = true;
+        BackColor = Color.FromArgb(247, 245, 240);
 
         port.Value = int.TryParse(env.Get("PORT", "8000"), out var p) && p is >= 1024 and <= 65535 ? p : 8000;
         lan.Checked = env.Get("HOST", "0.0.0.0") is not ("127.0.0.1" or "localhost");
@@ -58,14 +57,16 @@ sealed class SettingsForm : Form
         dirRow.Controls.Add(browse);
         Add("数据目录", dirRow, "相对路径按网站代码的目录算。改了以后，原来的数据不会自动搬过去。");
         Add("读者口令", access, "填了以后，读者要先输入这个口令才能读（放了没有公开授权的小说时一定要填）。");
-        Add("管理口令", admin, "空着会自动生成一个，在主窗口点“复制管理口令”。");
+        Add("管理 API 令牌", admin, "仅供脚本调用管理接口；正常登录请使用管理员账号，初始为 admin / admin。");
         Add("大模型接口地址", llmUrl, "兼容 OpenAI 格式的接口，比如 https://api.deepseek.com/v1");
         Add("API Key", llmKey);
         Add("模型名", llmModel);
 
-        var ok = new Button { Text = "保存", AutoSize = true, DialogResult = DialogResult.OK };
-        var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
-        ok.Click += (_, _) => Save();
+        var ok = new Button { Text = "保存", AutoSize = true };
+        var cancel = new Button { Text = "返回", AutoSize = true };
+        var error = new Label { AutoSize = true, ForeColor = Color.Firebrick, MaximumSize = new Size(550, 0) };
+        ok.Click += (_, _) => { try { Save(); Saved?.Invoke(); } catch (Exception e) { error.Text = "保存失败：" + e.Message; } };
+        cancel.Click += (_, _) => Cancelled?.Invoke();
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Padding = new Padding(14, 6, 14, 12) };
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
@@ -74,9 +75,8 @@ sealed class SettingsForm : Form
         var all = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         all.Controls.Add(grid);
         all.Controls.Add(buttons);
+        all.Controls.Add(error);
         Controls.Add(all);
-        AcceptButton = ok;
-        CancelButton = cancel;
     }
 
     void Save()
