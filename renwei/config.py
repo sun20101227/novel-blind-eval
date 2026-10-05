@@ -85,6 +85,9 @@ PRIVATE = bool(ACCESS_TOKEN)
 REVEAL_AFTER = env_int("REVEAL_AFTER", 10)          # 每读几篇揭晓一次答案；0 = 不揭晓
 # 擂台：投票后揭晓两边是哪种写法（揭晓过的文章不会再发给这位读者，避免“认答案”）
 ARENA_REVEAL = env("ARENA_REVEAL", "1") == "1"
+# 揭晓时说到什么程度：kind = 只说真人还是 AI；name = 连写法名一起说。
+# 说写法名的话，读者读多了会认出某种写法的套路，之后见到就直接投反对票，比的就不是文笔了
+REVEAL_DETAIL = env("REVEAL_DETAIL", "kind") if env("REVEAL_DETAIL", "kind") in ("kind", "name") else "kind"
 # 擂台：一场读得比这个秒数还快，票只记录、不计入排名（两篇各 900 字左右，认真读至少要半分钟）
 ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1

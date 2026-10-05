@@ -13,7 +13,7 @@ import random
 import threading
 from collections import Counter, defaultdict
 
-from . import config
+from . import config, db
 
 BASE = 1000.0
 _cache = {}
@@ -96,14 +96,14 @@ def _battle_rows(c, genre=""):
          "FROM battles b JOIN texts ta ON ta.id=b.text_a JOIN texts tb ON tb.id=b.text_b "
          "JOIN variants va_ ON va_.id=ta.variant_id JOIN variants vb_ ON vb_.id=tb.variant_id "
          "LEFT JOIN premises p ON p.id=b.premise_id "
-         "WHERE va_.status='approved' AND vb_.status='approved' AND ta.archived=0 AND tb.archived=0"
+         "WHERE " + db.pool(c, "va_") + " AND " + db.pool(c, "vb_") + " AND ta.archived=0 AND tb.archived=0"
          + (" AND p.genre=?" if genre else ""))
     return [dict(r) for r in c.execute(q, (genre,) if genre else ())]
 
 
 def _standings(c, genre):
     vs = {r["id"]: dict(r) for r in c.execute(
-        "SELECT id, kind, name, description, author FROM variants WHERE status='approved'")}
+        "SELECT id, kind, name, description, author FROM variants v WHERE " + db.pool(c))}
     rows = _battle_rows(c, genre)
     counted = [r for r in rows if not r["fast"]]
     games = _games(counted)
@@ -192,7 +192,7 @@ def quick_ratings(c):
     with _cache_lock:
         if _cache.get("\0quick", (None,))[0] == key:
             return _cache["\0quick"][1]
-    vs = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants WHERE status='approved'")}
+    vs = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants v WHERE " + db.pool(c))}
     human = next((i for i, k in vs.items() if k == "human"), None)
     value = to_rating(fit_bt(_games([r for r in _battle_rows(c) if not r["fast"]]), set(vs)), human)
     with _cache_lock:
@@ -204,11 +204,11 @@ def pick(c, pid, last_premise=None, rng=random):
     """给这位读者挑下一场对战。返回 (premise_id, text_x, text_y) 或 None。"""
     texts = [dict(r) for r in c.execute(
         "SELECT t.id, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.active=1 AND v.status='approved' AND t.premise_id IS NOT NULL")]
+        "WHERE t.active=1 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL")]
     mine = c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)).fetchall()
     seen = {x for r in mine for x in (r["text_a"], r["text_b"])}
-    if config.ARENA_REVEAL:
-        texts = [t for t in texts if t["id"] not in seen]     # 揭晓过的文章不再给他看
+    revealed = db.revealed_texts(c, pid)                       # 擂台和单篇打分里揭晓过的，都不再给他看
+    texts = [t for t in texts if t["id"] not in revealed]
     by_prem = defaultdict(list)
     for t in texts:
         by_prem[t["premise_id"]].append(t)

@@ -14,7 +14,7 @@ import statistics
 import threading
 from collections import Counter, defaultdict
 
-from . import config, textutil
+from . import config, db, textutil
 
 MIN_PAIRED = 5
 _cache = {"key": None, "value": None}
@@ -62,7 +62,7 @@ def leaderboard(c, public=True):
 
 def _leaderboard(c, words):
     vs = {r["id"]: dict(r) for r in c.execute(
-        "SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,author,parent_id FROM variants WHERE status='approved'")}
+        "SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,author,parent_id FROM variants v WHERE " + db.pool(c))}
     per_text = defaultdict(lambda: {"h": [], "r": []})
     tinfo = {}
     for r in c.execute("SELECT j.text_id, j.human, j.read, t.variant_id, t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id "

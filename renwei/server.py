@@ -196,18 +196,21 @@ class Handler(BaseHTTPRequestHandler):
         pid = self.participant(c)
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
+        # 打过分的不再发；擂台里揭晓过的也不发（否则读者已经知道答案）
+        unseen = "t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=:pid)"
+        if config.ARENA_REVEAL:
+            unseen += (" AND t.id NOT IN (SELECT text_a FROM battles WHERE participant_id=:pid)"
+                       " AND t.id NOT IN (SELECT text_b FROM battles WHERE participant_id=:pid)")
+        where = "WHERE t.active=1 AND " + db.pool(c) + " AND " + unseen
         cands = c.execute(
             "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
-            "FROM texts t JOIN variants v ON v.id=t.variant_id "
-            "WHERE t.active=1 AND v.status='approved' "
-            "AND t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=?) "
-            "ORDER BY n ASC, RANDOM() LIMIT 12", (pid,)).fetchall()
+            "FROM texts t JOIN variants v ON v.id=t.variant_id " + where +
+            " ORDER BY n ASC, RANDOM() LIMIT 12", {"pid": pid}).fetchall()
         if not cands:
             return {"done": True}
         pick = next((r for r in cands if not last or r["premise_id"] != last["premise_id"]), cands[0])
-        remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.active=1 "
-                              "AND v.status='approved' AND t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=?)",
-                              (pid,)).fetchone()["n"]
+        remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id " + where,
+                              {"pid": pid}).fetchone()["n"]
         return {"text": {"id": pick["id"], "content": pick["content"]}, "remaining": remaining}
 
     def api_judge(self, c, parts, q):
@@ -243,7 +246,8 @@ class Handler(BaseHTTPRequestHandler):
             rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
                            "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? ORDER BY j.id DESC LIMIT ?",
                            (pid, n)).fetchall()
-            items = [dict(start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else f"AI 写的（{r['name']}）",
+            items = [dict(start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else
+                          f"AI 写的（{r['name']}）" if config.REVEAL_DETAIL == "name" else "AI 写的",
                           guess=r["human"], right=(None if r["human"] == 0 else (r["human"] > 0) == (r["kind"] == "human")))
                      for r in reversed(rs)]
             out["reveal"] = items
@@ -363,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
             c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
         out = {"ok": True, "played": seq, "counted": not fast}
         if config.ARENA_REVEAL:
-            who = lambda r: "真人作者" if r["kind"] == "human" else r["name"]  # noqa: E731
+            who = lambda r: "真人作者" if r["kind"] == "human" else r["name"] if config.REVEAL_DETAIL == "name" else "AI"  # noqa: E731
             out["reveal"] = {"a": {"name": who(A), "human": A["kind"] == "human"},
                              "b": {"name": who(B), "human": B["kind"] == "human"}}
             if guess in ("a", "b", "both", "neither"):

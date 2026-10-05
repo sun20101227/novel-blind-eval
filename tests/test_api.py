@@ -430,7 +430,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(s, 200, v)
             self.assertEqual(v["counted"], fast_done)                               # 第一场 3 秒：不计分
             fast_done = True
-            self.assertIn(v["reveal"]["a"]["name"], (name[ia["variant_id"]], "真人作者"))
+            self.assertEqual(v["reveal"]["a"]["name"], "真人作者" if ha else "AI")   # 默认只揭晓真人还是 AI
             if ha or hb:
                 self.assertTrue(v["reveal"]["ai_right"])
             s, _ = c.call("POST", "/api/battle", {"a": bt["b"]["id"], "b": bt["a"]["id"], "winner": "a", "seconds": 40})
@@ -467,6 +467,86 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(g["genre"], "测试")
         s, full = c.call("GET", "/api/admin/export", admin=True)
         self.assertGreater(len(full["battles"]), n)
+
+    def test_9bb_no_leak_between_modes(self):
+        """第 2 项：单篇打分揭晓过的文章不进擂台，擂台揭晓过的文章不进单篇打分；揭晓详细程度可配置；预筛中的写法不进文章池。"""
+        def text_ids(rc, path):
+            s, r = rc.call("GET", path)
+            if r.get("done"):
+                return None
+            return {r["text"]["id"]} if "text" in r else {r["battle"]["a"]["id"], r["battle"]["b"]["id"]}
+
+        # 先在单篇里读 3 篇（每 3 篇揭晓一次），再去擂台：擂台里不会出现这 3 篇
+        rc = Client(self.base)
+        judged = set()
+        for _ in range(3):
+            ids = text_ids(rc, "/api/next")
+            judged |= ids
+            rc.call("POST", "/api/judge", {"text_id": ids.pop(), "human": 0, "read": 0})
+        while True:
+            s, r = rc.call("GET", "/api/battle")
+            if r.get("done"):
+                break
+            self.assertFalse({r["battle"]["a"]["id"], r["battle"]["b"]["id"]} & judged)
+            rc.call("POST", "/api/battle", {"a": r["battle"]["a"]["id"], "b": r["battle"]["b"]["id"], "winner": "tie", "seconds": 30})
+        # 反过来：擂台里揭晓过的，单篇打分里不出现
+        rc2 = Client(self.base)
+        battled = set()
+        for _ in range(3):
+            s, r = rc2.call("GET", "/api/battle")
+            battled |= {r["battle"]["a"]["id"], r["battle"]["b"]["id"]}
+            rc2.call("POST", "/api/battle", {"a": r["battle"]["a"]["id"], "b": r["battle"]["b"]["id"], "winner": "a", "seconds": 30})
+        while True:
+            ids = text_ids(rc2, "/api/next")
+            if ids is None:
+                break
+            self.assertFalse(ids & battled)
+            rc2.call("POST", "/api/judge", {"text_id": ids.pop(), "human": 0, "read": 0})
+
+        # 揭晓写法名
+        config.REVEAL_DETAIL = "name"
+        try:
+            rc3 = Client(self.base)
+            s, r = rc3.call("GET", "/api/battle")
+            with db.connect() as conn:
+                names = {row["id"]: (row["kind"], row["name"]) for row in conn.execute(
+                    "SELECT t.id, v.kind, v.name FROM texts t JOIN variants v ON v.id=t.variant_id")}
+            s, v = rc3.call("POST", "/api/battle", {"a": r["battle"]["a"]["id"], "b": r["battle"]["b"]["id"], "winner": "a", "seconds": 30})
+            kind_a, name_a = names[r["battle"]["a"]["id"]]
+            self.assertEqual(v["reveal"]["a"]["name"], "真人作者" if kind_a == "human" else name_a)
+        finally:
+            config.REVEAL_DETAIL = "kind"
+
+        # 预筛中的写法（screening≠0）不进单篇、不进擂台、不上排行榜
+        with db.write(), db.connect() as conn:
+            if "screening" not in {row["name"] for row in conn.execute("PRAGMA table_info(variants)")}:
+                conn.execute("ALTER TABLE variants ADD COLUMN screening INTEGER DEFAULT 0")
+            vid = conn.execute("SELECT id FROM variants WHERE name='新手作家'").fetchone()["id"]
+            hidden = {row["id"] for row in conn.execute("SELECT id FROM texts WHERE variant_id=? AND active=1", (vid,))}
+            conn.execute("UPDATE variants SET screening=1 WHERE id=?", (vid,))
+        try:
+            self.assertTrue(hidden)
+            rc4 = Client(self.base)
+            while True:
+                ids = text_ids(rc4, "/api/next")
+                if ids is None:
+                    break
+                self.assertFalse(ids & hidden)
+                rc4.call("POST", "/api/judge", {"text_id": ids.pop(), "human": 0, "read": 0})
+            rc5 = Client(self.base)
+            while True:
+                s, r = rc5.call("GET", "/api/battle")
+                if r.get("done"):
+                    break
+                self.assertFalse({r["battle"]["a"]["id"], r["battle"]["b"]["id"]} & hidden)
+                rc5.call("POST", "/api/battle", {"a": r["battle"]["a"]["id"], "b": r["battle"]["b"]["id"], "winner": "tie", "seconds": 30})
+            s, ar = rc5.call("GET", "/api/arena")
+            self.assertNotIn(vid, [x["id"] for x in ar["variants"]])
+            s, res = rc5.call("GET", "/api/results")
+            self.assertNotIn(vid, [x["id"] for x in res["variants"]])
+        finally:
+            with db.write(), db.connect() as conn:
+                conn.execute("UPDATE variants SET screening=0 WHERE id=?", (vid,))
 
     def test_9c_bradley_terry(self):
         from renwei import arena
