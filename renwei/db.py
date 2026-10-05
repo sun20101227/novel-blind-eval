@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS variants(
   pre_steps TEXT DEFAULT '[]',
   final_prefix TEXT DEFAULT '',
   post_steps TEXT DEFAULT '[]',     -- 写完之后再做的修改步骤（比如去 AI 味润色），用 {draft} 表示初稿
+  model TEXT DEFAULT '',            -- 这种写法用哪个模型；空 = 用 .env 里的 LLM_MODEL
+  base_url TEXT DEFAULT '',         -- 模型接口地址；空 = 用 .env 里的 LLM_BASE_URL（训练好的模型用 vLLM 起服务后填这里）
   author TEXT DEFAULT '',
   parent_id INTEGER,
   status TEXT DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
@@ -103,6 +105,15 @@ CREATE TABLE IF NOT EXISTS battles(
   created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_b_part ON battles(participant_id);
+-- 读者偏好总结：每次“根据读者的选择总结写法”留一条，能看出每一轮发现了什么、生成了哪种新写法
+CREATE TABLE IF NOT EXISTS summaries(
+  id INTEGER PRIMARY KEY,
+  findings TEXT DEFAULT '[]',      -- 读者选择的总结
+  rules TEXT DEFAULT '[]',         -- 据此定下的写作准则
+  n_judgments INTEGER DEFAULT 0,   -- 总结时用了多少条判断
+  variant_id INTEGER,              -- 生成的新写法
+  created_at TEXT
+);
 CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
@@ -116,6 +127,8 @@ MIGRATIONS = [
     ("premises", "source", "TEXT DEFAULT ''"),
     ("variants", "post_steps", "TEXT DEFAULT '[]'"),
     ("highlights", "battle_id", "INTEGER"),      # 擂台里划的线：judgment_id 记 0，battle_id 记对战编号
+    ("variants", "model", "TEXT DEFAULT ''"),
+    ("variants", "base_url", "TEXT DEFAULT ''"),
 ]
 
 _write_lock = threading.Lock()
@@ -163,7 +176,7 @@ def row(r):
     if r is None:
         return None
     d = dict(r)
-    for k in ("pre_steps", "post_steps", "tags"):
+    for k in ("pre_steps", "post_steps", "tags", "findings", "rules"):
         if k in d and isinstance(d[k], str):
             try:
                 d[k] = json.loads(d[k] or ("{}" if k == "tags" else "[]"))

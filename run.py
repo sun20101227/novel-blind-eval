@@ -4,6 +4,7 @@
   python run.py --demo                  带几条演示数据启动，方便先看看效果
   python run.py --port 9000             换个端口
   python run.py import 书.txt --n 20     把小说导入成“续写情境”（不写文件就导入 <数据目录>/raw/ 下所有 txt）
+  python run.py export-train            导出训练数据（SFT / DPO）到 <数据目录>/train/，训练方法见 docs/TRAINING.md
   python run.py backup                  立即备份数据库到 <数据目录>/backups/
   python run.py export                  导出完整数据到 <数据目录>/exports/
   python run.py info                    查看数据目录、配置和数据量
@@ -19,8 +20,8 @@ for s in (sys.stdout, sys.stderr):        # Windows 下重定向输出时中文�
         pass
 
 ap = argparse.ArgumentParser(description="人味擂台", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "backup", "export", "info"])
-ap.add_argument("files", nargs="*", help="import：要导入的 txt 文件")
+ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info"])
+ap.add_argument("files", nargs="*", help="import / export-train：小说 txt 文件")
 ap.add_argument("--port", type=int)
 ap.add_argument("--host")
 ap.add_argument("--data-dir", help="数据目录（也可以在 .env 里设 DATA_DIR）")
@@ -28,6 +29,11 @@ ap.add_argument("--demo", action="store_true", help="放入演示数据（单独
 ap.add_argument("--n", type=int, default=20, help="import：每本书抽几章")
 ap.add_argument("--genre", default="", help="import：题材标签")
 ap.add_argument("--seed", type=int, help="import：抽章的随机种子")
+ap.add_argument("--max-chapters", type=int, default=0, help="export-train：每本训练书最多用几章，0 = 全部")
+ap.add_argument("--no-beats", action="store_true", help="export-train：不让模型概括每章剧情要点，只给前文")
+ap.add_argument("--min-judges", type=int, default=2, help="export-train：擂台文章至少被读几次才用")
+ap.add_argument("--margin", type=float, default=0.5, help="export-train：DPO 配对至少差多少读者综合分")
+ap.add_argument("--min-human", type=float, default=0.5, help="export-train：AI 文章像人分至少多少才拿来蒸馏")
 a = ap.parse_args()
 if a.port:
     os.environ["PORT"] = str(a.port)
@@ -43,6 +49,9 @@ if a.demo and "DB_PATH" not in os.environ:
 if a.cmd == "import":
     from renwei import novel
     novel.run(a.files, a.n, a.genre, a.seed)
+elif a.cmd == "export-train":
+    from renwei import trainset
+    trainset.run(a.files, a.max_chapters, not a.no_beats, a.min_judges, a.margin, a.min_human)
 elif a.cmd == "backup":
     db.init()
     print("已备份到", db.backup("manual"))

@@ -41,6 +41,11 @@ def chapters(text):
     return out
 
 
+def context_before(chs, i):
+    """第 i 章的前文：前两章的末尾，约 CONTEXT_CHARS 字。导入续写情境和导出训练数据都用它。"""
+    return textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
+
+
 def import_book(path, n, genre="", seed=None, log=print):
     """从一本书里抽 n 章导入。返回导入的情境数。"""
     if not llm.enabled():
@@ -60,7 +65,7 @@ def import_book(path, n, genre="", seed=None, log=print):
 
     def one(i):
         title, body = chs[i]
-        context = textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
+        context = context_before(chs, i)
         beats = llm.extract_beats(body)
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         with db.write(), db.connect() as c:

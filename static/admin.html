@@ -11,6 +11,10 @@
 .tabs button[aria-current="true"]{background:var(--ink); color:var(--paper); border-color:var(--ink)}
 .btns{display:flex; gap:.4rem; flex-wrap:wrap; align-items:center}
 .excerpt{font-family:var(--serif); font-size:.9rem; color:var(--muted); max-height:5.5em; overflow:hidden}
+.quotes div{margin:.2rem 0}
+.tagline{display:flex; gap:.35rem; flex-wrap:wrap; align-items:center; margin:.3rem 0}
+ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
+.vstep{margin-bottom:.4rem}
 </style>
 </head>
 <body>
@@ -27,12 +31,32 @@
     <div id="body"></div>
   </section>
 </main>
+<dialog id="ved">
+  <h2 id="vedTitle" style="margin-top:0"></h2>
+  <p class="note warn" id="vedWarn" hidden>这种写法已经有文章了。改了提示词，旧文章的分数就对不上新的提示词了。想试新的改法，建议用「复制为新写法」。</p>
+  <label class="f"><span>名字</span><input type="text" id="vName" maxlength="40"></label>
+  <label class="f"><span>一句话说明</span><input type="text" id="vDesc" maxlength="300"></label>
+  <div id="vPrompt">
+    <label class="f"><span>① 身份 / 系统提示词</span><textarea id="vSys" rows="5" maxlength="3000"></textarea></label>
+    <label class="f"><span>② 前置步骤（最多 4 步，空着的不算；用 {premise} 表示情境）</span>
+      <textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea></label>
+    <label class="f"><span>③ 写正文前的话</span><textarea id="vFin" rows="3" maxlength="1500"></textarea></label>
+    <label class="f"><span>④ 写完后的修改（最多 2 步；用 {draft} 表示初稿）</span>
+      <textarea class="vPost vstep" rows="3"></textarea><textarea class="vPost vstep" rows="3"></textarea></label>
+    <div class="row">
+      <label class="f"><span>模型（空着 = 用 .env 里的）</span><input type="text" id="vModel" maxlength="100"></label>
+      <label class="f"><span>模型接口地址（空着 = 用 .env 里的）</span><input type="text" id="vBase" maxlength="300" placeholder="比如 http://gpu-server:8001/v1"></label>
+    </div>
+    <p class="meta">自己训练的模型用 vLLM 起服务后，把地址和模型名填在这里。提示词全部空着时，模型收到的提问和训练时一样。</p>
+  </div>
+  <div class="btns"><button type="button" class="solid" id="vSave">保存</button><button type="button" class="ghost" id="vCancel">取消</button></div>
+</dialog>
 <script src="/static/app.js"></script>
 <script>
 header("");
 let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = null;
 const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
-const TABS = [["variants","写法"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
+const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
 
 async function load(){
   OV = await aapi("/api/admin/overview");
@@ -42,15 +66,15 @@ async function load(){
   await render();
 }
 function render(){
-  const f = {variants: rVariants, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
+  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
   return f();
 }
 function rVariants(){
   const st = {pending: '<span class="pill pending">待审核</span>', approved: '<span class="pill">已通过</span>', rejected: '<span class="pill">已拒绝</span>'};
   const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
-  $("#body").innerHTML = vs.map(v => `<div class="card">
+  $("#body").innerHTML = vs.map(v => `<div class="card" id="v${v.id}">
     <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
-      <span class="meta">文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}</span></div>
+      <span class="meta">#${v.id} · 文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}${v.model || v.base_url ? " · 模型 " + esc(v.model || OV.model) + (v.base_url ? " @ " + esc(v.base_url) : "") : ""}</span></div>
     <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
     ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
     ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
@@ -63,7 +87,60 @@ function rVariants(){
         <select data-samples="${v.id}" style="width:auto"><option value="1">每个情境 1 篇</option><option value="2">2 篇</option><option value="3">3 篇</option></select>
         <button class="ghost" data-draft="${v.id}" ${OV.llm ? "" : "disabled"} title="把读者的划线、标签和备注交给大模型，起草一版改进的写法（存成待审核）">AI 起草改进版</button>` : ""}
       <button class="link" data-view="${v.id}">看文章</button>
+      ${v.kind !== "human" ? `<button class="link" data-edit="${v.id}">编辑</button>` : ""}
+      ${v.kind === "prompt" ? `<button class="link" data-copy="${v.id}">复制为新写法</button>` : ""}
     </div></div>`).join("");
+}
+const sc = v => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2);
+async function rPrefs(){
+  const r = await aapi("/api/admin/preferences"), p = r.prefs;
+  const enough = p.n_ai_judgments >= r.min_judgments;
+  const quotes = (items, note) => `<div class="card quotes"><p class="meta" style="margin-top:0">${note}</p>${items.map(x =>
+    `<div>（${x.count} 人${x.tags.length ? "，" + esc(x.tags.join("、")) : ""}）${esc(x.quote)}</div>`).join("") || '<span class="meta">还没有。</span>'}</div>`;
+  const tags = kind => p.tags.filter(t => t.kind === kind).map(t => `<span class="pill">${esc(t.tag)} ×${t.n}（${sc(t.human)}）</span>`).join("") || '<span class="meta">还没有。</span>';
+  const vst = {pending: "待审核", approved: "已通过", rejected: "已拒绝"};
+  $("#body").innerHTML = `<div class="card">
+      <p style="margin-top:0">把所有读者的选择放在一起看：哪种写法得分高，读者靠什么认出 AI，喜欢什么、讨厌什么。
+        数据够了以后点下面的按钮，大模型会据此总结出读者的偏好，并起草一种新写法（存成待审核，你看过、改过再通过，它就和其他写法一起上擂台）。</p>
+      <p class="meta">共 ${p.n_judgments} 次判断，其中读 AI 文章 ${p.n_ai_judgments} 次${enough ? "" : `（至少 ${r.min_judgments} 次才能总结）`}。真人作者的像人分 ${sc(p.human_score)}。</p>
+      <button class="solid" id="summarize" ${OV.llm && enough ? "" : "disabled"}>根据读者的选择总结成新写法</button></div>
+    <h2>历次总结</h2>` +
+    (r.summaries.map(s => `<div class="card"><div class="btns"><b>第 ${s.id} 次</b><span class="meta">${esc(s.created_at.slice(0, 16).replace("T", " "))} · 根据 ${s.n_judgments} 次判断</span>
+        <span class="grow"></span>${s.variant_id ? `<span class="meta">生成的写法：</span><button class="link" data-goto="${s.variant_id}">${esc(s.variant_name || "#" + s.variant_id)}</button>
+        <span class="pill">${vst[s.variant_status] || "已删除"}</span>` : ""}</div>
+      <div class="meta" style="margin-top:.4rem">读者的选择</div><ul class="sum">${s.findings.map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+      <div class="meta">写作准则</div><ul class="sum">${s.rules.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>`).join("") || '<p class="meta">还没有总结过。</p>') +
+    `<h2>各写法得分</h2><div class="card scroll"><table><thead><tr><th>写法</th><th class="num">像人分</th><th class="num">想读分</th><th class="num">被读</th><th>和真人比</th></tr></thead><tbody>
+      ${p.ranking.map(x => `<tr><td>${esc(x.name)}</td><td class="num">${sc(x.human)}</td><td class="num">${sc(x.read)}</td><td class="num">${x.judgments}</td><td>${esc(x.verdict || "数据不够")}</td></tr>`).join("") ||
+        '<tr><td colspan="5" class="meta">还没有被读过的写法。</td></tr>'}</tbody></table></div>
+    <h2>读者给整篇贴的标签</h2><div class="card"><p class="meta" style="margin-top:0">括号里是贴了这个标签的那些判断的平均像人分。</p>
+      <div class="tagline"><b>好的方面</b>${tags("good")}</div><div class="tagline"><b>问题</b>${tags("bad")}</div></div>
+    <h2>AI 文章里露馅的句子</h2>${quotes(p.ai_tells, "读者划成“像 AI”的句子，括号里是划的人数和标签。")}
+    <h2>AI 文章里写得像人的句子</h2>${quotes(p.ai_good, "读者划成“像人”的句子：这些地方写对了。")}
+    <h2>真人文章里被当成 AI 的句子</h2>${quotes(p.human_suspected, "读者对这类写法也会误判，不一定要回避。")}
+    <h2>读者备注</h2><div class="card quotes">${p.comments.map(x => `<div>· ${esc(x)}</div>`).join("") || '<span class="meta">还没有。</span>'}</div>`;
+}
+let EDIT = null;
+function openEditor(v, copy){
+  EDIT = {id: copy ? null : v.id, kind: v.kind, parent: copy ? v.id : null};
+  $("#vedTitle").textContent = copy ? `复制「${v.name}」为新写法` : `编辑「${v.name}」`;
+  $("#vedWarn").hidden = copy || v.kind !== "prompt" || !v.n_texts;
+  $("#vName").value = copy ? v.name + "（改）" : v.name; $("#vDesc").value = v.description || "";
+  $("#vPrompt").hidden = v.kind !== "prompt";
+  $("#vSys").value = v.system_prompt || ""; $("#vFin").value = v.final_prefix || "";
+  document.querySelectorAll(".vPre").forEach((t, i) => t.value = (v.pre_steps || [])[i] || "");
+  document.querySelectorAll(".vPost").forEach((t, i) => t.value = (v.post_steps || [])[i] || "");
+  $("#vModel").value = v.model || ""; $("#vModel").placeholder = OV.model || ""; $("#vBase").value = v.base_url || "";
+  $("#ved").showModal();
+}
+async function saveEditor(){
+  const body = {name: $("#vName").value, description: $("#vDesc").value};
+  if(EDIT.kind === "prompt") Object.assign(body, {system_prompt: $("#vSys").value, final_prefix: $("#vFin").value,
+    pre_steps: [...document.querySelectorAll(".vPre")].map(t => t.value), post_steps: [...document.querySelectorAll(".vPost")].map(t => t.value),
+    model: $("#vModel").value, base_url: $("#vBase").value});
+  if(EDIT.id) await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body});
+  else EDIT.id = (await aapi("/api/admin/variants", {method:"POST", body:{...body, kind:"prompt", parent_id:EDIT.parent}})).id;
+  $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
 }
 async function rTexts(vid){
   const opts = OV.variants.map(v => `<option value="${v.id}" ${String(v.id) === String(vid) ? "selected" : ""}>${esc(v.name)}</option>`).join("");
@@ -161,6 +238,16 @@ document.addEventListener("click", async e => {
       finally{ b.disabled = false; }
       return;
     }
+    if(b.id === "summarize"){
+      b.disabled = true; toast("正在让大模型总结读者的选择，大概要一分钟……", 120000);
+      try{ const r = await aapi("/api/admin/summarize", {method:"POST"}); toast(`已总结，并起草了新写法 #${r.id}（待审核）`, 5000); await load(); }
+      finally{ b.disabled = false; }
+      return;
+    }
+    if(b.dataset.goto){ tab = "variants"; await load(); document.getElementById("v" + b.dataset.goto)?.scrollIntoView(); return; }
+    if(b.dataset.edit || b.dataset.copy){ openEditor(OV.variants.find(v => String(v.id) === (b.dataset.edit || b.dataset.copy)), !!b.dataset.copy); return; }
+    if(b.id === "vSave"){ await saveEditor(); return; }
+    if(b.id === "vCancel"){ $("#ved").close(); return; }
     if(b.id === "saveBw"){ const r = await aapi("/api/admin/banned", {method:"PUT", body:{text:$("#bw").value}}); toast(`已保存，共 ${r.words} 个词`); return; }
     if(b.dataset.addbw){ $("#bw").value = $("#bw").value.replace(/\s*$/, "\n") + b.dataset.addbw + "\n"; b.remove(); return; }
     if(b.id === "expSave"){ const r = await aapi("/api/admin/export_save", {method:"POST"}); toast("已保存到 " + r.path, 6000); return; }

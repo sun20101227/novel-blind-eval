@@ -22,11 +22,12 @@ os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCE
                   BACKUP_EVERY_HOURS="0")
 os.environ.pop("DB_PATH", None)
 
-from renwei import db, seed, server, config, novel, stats  # noqa: E402
+from renwei import db, seed, server, config, novel, stats, trainset  # noqa: E402
 
 CHAPTER = "\n\n".join(f"她推开门，屋里一股霉味。第{i}段。“你回来了？”他头也没抬。" * 3 for i in range(12))
 POLISHED = "\n\n".join(f"门一开，霉味扑出来。第{i}段。“回来了？”他没抬头。" * 3 for i in range(12))
 REQUESTS = []          # 假大模型收到的每次请求，测试里检查提示词拼得对不对
+MODELS = []            # 每次请求用的模型名
 
 
 class MockLLM(BaseHTTPRequestHandler):
@@ -36,8 +37,14 @@ class MockLLM(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         REQUESTS.append(body["messages"])
+        MODELS.append(body["model"])
         last = body["messages"][-1]["content"]
-        if "禁词" in last:
+        if "总结读者的选择" in last:
+            out = {"choices": [{"message": {"content": json.dumps({
+                "findings": ["读者靠“眼中闪过一丝”这类套话认出 AI"], "rules": ["多写动作和对话"],
+                "name": "读者偏好版", "description": "照读者的选择改", "system_prompt": "你是新手作家。",
+                "pre_steps": ["先写主角小传。"], "final_prefix": "", "post_steps": ["把套话改掉。"]}, ensure_ascii=False)}}]}
+        elif "禁词" in last:
             out = {"choices": []}
         elif "人物小传" in last:
             out = {"choices": [{"message": {"content": "二十六岁，嘴硬心软。"}}]}
@@ -386,6 +393,88 @@ class FlowTest(unittest.TestCase):
         self.assertGreater(r["A"], r["B"])
         self.assertAlmostEqual(arena.win_prob(r["A"], r["B"]), 0.8, delta=0.03)   # 和实际胜率一致
         self.assertAlmostEqual(r["B"], 1000, delta=15)                            # 和真人打平 → 接近 1000
+    def wait_job(self, c, job_id):
+        for _ in range(200):
+            s, ov = c.call("GET", "/api/admin/overview", admin=True)
+            job = next(x for x in ov["jobs"] if x["id"] == job_id)
+            if job["status"] == "finished":
+                return job
+            time.sleep(0.1)
+        self.fail("生成任务没有结束")
+
+    def test_9d_summarize_and_models(self):
+        """读者偏好 → 总结成新写法；管理员编辑 / 复制写法；写法用自己的模型。"""
+        c = Client(self.base)
+        s, r = c.call("GET", "/api/admin/preferences", admin=True)
+        p = r["prefs"]
+        self.assertGreaterEqual(p["n_ai_judgments"], server.MIN_SUMMARY)
+        self.assertTrue(p["ranking"] and p["ai_tells"])
+        self.assertIn("AI腔", [t["tag"] for t in p["tags"] if t["kind"] == "bad"])
+        s, r = c.call("POST", "/api/admin/summarize", admin=True)
+        self.assertEqual(s, 200, r)
+        self.assertEqual(r["findings"], ["读者靠“眼中闪过一丝”这类套话认出 AI"])
+        asked = next(m for m in reversed(REQUESTS) if "总结读者的选择" in m[-1]["content"])[-1]["content"]
+        self.assertIn(p["ranking"][0]["name"], asked)                       # 得分最高的写法交给了模型
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        v = next(x for x in ov["variants"] if x["id"] == r["id"])
+        self.assertEqual((v["status"], v["parent_id"], v["name"]), ("pending", p["ranking"][0]["id"], "读者偏好版"))
+        self.assertIn("{premise}", v["pre_steps"][0])
+        self.assertIn("{draft}", v["post_steps"][0])
+        s, r2 = c.call("GET", "/api/admin/preferences", admin=True)
+        self.assertEqual(r2["summaries"][0]["variant_id"], r["id"])
+        self.assertEqual(r2["summaries"][0]["rules"], ["多写动作和对话"])
+        # 编辑
+        s, _ = c.call("PUT", f"/api/admin/variants/{v['id']}", {"name": "读者偏好版 2", "base_url": "ftp://x"}, admin=True)
+        self.assertEqual(s, 400)
+        s, _ = c.call("PUT", f"/api/admin/variants/{v['id']}", {"name": "读者偏好版 2"}, admin=True)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        self.assertEqual(next(x for x in ov["variants"] if x["id"] == v["id"])["name"], "读者偏好版 2")
+        # 复制成一种空写法，用“自己训练的模型”（这里还是假接口，换个模型名）生成
+        s, r = c.call("POST", "/api/admin/variants", {"kind": "prompt", "name": "训练出的模型", "parent_id": v["id"],
+                                                      "model": "trained-model", "base_url": "http://127.0.0.1:18765/v1"}, admin=True)
+        self.assertEqual(s, 200, r)
+        s, j = c.call("POST", f"/api/admin/variants/{r['id']}/generate", {"premise_ids": [ov["premises"][0]["id"]]}, admin=True)
+        self.assertEqual(self.wait_job(c, j["job_id"])["done"], 1)
+        self.assertEqual(MODELS[-1], "trained-model")
+        s, t = c.call("GET", f"/api/admin/texts?variant_id={r['id']}", admin=True)
+        self.assertEqual(t["texts"][0]["model"], "trained-model")
+        s, pub = c.call("GET", "/api/variants")
+        self.assertNotIn("base_url", pub["variants"][0])                     # 接口地址不公开
+
+    def test_9e_export_train(self):
+        """导出训练数据：训练书 → SFT；评测书跳过；读者的选择 → DPO；高分 AI 文章 → 蒸馏。"""
+        book = Path(TMP) / "训练书.txt"
+        parts = []
+        for i in range(1, 11):
+            parts += [f"第{i}章 标题{i}"] + [f"第{i}章第{k}段，沈渡把伞收了，站在檐下等雨停。" * 3 for k in range(30)]
+        book.write_text("\n".join(parts), encoding="utf-8")
+        files = [book, Path(TMP) / "测试书.txt"]
+        n_beats = lambda: sum("简短要点" in m[-1]["content"] for m in REQUESTS)  # noqa: E731
+        before = n_beats()
+        out = trainset.run(files, min_human=-3, log=lambda *a: None)
+        self.assertEqual(n_beats() - before, 8)                              # 第 3～10 章各概括一次
+        read = lambda f: [json.loads(x) for x in (out / f).read_text(encoding="utf-8").splitlines()]  # noqa: E731
+        sft, dpo = read("sft.jsonl"), read("dpo.jsonl")
+        man = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual((man["books"], man["eval_books"]), (["训练书"], ["测试书"]))   # 导入过擂台的书不拿来训练
+        books = [r for r in sft if r["origin"] == "book"]
+        self.assertEqual(len(books), 8)
+        self.assertIn("【前文（节选）】", books[0]["prompt"][0]["content"])
+        self.assertIn("她回到家", books[0]["prompt"][0]["content"])
+        self.assertTrue(books[0]["completion"][0]["content"].startswith("第3章第0段"))
+        self.assertTrue(all(set(r) == {"prompt", "completion", "origin", "source"} for r in sft))
+        self.assertTrue(any(r["origin"] == "distill" for r in sft))
+        self.assertTrue(dpo and all(r["margin"] >= 0.5 for r in dpo))
+        human_first = [r for r in dpo if r["origin"].startswith("真人 > ")]
+        self.assertTrue(human_first)                                         # 续写情境里读者给真人高分、AI 低分
+        self.assertTrue(set(man["used_premises"]) >= {r["premise_id"] for r in dpo})
+        # 剧情要点有缓存，再导一次不用重新概括；--no-beats 只给前文
+        before = n_beats()
+        out = trainset.run([book], beats=False, log=lambda *a: None)
+        self.assertEqual(n_beats(), before)
+        self.assertNotIn("下一章要发生的事", read("sft.jsonl")[0]["prompt"][0]["content"])
+        trainset.run([book], log=lambda *a: None)
+        self.assertEqual(n_beats(), before)
 
 
 if __name__ == "__main__":

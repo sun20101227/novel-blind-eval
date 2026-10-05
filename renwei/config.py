@@ -54,6 +54,7 @@ DB_PATH = _path(env("DB_PATH", str(DATA_DIR / "renwei.db")))
 BACKUP_DIR = DATA_DIR / "backups"
 EXPORT_DIR = DATA_DIR / "exports"
 RAW_DIR = DATA_DIR / "raw"                       # 待导入的小说 txt
+TRAIN_DIR = DATA_DIR / "train"                   # 导出的训练数据（run.py export-train）
 BANNED_WORDS_FILE = DATA_DIR / "banned_words.txt"
 STATIC_DIR = ROOT / "static"
 
@@ -100,6 +101,8 @@ LLM_MODEL = env("LLM_MODEL", "")
 LLM_TEMPERATURE = env_float("LLM_TEMPERATURE", 0.9)
 LLM_CONCURRENCY = env_int("LLM_CONCURRENCY", 3)
 LLM_TIMEOUT = env_int("LLM_TIMEOUT", 300)
+# 写法里自己填了接口地址（比如自己训练、用 vLLM 起服务的模型）时用的 API key；vLLM 没设 --api-key 时随便填什么都行
+OTHER_LLM_API_KEY = env("OTHER_LLM_API_KEY", "EMPTY")
 CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长
 EXCERPT_CHARS = env_int("EXCERPT_CHARS", 900)       # 截给读者看的片段多长
 CONTEXT_CHARS = env_int("CONTEXT_CHARS", 2500)      # 续写模式：给 AI 看多长的前文

@@ -253,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
         return stats.leaderboard(c)
 
     def api_variants(self, c, parts, q):
-        vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,created_at "
+        vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id,created_at "
                                "FROM variants WHERE status='approved' AND kind='prompt' ORDER BY id").fetchall())
         pending = c.execute("SELECT COUNT(*) n FROM variants WHERE status='pending'").fetchone()["n"]
         return dict(variants=vs, pending=pending)
@@ -267,11 +267,8 @@ class Handler(BaseHTTPRequestHandler):
         name = clip(b.get("name"), 40)
         need(name, "请给这种写法起个名字")
         sysp, fin = clip(b.get("system_prompt"), 3000), clip(b.get("final_prefix"), 1500)
-        steps = [clip(s, 3000) for s in (b.get("pre_steps") or []) if str(s).strip()][:4]
-        posts = post_steps(b.get("post_steps"))
+        steps, posts = pre_steps(b.get("pre_steps")), post_steps(b.get("post_steps"))
         need(sysp or steps or fin or posts, "至少要写一点设定（身份、前置步骤、正文前的话或写完后的修改）")
-        if steps and "{premise}" not in steps[0]:
-            steps[0] = "情境：{premise}\n\n" + steps[0]      # 第一步要知道故事是什么
         day = c.execute("SELECT COUNT(*) n FROM variants WHERE participant_id=? AND created_at>=?",
                         (pid, db.now()[:10])).fetchone()["n"]
         need(day < config.SUBMIT_LIMIT_PER_DAY, "今天提交得够多了，明天再来吧", 429)
@@ -301,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
             "SELECT id, participant_id, premise_id, text_a, text_b, winner, ai_guess, seconds, fast, seq, comment, created_at "
             "FROM battles").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
         return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source FROM premises").fetchall()),
-                    variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id "
+                    variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
                     texts=texts, judgments=js, highlights=hs, battles=bs)
 
@@ -402,28 +399,25 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("UPDATE variants SET status=? WHERE id=? AND kind!='human'", (b["status"], int(parts[1])))
             return {"ok": True}
         if method == "PUT" and len(parts) == 2 and parts[0] == "variants":
-            fields = {k: b[k] for k in ("name", "description", "system_prompt", "final_prefix", "author") if k in b}
-            if "pre_steps" in b:
-                fields["pre_steps"] = json.dumps([s for s in b["pre_steps"] if str(s).strip()], ensure_ascii=False)
-            if "post_steps" in b:
-                fields["post_steps"] = json.dumps(post_steps(b["post_steps"]), ensure_ascii=False)
+            fields = variant_fields(b)
+            if "name" in fields:
+                fields["name"] = fields["name"] or "未命名"
             if fields:
                 with db.tx(c):
                     c.execute(f"UPDATE variants SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), int(parts[1])))
             return {"ok": True}
         if method == "POST" and parts == ["variants"]:
+            # 管理员直接新建（或复制出）一种写法，不用审核
             need(b.get("kind") in ("external", "prompt"), "类型不对")
-            with db.tx(c):
-                vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,author,status,created_at)"
-                                " VALUES(?,?,?,?,?,?,?,'approved',?)",
-                                (b["kind"], clip(b.get("name"), 40) or "未命名", clip(b.get("description"), 300), clip(b.get("system_prompt"), 3000),
-                                 json.dumps(b.get("pre_steps") or [], ensure_ascii=False), clip(b.get("final_prefix"), 1500),
-                                 clip(b.get("author"), 40), db.now())).lastrowid
-            return {"ok": True, "id": vid}
+            fields = variant_fields(b)
+            fields["name"] = fields.get("name") or "未命名"
+            parent = b.get("parent_id")
+            return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
+                                                     parent_id=int(parent) if str(parent or "").isdigit() else None)}
         if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate":
-            need(llm.enabled(), "还没有配置大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），没法生成")
-            v = c.execute("SELECT kind,status FROM variants WHERE id=?", (int(parts[1]),)).fetchone()
+            v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
             need(v and v["kind"] == "prompt" and v["status"] == "approved", "只有已通过的提示词写法才能生成")
+            need(llm.enabled(v), "还没有配置大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），没法生成")
             ids = b.get("premise_ids") or [r["id"] for r in c.execute("SELECT id FROM premises WHERE active=1")]
             samples = max(1, min(int(b.get("samples") or 1), 5))
             return {"ok": True, "job_id": llm.start_job(int(parts[1]), [int(x) for x in ids], samples)}
@@ -485,20 +479,62 @@ class Handler(BaseHTTPRequestHandler):
             need(v, "只有提示词写法才能起草改进版")
             fb = stats.feedback(c, v["id"])
             need(fb["n"] >= 3, "这种写法的文章还没被读几次（至少 3 次），反馈太少，起草不出东西")
-            try:
-                d = llm.draft_improvement(v, fb)
-            except llm.Blocked:
-                raise ApiError(422, "被模型的内容审核拦下了，请重试或手动修改")
-            except llm.LLMError as e:
-                raise ApiError(502, str(e))
+            # 目前得分最高的另一种写法，给模型参考
+            board = [x for x in stats.leaderboard(c)["variants"] if x["kind"] == "prompt" and x["human"] is not None]
+            mine = next((x["human"] for x in board if x["id"] == v["id"]), None)
+            best = max((x for x in board if x["id"] != v["id"]), key=lambda x: x["human"], default=None)
+            rival = None
+            if best and (mine is None or best["human"] > mine):
+                rival = dict(db.row(c.execute("SELECT * FROM variants WHERE id=?", (best["id"],)).fetchone()), human=best["human"])
+            d = self._ask(llm.draft_improvement, v, fb, rival)
+            d = {"pre_steps": v.get("pre_steps") or [], "post_steps": v.get("post_steps") or [], **d}   # 没给就沿用原来的
+            d.update(name=d["name"] or v["name"] + "（AI改）", author="AI 根据读者反馈起草", model=v["model"], base_url=v["base_url"])
+            return {"ok": True, "id": insert_variant(c, variant_fields(d), kind="prompt", status="pending", parent_id=v["id"])}
+        if method == "GET" and parts == ["preferences"]:
+            sums = db.rows(c.execute("SELECT s.*, v.name AS variant_name, v.status AS variant_status FROM summaries s "
+                                     "LEFT JOIN variants v ON v.id=s.variant_id ORDER BY s.id DESC LIMIT 20").fetchall())
+            return dict(prefs=stats.preferences(c), summaries=sums, min_judgments=MIN_SUMMARY)
+        if method == "POST" and parts == ["summarize"]:
+            # 根据全体读者的选择总结出读者偏好，再据此起草一种新写法（待审核，parent 指向目前得分最高的写法）
+            need(llm.enabled(), "还没有配置大模型，没法总结")
+            prefs = stats.preferences(c)
+            need(prefs["n_ai_judgments"] >= MIN_SUMMARY,
+                 f"AI 写的文章一共才被读了 {prefs['n_ai_judgments']} 次，至少要 {MIN_SUMMARY} 次才总结得出东西")
+            score = {x["id"]: x["human"] for x in prefs["ranking"]}
+            full = {r["id"]: db.row(r) for r in c.execute(
+                f"SELECT * FROM variants WHERE id IN ({','.join('?' * len(score))})", tuple(score))} if score else {}
+            ranked = [dict(full[i], human=score[i]) for i in score if i in full]
+            top, bottom = ranked[:3], ranked[3:][-2:]
+            d = self._ask(llm.summarize, prefs, top, bottom)
+            d.update(name=d["name"] or "读者偏好总结版", author="AI 根据全体读者的选择总结")
+            vid = insert_variant(c, variant_fields(d), kind="prompt", status="pending", parent_id=top[0]["id"] if top else None)
             with db.tx(c):
-                vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,status,created_at)"
-                                " VALUES('prompt',?,?,?,?,?,?,?,?,'pending',?)",
-                                (clip(d["name"], 40) or v["name"] + "（AI改）", clip(d["description"], 300), clip(d["system_prompt"], 3000),
-                                 json.dumps(v.get("pre_steps") or [], ensure_ascii=False), clip(d["final_prefix"], 1500),
-                                 json.dumps(v.get("post_steps") or [], ensure_ascii=False), "AI 根据读者反馈起草", v["id"], db.now())).lastrowid
-            return {"ok": True, "id": vid}
+                sid = c.execute("INSERT INTO summaries(findings,rules,n_judgments,variant_id,created_at) VALUES(?,?,?,?,?)",
+                                (json.dumps(d["findings"], ensure_ascii=False), json.dumps(d["rules"], ensure_ascii=False),
+                                 prefs["n_judgments"], vid, db.now())).lastrowid
+            return {"ok": True, "id": vid, "summary_id": sid, "findings": d["findings"], "rules": d["rules"]}
         raise ApiError(404, "没有这个管理接口")
+
+    @staticmethod
+    def _ask(fn, *args):
+        """调用大模型起草 / 总结，把出错变成管理页面能看懂的提示。"""
+        try:
+            return fn(*args)
+        except llm.Blocked:
+            raise ApiError(422, "被模型的内容审核拦下了，请重试或手动修改")
+        except llm.LLMError as e:
+            raise ApiError(502, str(e))
+
+
+MIN_SUMMARY = 10        # AI 文章至少被读这么多次，才能“总结成新写法”
+
+
+def pre_steps(raw):
+    """写正文前的步骤：最多 4 步；第一步要知道故事是什么，没写 {premise} 的自动把情境接在前面。"""
+    steps = [clip(s, 3000) for s in (raw or []) if str(s).strip()][:4]
+    if steps and "{premise}" not in steps[0]:
+        steps[0] = "情境：{premise}\n\n" + steps[0]
+    return steps
 
 
 def post_steps(raw):
@@ -509,6 +545,24 @@ def post_steps(raw):
         if st:
             out.append(st if "{draft}" in st else st + "\n\n【稿子】\n{draft}")
     return out
+
+
+def variant_fields(b):
+    """从管理员的请求或模型的回复里取出写法的各个字段（只取给了的），截到合理长度，可以直接写进 variants 表。"""
+    out = {k: clip(b[k], n) for k, n in (("name", 40), ("description", 300), ("system_prompt", 3000), ("final_prefix", 1500),
+                                          ("author", 40), ("model", 100), ("base_url", 300)) if k in b}
+    need(not out.get("base_url") or re.match(r"https?://", out["base_url"]), "模型接口地址要以 http:// 或 https:// 开头")
+    if "pre_steps" in b:
+        out["pre_steps"] = json.dumps(pre_steps(b["pre_steps"]), ensure_ascii=False)
+    if "post_steps" in b:
+        out["post_steps"] = json.dumps(post_steps(b["post_steps"]), ensure_ascii=False)
+    return out
+
+
+def insert_variant(c, fields, **extra):
+    f = {**fields, **extra, "created_at": db.now()}
+    with db.tx(c):
+        return c.execute(f"INSERT INTO variants({','.join(f)}) VALUES({','.join('?' * len(f))})", tuple(f.values())).lastrowid
 
 
 def save_export(c):
