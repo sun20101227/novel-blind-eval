@@ -4,7 +4,7 @@
 
 一种写法 = 身份（system_prompt）+ 前置步骤（pre_steps）+ 写正文前的话（final_prefix）
           + 写完后的修改步骤（post_steps，可选，比如去 AI 味润色）。
-提示词里可用的占位符：{premise} 情境、{banned_words} 禁用词表；修改步骤里另有 {draft} 初稿。
+提示词里可用的占位符：{premise} 情境、{banned_words} 禁用词表、{book_bible} 续写情境的设定卡；修改步骤里另有 {draft} 初稿。
 """
 import hashlib
 import json
@@ -95,9 +95,13 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
 
 
 def premise_block(p):
-    """情境在提示词里的样子。续写情境 = 前文 + 这一章要发生的事。"""
+    """情境在提示词里的样子。续写情境 = 设定卡（有的话）+ 前文 + 这一章要发生的事。
+    设定卡放在所有写法共用的这一块里：真人作者知道全部前情，AI 只看前文的话，人物和设定天生对不上。"""
     if p.get("context"):
-        out = f"这是一部正在连载的小说。\n\n【前文（节选）】\n{p['context']}"
+        out = "这是一部正在连载的小说。"
+        if p.get("bible"):
+            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{p['bible']}"
+        out += f"\n\n【前文（节选）】\n{p['context']}"
         if p.get("beats"):
             out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{p['beats']}"
         return out
@@ -137,18 +141,19 @@ SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
 
 def generate(variant, premise):
     """premise 是情境的一行（dict）。返回 (读者看到的片段, 完整正文, 是否写短了)。"""
-    banned = "、".join(textutil.load_banned(config.BANNED_WORDS_FILE))
+    # 写法里能用的占位符：{banned_words} 禁用词表、{book_bible} 设定卡（没有设定卡的情境替换成空），步骤里另有 {premise}
+    ph = dict(banned_words="、".join(textutil.load_banned(config.BANNED_WORDS_FILE)), book_bible=premise.get("bible") or "")
     block = premise_block(premise)
     n = target_chars(premise)
     mt = min(8000, int(n * 1.5) + 500)
     opts = dict(temperature=variant.get("temperature"), ep=endpoint(variant))
     msgs = []
     if variant.get("system_prompt"):
-        msgs.append({"role": "system", "content": _fill(variant["system_prompt"], banned_words=banned)})
+        msgs.append({"role": "system", "content": _fill(variant["system_prompt"], **ph)})
     for step in variant.get("pre_steps") or []:
-        msgs.append({"role": "user", "content": _fill(step, premise=block, banned_words=banned)})
+        msgs.append({"role": "user", "content": _fill(step, premise=block, **ph)})
         msgs.append({"role": "assistant", "content": chat(msgs, **opts)})
-    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", banned_words=banned) + task_message(premise)})
+    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", **ph) + task_message(premise)})
     best = ""
     for attempt in range(3):
         full = textutil.clean(chat(msgs, max_tokens=mt, **opts))
@@ -161,7 +166,7 @@ def generate(variant, premise):
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
         revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
+            step, premise=block, draft=full, **ph)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
@@ -338,6 +343,50 @@ def extract_beats(chapter):
     return chat([{"role": "user", "content": prompt}], temperature=0.2).strip()
 
 
+# 设定卡：给续写的人看的人物、关系、处境和设定。只用这一章之前的内容，不剧透
+CARD_FIELDS = """- 主要人物：姓名、身份、性格和说话方式，每人一两句；
+- 人物之间的关系；
+- 到这里为止的处境：谁在哪里、在做什么、有什么悬而未决的事；
+- 重要设定：世界观、能力或等级体系、地名、组织、关键物品。"""
+BIBLE = ("下面是一部小说里“{title}”之前的内容。接下来有人要接着写“{title}”，请为他整理一张设定卡：\n" + CARD_FIELDS + "\n"
+         "只写到这里为止已经交代过的内容，不要猜后面的剧情，不评价文笔，不引用原文的句子。不超过 {n} 字。只输出设定卡本身。\n\n"
+         "【小说内容】\n{text}")
+BIBLE_NOTES = ("下面是一部小说中间的一段（{span}）。请整理这一段里交代的设定要点：出场人物（身份、性格、说话方式）、人物关系、"
+               "发生的大事、重要设定（世界观、能力体系、地名、组织、物品）。只写这一段里有的，不评价文笔，不引用原文。"
+               "不超过 {n} 字。只输出要点。\n\n【这一段】\n{text}")
+BIBLE_MERGE = ("下面是同一部小说前后几段的设定要点，按时间顺序排列。接下来有人要接着写“{title}”，请把它们合并成一张设定卡：\n"
+               + CARD_FIELDS + "\n后面的要点和前面冲突时，以后面的为准。不要猜后面的剧情。不超过 {n} 字。只输出设定卡本身。\n\n{notes}")
+
+
+def _card(prompt):
+    """设定卡的回复：去掉客套话和 Markdown 记号，保留分行；太长就按整行截短（要求不超过 BIBLE_CHARS 字，模型常常写超）。
+    不用 textutil.clean：它会把“主要人物：”这种短短的第一行当成标题删掉。"""
+    reply = re.sub(r"<think>.*?</think>", "", chat([{"role": "user", "content": prompt}], temperature=0.2), flags=re.S)
+    lines = [re.sub(r"^#+\s*|\*\*", "", line).rstrip() for line in reply.strip().splitlines() if line.strip()]
+    while lines and textutil.PREAMBLE.search(lines[0]):
+        lines.pop(0)
+    out, n = [], 0
+    for line in lines:
+        if out and n + textutil.nchars(line) > config.BIBLE_CHARS * 1.25:
+            break
+        out.append(line)
+        n += textutil.nchars(line)
+    return "\n".join(out)
+
+
+def extract_bible(text, title):
+    return _card(_fill(BIBLE, title=title, n=config.BIBLE_CHARS, text=text))
+
+
+def bible_notes(text, span):
+    return _card(_fill(BIBLE_NOTES, span=span, n=config.BIBLE_CHARS, text=text))
+
+
+def merge_bible(notes, title):
+    body = "\n\n".join(f"【第 {k} 段】\n{x}" for k, x in enumerate(notes, 1))
+    return _card(_fill(BIBLE_MERGE, title=title, n=config.BIBLE_CHARS, notes=body))
+
+
 # 起草 / 总结写法时，告诉模型一种写法由哪几部分组成
 FORMAT = """写法的格式：
 - system_prompt：身份 / 系统提示词。
@@ -345,6 +394,7 @@ FORMAT = """写法的格式：
 - final_prefix：放在写作任务前面的一段话。写作任务（“根据情境写第一章”或“接着前文写下一章”，以及字数要求）由程序统一加在最后，你不用写。
 - post_steps：写完后的修改步骤，最多 2 步，每步是一次全新的请求，用 {draft} 表示初稿、{premise} 表示情境。
 - 任何地方都可以用 {banned_words}，会被替换成禁用词表（AI 常用的套话）。
+- 续写情境的公共部分已经带着设定卡（人物和设定）；想在别处再引用，可以写 {book_bible}。
 - 不要写死任何具体情节，所有情境都用这同一种写法。
 - 不要堆砌“文笔优美”“生动形象”这类空话，要写具体、能照着做的要求。"""
 

@@ -352,7 +352,9 @@ class Handler(BaseHTTPRequestHandler):
         sk = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, premise_id, text_a, text_b, reason, seconds, created_at FROM skips").fetchall())
             if r["text_a"] in ids and r["text_b"] in ids]
-        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars FROM premises").fetchall()),
+        # 设定卡是从原书整理出来的，和前文一样只放进完整数据，不公开
+        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars" + ("" if only_retired else ",bible") +
+                                               " FROM premises").fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
                     texts=texts, judgments=js, highlights=hs, battles=bs, skips=sk)
@@ -478,7 +480,7 @@ class Handler(BaseHTTPRequestHandler):
                 "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
             # 前文只带最后 600 字给页面看，免得情境一多，概览数据大得拖慢页面
             prem = db.rows(c.execute("SELECT p.id, p.text, p.genre, substr(p.context, -600) AS context, p.beats, p.source, "
-                                     "p.target_chars, p.active, p.created_at, "
+                                     "p.target_chars, p.bible, p.active, p.created_at, "
                                      "(SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id AND t.archived=0) AS n_texts "
                                      "FROM premises p ORDER BY p.id").fetchall())
             h = llm.health(c)
@@ -583,6 +585,12 @@ class Handler(BaseHTTPRequestHandler):
             with db.tx(c):
                 pid = c.execute("INSERT INTO premises(text,genre,created_at) VALUES(?,?,?)", (text, clip(b.get("genre"), 20), db.now())).lastrowid
             return {"ok": True, "id": pid}
+        if method == "PUT" and len(parts) == 2 and parts[0] == "premises":
+            # 改设定卡：出题指纹跟着变，这个情境已有的 AI 文章算过期，补齐时按新题目重写
+            need("bible" in b, "没有要改的内容")
+            with db.tx(c):
+                c.execute("UPDATE premises SET bible=? WHERE id=?", (clip(b.get("bible"), 3000), int(parts[1])))
+            return {"ok": True}
         if method == "POST" and len(parts) == 3 and parts[0] == "premises" and parts[2] == "withdraw":
             # 撤下情境：停用（不再生成），并把它在测的文章下线（不再发给读者，结果公开）。“停用”本身只管生成
             with db.tx(c):

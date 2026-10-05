@@ -1,5 +1,6 @@
 """把整本小说导入成“续写情境”：从书里抽若干章，每章变成一个情境 ——
-前文（前两章的末尾）+ 这一章要发生的事（模型概括）；这一章的真人原文放进「真人作者」组作为对照。
+设定卡（只用这一章之前的内容整理）+ 前文（前两章的末尾）+ 这一章要发生的事（模型概括）；
+这一章的真人原文放进「真人作者」组作为对照。
 之后各种写法按同样的前文和剧情去写这一章，读者盲读时比较的就是同一段剧情下的文笔。
 
 用法：python run.py import <书.txt> [更多 txt] --n 20 --genre 玄幻
@@ -46,8 +47,30 @@ def context_before(chs, i):
     return textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
 
 
-def import_book(path, n, genre="", seed=None, log=print):
-    """从一本书里抽 n 章导入。返回导入的情境数。"""
+def bible_for(chs, i):
+    """第 i 章的设定卡。只用这一章之前的 BIBLE_CHAPTERS 章，不剧透后文；
+    一次交给模型的原文太长时，按章分段，每段先整理要点，再合并成一张。没有前文时返回空。"""
+    parts = [(t, f"{t}\n{b}") for t, b in chs[max(0, i - config.BIBLE_CHAPTERS):i]]
+    if not parts:
+        return ""
+    title = chs[i][0]
+    text = "\n\n".join(p for _, p in parts)
+    if len(text) <= config.BIBLE_INPUT_CHARS:
+        return llm.extract_bible(text, title)
+    chunks, cur = [], []
+    for t, p in parts:
+        if cur and sum(len(x) for _, x in cur) + len(p) > config.BIBLE_INPUT_CHARS // 2:
+            chunks.append(cur)
+            cur = []
+        cur.append((t, p))
+    chunks.append(cur)
+    notes = [llm.bible_notes("\n\n".join(p for _, p in ch)[:config.BIBLE_INPUT_CHARS], f"{ch[0][0]} 到 {ch[-1][0]}")
+             for ch in chunks]
+    return llm.merge_bible(notes, title)
+
+
+def import_book(path, n, genre="", seed=None, log=print, bible=True):
+    """从一本书里抽 n 章导入。返回导入的情境数。bible=False 时不生成设定卡（以后可以用 run.py bible 补）。"""
     if not llm.enabled():
         raise SystemExit("导入续写情境需要大模型来概括每章剧情，请先在 .env 里配置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL")
     path = Path(path)
@@ -69,11 +92,17 @@ def import_book(path, n, genre="", seed=None, log=print):
         body = textutil.cut(body, config.CONT_MAX_CHARS)
         context = context_before(chs, i)
         beats = llm.extract_beats(body)
+        card = ""
+        if bible:
+            try:
+                card = bible_for(chs, i)
+            except (llm.Blocked, llm.LLMError) as e:      # 设定卡没生成出来不影响导入，以后用 run.py bible 补
+                log(f"  ! {title}：设定卡没生成出来（{'被内容审核拦下' if isinstance(e, llm.Blocked) else e}），以后可以用 run.py bible 补")
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         n = textutil.nchars(body)
         with db.write(), db.connect() as c:
-            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,target_chars,created_at) VALUES(?,?,?,?,?,?,?)",
-                            (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", n, db.now())).lastrowid
+            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,target_chars,bible,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                            (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", n, card, db.now())).lastrowid
             c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
                       (pid, db.human_variant_id(c), human, body, f"导入：《{book}》{title}", n, db.now()))
         return title
@@ -89,13 +118,57 @@ def import_book(path, n, genre="", seed=None, log=print):
     return ok
 
 
-def run(paths, n, genre="", seed=None):
+def _files(paths):
     files = [Path(p) for p in paths] or sorted(config.RAW_DIR.glob("*.txt"))
     if not files:
-        raise SystemExit(f"没有要导入的 txt。把小说放进 {config.RAW_DIR}，或者在命令后面写上文件路径。")
+        raise SystemExit(f"没有要处理的 txt。把小说放进 {config.RAW_DIR}，或者在命令后面写上文件路径。")
+    return files
+
+
+def run(paths, n, genre="", seed=None, bible=True):
+    files = _files(paths)
     if not config.PRIVATE:
         print("⚠ 没有设置读者口令（ACCESS_TOKEN）：导入的真人原文任何能打开网站的人都能读到。"
               "没有公开授权的文字，请先在 .env 里设置 ACCESS_TOKEN。")
     db.init()
-    total = sum(import_book(f, n, genre, seed) for f in files)
-    print(f"共导入 {total} 个续写情境。到管理页面对各写法点“为所有情境生成”，就会按这些情境写文章。")
+    total = sum(import_book(f, n, genre, seed, bible=bible) for f in files)
+    print(f"共导入 {total} 个续写情境。到管理页面点“一键补齐”，各写法就会按这些情境写文章。")
+
+
+def fill_bibles(paths, force=False, log=print):
+    """给已经导入的续写情境补设定卡（python run.py bible）。要用到原书，按情境的来源（书名#章）找回对应的章节。
+    force=True 时已有的也重新生成。补上之后，这些情境已有的 AI 文章出题指纹变了，补齐时会作废重写。返回补上的个数。"""
+    if not llm.enabled():
+        raise SystemExit("生成设定卡需要大模型，请先在 .env 里配置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL")
+    db.init()
+    done = 0
+    for f in _files(paths):
+        book = f.stem
+        with db.connect() as c:
+            todo = [dict(r) for r in c.execute("SELECT id, source, bible FROM premises WHERE source LIKE ? AND context!=''", (f"{book}#%",))
+                    if force or not r["bible"]]
+        if not todo:
+            log(f"{book}：没有要补设定卡的情境")
+            continue
+        chs = chapters(decode(f.read_bytes()))
+        log(f"{book}：给 {len(todo)} 个情境补设定卡")
+
+        def one(p):
+            i = int(p["source"].rsplit("#", 1)[1])
+            if i >= len(chs):
+                raise ValueError(f"书里只切出 {len(chs)} 章，找不到第 {i + 1} 章，是不是换了一个版本的 txt？")
+            card = bible_for(chs, i)
+            with db.write(), db.connect() as c:
+                c.execute("UPDATE premises SET bible=? WHERE id=?", (card, p["id"]))
+            return chs[i][0]
+
+        with ThreadPoolExecutor(max(1, config.LLM_CONCURRENCY)) as ex:
+            for p, fut in zip(todo, [ex.submit(one, p) for p in todo]):
+                try:
+                    log(f"  ✓ {fut.result()}")
+                    done += 1
+                except Exception as e:  # noqa: BLE001
+                    log(f"  ✗ 情境 #{p['id']}：{'被内容审核拦下' if isinstance(e, llm.Blocked) else e}")
+    if done:
+        log(f"共补上 {done} 张设定卡。这些情境已有的 AI 文章会算作过期，到管理页面点“一键补齐”会按新题目重写。")
+    return done

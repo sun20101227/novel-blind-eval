@@ -353,7 +353,8 @@ function rPremises(){
   $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
       <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
       <button class="solid" id="addP">添加</button></div>` +
-    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>
+    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，设定卡 + 前文 + 本章剧情作为情境，本章原文作为真人对照）。
+      设定卡只用这一章之前的内容整理；早先导入、还没有设定卡的情境，用 <code>python run.py bible 书.txt</code> 补。</p>
     <div class="filters" role="toolbar" aria-label="筛选情境">
       ${[["all", "全部"], ["active", "启用"], ["off", "停用"], ["cont", "续写"], ["skipped", "常被跳过"], ["stale", "有过期文章"]].map(([k, l]) =>
         `<button class="chip" data-pf="${k}" aria-pressed="${PF.only === k}">${l} ${n(k)}</button>`).join("")}
@@ -379,7 +380,11 @@ function paintPremises(){
       <button class="link danger" data-withdraw="${p.id}" title="停用，并把它在测的文章下线：不再发给读者，结果公开">撤下</button></div>
       <p style="margin:.4rem 0 0">${esc(p.text)}</p>
       ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
-        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`;
+        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>
+      <details><summary class="meta">设定卡${p.bible ? `（${p.bible.length} 字）` : "：还没有（可以用 <code>python run.py bible 书.txt</code> 补，也可以自己写）"}</summary>
+        <textarea id="bible${p.id}" rows="8" placeholder="主要人物、人物关系、到这一章为止的处境、重要设定。只写这一章之前交代过的，不要剧透。">${esc(p.bible || "")}</textarea>
+        <div class="btns" style="margin-top:.4rem"><button class="ghost" data-savebible="${p.id}">保存设定卡</button>
+          <span class="meta">所有写法续写时都会看到它。改了以后，这个情境已有的 AI 文章算作过期，补齐时按新题目重写。</span></div></details>` : ""}</div>`;
   }).join("") || '<p class="meta">没有符合条件的情境。</p>';
 }
 function rJobs(){
@@ -458,6 +463,10 @@ document.addEventListener("click", async e => {
       return;
     }
     if(b.dataset.pf){ PF.only = b.dataset.pf; document.querySelectorAll("[data-pf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintPremises(); return; }
+    if(b.dataset.savebible){
+      await aapi(`/api/admin/premises/${b.dataset.savebible}`, {method:"PUT", body:{bible: $("#bible" + b.dataset.savebible).value}});
+      toast("设定卡已保存；这个情境已有的 AI 文章会在补齐时重写", 4000); await load(); return;
+    }
     if(b.dataset.withdraw){
       if(!confirm(`撤下情境 #${b.dataset.withdraw}：停用（不再生成），并把它在测的文章都下线（不再发给读者，下线文章的结果会公开）。确定？`)) return;
       const r = await aapi(`/api/admin/premises/${b.dataset.withdraw}/withdraw`, {method:"POST"});

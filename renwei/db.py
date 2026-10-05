@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS premises(
   beats TEXT DEFAULT '',
   source TEXT DEFAULT '',
   target_chars INTEGER DEFAULT 0,   -- 续写情境：真人这一章（截到上限后）的字数，AI 按这个字数写
+  bible TEXT DEFAULT '',            -- 续写情境的设定卡：只用这一章之前的内容整理的人物、关系、处境和设定
   active INTEGER DEFAULT 1,
   created_at TEXT
 );
@@ -177,6 +178,7 @@ MIGRATIONS = [
     ("texts", "short", "INTEGER DEFAULT 0"),
     ("texts", "spec", "TEXT DEFAULT ''"),
     ("texts", "archived", "INTEGER DEFAULT 0"),
+    ("premises", "bible", "TEXT DEFAULT ''"),
 ]
 
 _write_lock = threading.Lock()

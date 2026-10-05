@@ -113,3 +113,7 @@ CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长
 EXCERPT_CHARS = env_int("EXCERPT_CHARS", 900)       # 截给读者看的片段多长
 CONTEXT_CHARS = env_int("CONTEXT_CHARS", 2500)      # 续写模式：给 AI 看多长的前文
 CONT_MAX_CHARS = env_int("CONT_MAX_CHARS", 5000)    # 续写模式：AI 按真人这一章的字数写，最多写这么多（更长的章节只取前面这部分）
+# 续写情境的设定卡：用这一章之前多少章来整理、写多长；一次交给模型的原文超过 BIBLE_INPUT_CHARS 字就分段整理再合并
+BIBLE_CHAPTERS = env_int("BIBLE_CHAPTERS", 20)
+BIBLE_CHARS = env_int("BIBLE_CHARS", 800)
+BIBLE_INPUT_CHARS = env_int("BIBLE_INPUT_CHARS", 60000)

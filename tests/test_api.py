@@ -43,6 +43,8 @@ class MockLLM(BaseHTTPRequestHandler):
                 "findings": ["读者靠“眼中闪过一丝”这类套话认出 AI"], "rules": ["多写动作和对话"],
                 "name": "读者偏好版", "description": "照读者的选择改", "system_prompt": "你是新手作家。",
                 "pre_steps": ["先写主角小传。"], "final_prefix": "", "post_steps": ["把套话改掉。"]}, ensure_ascii=False)}}]}
+        elif "一张设定卡" in last or "整理这一段里交代的设定要点" in last:
+            out = {"choices": [{"message": {"content": "主要人物：\n- 林舟：总在下雨天推门进屋。\n处境：\n- 刚回到家。"}}]}
         elif "禁词" in last:
             out = {"choices": []}
         elif "人物小传" in last:
@@ -285,6 +287,15 @@ class FlowTest(unittest.TestCase):
             hv = db.human_variant_id(conn)
             self.assertEqual(conn.execute("SELECT COUNT(*) n FROM texts WHERE variant_id=? AND premise_id IN (%s)"
                                           % ",".join(str(p["id"]) for p in prem), (hv,)).fetchone()["n"], 8)
+        # 第 10 项：每个情境都有设定卡，整理设定卡时只给了这一章之前的章节
+        self.assertTrue(all(p["bible"].startswith("主要人物") for p in prem))
+        cards = [m[-1]["content"] for m in REQUESTS if "一张设定卡" in m[-1]["content"]]
+        self.assertEqual(len(cards), 8)
+        for q in cards:
+            k = int(re.search(r"“第(\d+)章", q).group(1))                     # 要续写的是第 k 章
+            body = q.split("【小说内容】")[1]
+            self.assertIn(f"第{k - 1}章的第0段", body)
+            self.assertFalse([j for j in range(k, 11) if f"第{j}章的第0段" in body])   # 这一章和后面的都没给
         c = Client(self.base)
         s, ov = c.call("GET", "/api/admin/overview", admin=True)
         vid = next(v["id"] for v in ov["variants"] if v["name"] == "贴着前文写 + 去AI味")
@@ -300,6 +311,7 @@ class FlowTest(unittest.TestCase):
         writes = [m for m in REQUESTS if "请接着上面的前文" in m[-1]["content"]]
         self.assertEqual(len(writes), 8)
         self.assertIn("【前文（节选）】", writes[0][-1]["content"])
+        self.assertIn("【设定卡", writes[0][-1]["content"])                    # 所有写法都看得到设定卡
         self.assertIn("她回到家", writes[0][-1]["content"])
         self.assertIn("眼中闪过一丝", writes[0][0]["content"])           # {banned_words} 被替换成了禁用词表
         self.assertNotIn("{banned_words}", json.dumps(REQUESTS, ensure_ascii=False))
@@ -397,6 +409,28 @@ class FlowTest(unittest.TestCase):
                 return job
             time.sleep(0.05)
         self.fail("生成任务没跑完")
+
+    def test_7c_bible_backfill_and_edit(self):
+        """第 10 项：run.py bible 给缺设定卡的情境补上，已有的不再调用模型；管理页改了设定卡，这个情境的 AI 文章算过期。"""
+        book = Path(TMP) / "测试书.txt"
+        with db.write(), db.connect() as conn:
+            ids = [r["id"] for r in conn.execute("SELECT id FROM premises WHERE source LIKE '测试书#%' ORDER BY id LIMIT 2")]
+            conn.executemany("UPDATE premises SET bible='' WHERE id=?", [(i,) for i in ids])
+        self.assertEqual(novel.fill_bibles([book], log=lambda *a: None), 2)
+        self.assertEqual(novel.fill_bibles([book], log=lambda *a: None), 0)
+        with db.connect() as conn:
+            self.assertTrue(all(r["bible"] for r in conn.execute("SELECT bible FROM premises WHERE source LIKE '测试书#%'")))
+        c = Client(self.base)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        before = next(p for p in ov["premises"] if p["id"] == ids[0])["n_stale"]
+        s, _ = c.call("PUT", f"/api/admin/premises/{ids[0]}", {"bible": "林舟：改过的设定。"}, admin=True)
+        self.assertEqual(s, 200)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        p = next(p for p in ov["premises"] if p["id"] == ids[0])
+        self.assertEqual(p["bible"], "林舟：改过的设定。")
+        self.assertGreater(p["n_stale"], before)                             # 改了设定卡：旧文章过期，补齐时重写
+        s, pub = c.call("GET", "/api/export")
+        self.assertNotIn("bible", pub["premises"][0])                         # 设定卡和前文一样不公开
 
     def test_8_access_token(self):
         config.ACCESS_TOKEN, config.PRIVATE = "reader-pass", True

@@ -4,6 +4,7 @@
   python run.py --demo                  带几条演示数据启动，方便先看看效果
   python run.py --port 9000             换个端口
   python run.py import 书.txt --n 20     把小说导入成“续写情境”（不写文件就导入 <数据目录>/raw/ 下所有 txt）
+  python run.py bible 书.txt            给已经导入的续写情境补设定卡（--force 全部重新生成）
   python run.py export-train            导出训练数据（SFT / DPO）到 <数据目录>/train/，训练方法见 docs/TRAINING.md
   python run.py backup                  立即备份数据库到 <数据目录>/backups/
   python run.py export                  导出完整数据到 <数据目录>/exports/
@@ -22,8 +23,10 @@ for s in (sys.stdout, sys.stderr):        # Windows 下重定向输出时中文�
         pass
 
 ap = argparse.ArgumentParser(description="人味擂台", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info", "generate"])
-ap.add_argument("files", nargs="*", help="import / export-train：小说 txt 文件")
+ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info", "generate", "bible"])
+ap.add_argument("files", nargs="*", help="import / bible / export-train：小说 txt 文件")
+ap.add_argument("--no-bible", action="store_true", help="import：不生成设定卡（以后可以用 bible 命令补）")
+ap.add_argument("--force", action="store_true", help="bible：已有设定卡的情境也重新生成")
 ap.add_argument("--port", type=int)
 ap.add_argument("--host")
 ap.add_argument("--data-dir", help="数据目录（也可以在 .env 里设 DATA_DIR）")
@@ -58,7 +61,10 @@ if a.cmd != "serve":
 
 if a.cmd == "import":
     from renwei import novel
-    novel.run(a.files, a.n, a.genre, a.seed)
+    novel.run(a.files, a.n, a.genre, a.seed, bible=not a.no_bible)
+elif a.cmd == "bible":
+    from renwei import novel
+    novel.fill_bibles(a.files, force=a.force)
 elif a.cmd == "export-train":
     from renwei import trainset
     trainset.run(a.files, a.max_chapters, not a.no_beats, a.min_judges, a.margin, a.min_human)
