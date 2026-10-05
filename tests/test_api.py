@@ -99,6 +99,12 @@ class Client:
             return e.code, json.loads(e.read())
 
 
+def age_issues(seconds=120):
+    """阅读时间从发题时算，不信客户端报的秒数。测试里不真等：把还没提交的发题记录往前拨，假装读了这么久。"""
+    with db.write(), db.connect() as conn:
+        conn.execute("UPDATE issues SET issued_at=issued_at-? WHERE used_at IS NULL", (seconds,))
+
+
 class FlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -420,6 +426,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(s, 200, r)
             if r.get("done"):
                 break
+            age_issues()
             bt = r["battle"]
             ia, ib = info(bt["a"]["id"]), info(bt["b"]["id"])
             self.assertEqual(ia["premise_id"], ib["premise_id"])                 # 同一个情境
@@ -454,6 +461,7 @@ class FlowTest(unittest.TestCase):
                 s, r = rc.call("GET", "/api/battle")
                 if r.get("done"):
                     break
+                age_issues()
                 bt = r["battle"]
                 ha = kind[info(bt["a"]["id"])["variant_id"]] == "human"
                 hb = kind[info(bt["b"]["id"])["variant_id"]] == "human"

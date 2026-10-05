@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 
 from . import config
@@ -123,6 +124,18 @@ CREATE TABLE IF NOT EXISTS summaries(
   variant_id INTEGER,              -- 生成的新写法
   created_at TEXT
 );
+-- 发题记录：每给读者发一篇（单篇打分）或一对（擂台，a 在左）就记一条。提交必须对得上发过的题，
+-- 阅读时间也从发题时算：客户端上报的秒数只能比它短，不能比它长
+CREATE TABLE IF NOT EXISTS issues(
+  id INTEGER PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('judge','battle')),
+  text_a INTEGER NOT NULL,
+  text_b INTEGER NOT NULL DEFAULT 0,   -- 单篇打分记 0
+  issued_at REAL NOT NULL,             -- 发题时的服务器时间（Unix 秒）
+  used_at TEXT,                        -- 提交后记下时间；还没提交的是 NULL
+  UNIQUE(participant_id, mode, text_a, text_b)
+);
 CREATE INDEX IF NOT EXISTS ix_t_prem ON texts(premise_id);
 CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
@@ -227,6 +240,18 @@ def revealed_texts(c, pid):
     if config.REVEAL_AFTER > 0:
         out.update(r["text_id"] for r in c.execute("SELECT text_id FROM judgments WHERE participant_id=?", (pid,)))
     return out
+
+
+def issue(c, pid, mode, a, b=0):
+    """记下发给这位读者的题（擂台是一对，a 在左）。同一题再发一次（比如刷新），保留第一次的发题时间。"""
+    c.execute("INSERT OR IGNORE INTO issues(participant_id,mode,text_a,text_b,issued_at) VALUES(?,?,?,?,?)",
+              (pid, mode, a, b, time.time()))
+
+
+def issued(c, pid, mode, a, b=0):
+    """这道题发给过这位读者（左右顺序也要一致）就返回发题记录，否则 None。"""
+    return c.execute("SELECT * FROM issues WHERE participant_id=? AND mode=? AND text_a=? AND text_b=?",
+                     (pid, mode, a, b)).fetchone()
 
 
 def pool(c, alias="v"):

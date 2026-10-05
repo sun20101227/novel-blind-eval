@@ -38,6 +38,22 @@ def clip(s, n):
     return str(s or "").strip()[:n]
 
 
+def to_int(x):
+    try:
+        return int(x or 0)
+    except (TypeError, ValueError):
+        raise ApiError(400, "格式不对") from None
+
+
+def read_seconds(b, iss):
+    """读了多久：客户端上报的秒数和服务端从发题算起的秒数取小的。只改请求里的秒数，绕不过“读得太快”的检查。"""
+    try:
+        claimed = int(b.get("seconds") or 0)
+    except (TypeError, ValueError):
+        claimed = 0
+    return max(0, min(claimed, int(time.time() - iss["issued_at"]), 7200))
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "renwei-arena"
 
@@ -211,41 +227,53 @@ class Handler(BaseHTTPRequestHandler):
         pick = next((r for r in cands if not last or r["premise_id"] != last["premise_id"]), cands[0])
         remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id " + where,
                               {"pid": pid}).fetchone()["n"]
+        with db.tx(c):
+            db.issue(c, pid, "judge", pick["id"])
         return {"text": {"id": pick["id"], "content": pick["content"]}, "remaining": remaining}
 
     def api_judge(self, c, parts, q):
         pid = self.participant(c)
         b = self.body()
-        tid = int(b.get("text_id") or 0)
-        t = c.execute("SELECT t.content FROM texts t WHERE t.id=? AND t.active=1", (tid,)).fetchone()
-        need(t, "这篇文章不存在或已经下线")
+        tid = to_int(b.get("text_id"))
         human, read = b.get("human"), b.get("read")
         need(human in (-2, -1, 0, 1, 2) and read in (-1, 0, 1), "打分不完整")
         tags = b.get("tags") or {}
         tags = {"good": [x for x in tags.get("good", []) if x in GOOD], "bad": [x for x in tags.get("bad", []) if x in BAD]}
-        hls = []
-        for h in (b.get("highlights") or [])[:30]:
-            quote = clip(h.get("quote"), 300)
-            if textutil.find_quote(t["content"], quote) and h.get("kind") in ("ai", "human", "note"):
-                hls.append((quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
-                            clip(h.get("comment"), 500)))
         with db.tx(c):
-            need(not c.execute("SELECT 1 FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone(), "这篇已经打过分了", 409)
-            seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
-            jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at) "
-                            "VALUES(?,?,?,?,?,?,?,?,?)",
-                            (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
-                             max(0, min(int(b.get("seconds") or 0), 7200)), seq, db.now())).lastrowid
-            for quote, kind, tg, cm in hls:
-                c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
-                          (jid, tid, pid, quote, kind, tg, cm))
-            c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
+            old = c.execute("SELECT human, read, seq FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
+            if old:
+                # 同样的提交又来一次（比如网络断了重试）：返回原来的结果，不重复计；内容不一样就是想改分
+                need((old["human"], old["read"]) == (human, read), "这篇已经打过分了", 409)
+                seq = old["seq"]
+            else:
+                iss = db.issued(c, pid, "judge", tid)
+                need(iss, "这篇不是发给你的，换一篇吧（一直出现的话，请允许本站保存 Cookie）", 410)
+                t = c.execute("SELECT t.content FROM texts t JOIN variants v ON v.id=t.variant_id "
+                              "WHERE t.id=? AND t.active=1 AND t.archived=0 AND " + db.pool(c), (tid,)).fetchone()
+                need(t, "这篇文章已经下线了，换一篇吧", 410)
+                need(tid not in db.revealed_texts(c, pid), "这篇在擂台上已经揭晓过了，换一篇吧", 410)
+                hls = []
+                for h in (b.get("highlights") or [])[:30]:
+                    quote = clip(h.get("quote"), 300)
+                    if textutil.find_quote(t["content"], quote) and h.get("kind") in ("ai", "human", "note"):
+                        hls.append((quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
+                                    clip(h.get("comment"), 500)))
+                seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
+                jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at) "
+                                "VALUES(?,?,?,?,?,?,?,?,?)",
+                                (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
+                                 read_seconds(b, iss), seq, db.now())).lastrowid
+                for quote, kind, tg, cm in hls:
+                    c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
+                              (jid, tid, pid, quote, kind, tg, cm))
+                c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), iss["id"]))
+                c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
         out = {"ok": True, "judged": seq}
         n = config.REVEAL_AFTER
-        if n > 0 and seq % n == 0:
+        if n > 0 and seq and seq % n == 0:
             rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
-                           "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? ORDER BY j.id DESC LIMIT ?",
-                           (pid, n)).fetchall()
+                           "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? AND j.seq<=? ORDER BY j.seq DESC LIMIT ?",
+                           (pid, seq, n)).fetchall()
             items = [dict(start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else
                           f"AI 写的（{r['name']}）" if config.REVEAL_DETAIL == "name" else "AI 写的",
                           guess=r["human"], right=(None if r["human"] == 0 else (r["human"] > 0) == (r["kind"] == "human")))
@@ -318,6 +346,8 @@ class Handler(BaseHTTPRequestHandler):
         prem_id, x, y = got
         if random.random() < 0.5:                       # 左右随机，位置偏差在排行榜里单独统计
             x, y = y, x
+        with db.tx(c):
+            db.issue(c, pid, "battle", x, y)
         t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
         p = c.execute("SELECT text, context FROM premises WHERE id=?", (prem_id,)).fetchone()
         # 给读者看的情境：续写情境给前文末尾，普通情境给一句话设定。两篇共享，不泄露谁是谁
@@ -328,32 +358,36 @@ class Handler(BaseHTTPRequestHandler):
     def api_battle_vote(self, c, parts, q):
         pid = self.participant(c)
         b = self.body()
-        try:
-            ta, tb = int(b.get("a") or 0), int(b.get("b") or 0)
-        except (TypeError, ValueError):
-            raise ApiError(400, "格式不对")
+        ta, tb = to_int(b.get("a")), to_int(b.get("b"))
         winner, guess = b.get("winner"), b.get("ai_guess") or ""
         need(winner in ("a", "b", "tie", "bad"), "还没选哪篇更好")
         need(guess in ("", "a", "b", "both", "neither"), "“哪篇像 AI”的选项不对")
-        rows = {r["id"]: r for r in c.execute(
-            "SELECT t.id, t.content, t.premise_id, t.variant_id, v.name, v.kind FROM texts t JOIN variants v ON v.id=t.variant_id "
-            "WHERE t.id IN (?,?) AND t.active=1", (ta, tb))}
-        need(len(rows) == 2 and ta != tb, "文章不存在或已经下线")
-        A, B = rows[ta], rows[tb]
-        need(A["premise_id"] == B["premise_id"] and A["variant_id"] != B["variant_id"], "这两篇不能放在一起比")
-        hls = []
-        for h in (b.get("highlights") or [])[:40]:
-            side, quote = h.get("side"), clip(h.get("quote"), 300)
-            src = A if side == "a" else B if side == "b" else None
-            if src and textutil.find_quote(src["content"], quote) and h.get("kind") in ("ai", "human", "note"):
-                hls.append((src["id"], quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
-                            clip(h.get("comment"), 500)))
-        seconds = max(0, min(int(b.get("seconds") or 0), 7200))
-        fast = int(seconds < config.ARENA_MIN_SECONDS)
         with db.tx(c):
-            dup = c.execute("SELECT 1 FROM battles WHERE participant_id=? AND ((text_a=? AND text_b=?) OR (text_a=? AND text_b=?))",
+            old = c.execute("SELECT * FROM battles WHERE participant_id=? AND ((text_a=? AND text_b=?) OR (text_a=? AND text_b=?))",
                             (pid, ta, tb, tb, ta)).fetchone()
-            need(not dup, "这一场已经投过票了", 409)
+            if old:
+                # 同样的票又来一次（比如网络断了重试）：返回原来的结果，不重复计；换了左右或改了选择就是重复投票
+                need((old["text_a"], old["text_b"], old["winner"], old["ai_guess"]) == (ta, tb, winner, guess), "这一场已经投过票了", 409)
+                return self._battle_result(c, old)
+            # 只认发给这位读者的这一对（左右也要一致），并且提交时文章还在池里、没在别处揭晓过
+            iss = db.issued(c, pid, "battle", ta, tb)
+            need(iss, "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
+            rows = {r["id"]: r for r in c.execute(
+                "SELECT t.id, t.content, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
+                "WHERE t.id IN (?,?) AND t.active=1 AND t.archived=0 AND " + db.pool(c), (ta, tb))}
+            need(len(rows) == 2, "这一场的文章已经下线了，换一场吧", 410)
+            A, B = rows[ta], rows[tb]
+            need(A["premise_id"] == B["premise_id"] and A["variant_id"] != B["variant_id"], "这两篇不能放在一起比")
+            need(not {ta, tb} & db.revealed_texts(c, pid), "这一场里有文章已经揭晓过了，换一场吧", 410)
+            hls = []
+            for h in (b.get("highlights") or [])[:40]:
+                side, quote = h.get("side"), clip(h.get("quote"), 300)
+                src = A if side == "a" else B if side == "b" else None
+                if src and textutil.find_quote(src["content"], quote) and h.get("kind") in ("ai", "human", "note"):
+                    hls.append((src["id"], quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
+                                clip(h.get("comment"), 500)))
+            seconds = read_seconds(b, iss)
+            fast = int(seconds < config.ARENA_MIN_SECONDS)
             seq = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
             bid = c.execute("INSERT INTO battles(participant_id,premise_id,text_a,text_b,winner,ai_guess,seconds,fast,seq,comment,created_at) "
                             "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -361,12 +395,22 @@ class Handler(BaseHTTPRequestHandler):
             for tid, quote, kind, tg, cm in hls:
                 c.execute("INSERT INTO highlights(judgment_id,battle_id,text_id,participant_id,quote,kind,tags,comment) VALUES(0,?,?,?,?,?,?,?)",
                           (bid, tid, pid, quote, kind, tg, cm))
+            c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), iss["id"]))
             c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
-        out = {"ok": True, "played": seq, "counted": not fast}
+            bt = c.execute("SELECT * FROM battles WHERE id=?", (bid,)).fetchone()
+        return self._battle_result(c, bt)
+
+    def _battle_result(self, c, bt):
+        """记下的一票 → 给读者的结果。第一次提交和重发都用它，重发拿到的和第一次一样。"""
+        out = {"ok": True, "played": bt["seq"], "counted": not bt["fast"], "winner": bt["winner"]}
         if config.ARENA_REVEAL:
+            kv = {r["id"]: r for r in c.execute("SELECT t.id, v.kind, v.name FROM texts t JOIN variants v ON v.id=t.variant_id "
+                                                 "WHERE t.id IN (?,?)", (bt["text_a"], bt["text_b"]))}
+            A, B = kv[bt["text_a"]], kv[bt["text_b"]]
             who = lambda r: "真人作者" if r["kind"] == "human" else r["name"] if config.REVEAL_DETAIL == "name" else "AI"  # noqa: E731
             out["reveal"] = {"a": {"name": who(A), "human": A["kind"] == "human"},
                              "b": {"name": who(B), "human": B["kind"] == "human"}}
+            guess = bt["ai_guess"]
             if guess in ("a", "b", "both", "neither"):
                 truth = {"a": A["kind"] != "human", "b": B["kind"] != "human"}
                 want = {"a": (True, False), "b": (False, True), "both": (True, True), "neither": (False, False)}[guess]
