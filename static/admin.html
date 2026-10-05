@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>管理 · 人味擂台</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.tabs{display:flex; gap:.4rem; flex-wrap:wrap; margin:.5rem 0 1rem}
+.tabs button{border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.35rem .9rem; cursor:pointer}
+.tabs button[aria-current="true"]{background:var(--ink); color:var(--paper); border-color:var(--ink)}
+.btns{display:flex; gap:.4rem; flex-wrap:wrap; align-items:center}
+.excerpt{font-family:var(--serif); font-size:.9rem; color:var(--muted); max-height:5.5em; overflow:hidden}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>管理</h1>
+  <section id="login" class="card" style="max-width:26rem">
+    <label class="f"><span>管理口令</span><input type="password" id="token" autocomplete="off"></label>
+    <p class="meta">口令在服务器的 .env 文件里（ADMIN_TOKEN）；没设置的话，启动时会在终端里打印一个临时口令。</p>
+    <button class="solid" id="loginBtn">进入</button>
+  </section>
+  <section id="panel" hidden>
+    <p class="meta" id="llmState"></p>
+    <div class="tabs" id="tabs"></div>
+    <div id="body"></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+<script>
+header("");
+let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = null;
+const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
+const TABS = [["variants","写法"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
+
+async function load(){
+  OV = await aapi("/api/admin/overview");
+  $("#login").hidden = true; $("#panel").hidden = false;
+  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：不能自动生成文章（在 .env 里设置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重启）";
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
+  await render();
+}
+function render(){
+  const f = {variants: rVariants, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
+  return f();
+}
+function rVariants(){
+  const st = {pending: '<span class="pill pending">待审核</span>', approved: '<span class="pill">已通过</span>', rejected: '<span class="pill">已拒绝</span>'};
+  const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
+  $("#body").innerHTML = vs.map(v => `<div class="card">
+    <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
+      <span class="meta">文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}</span></div>
+    <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
+    ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
+    ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
+    ${v.final_prefix ? `<div class="meta">写正文前的话</div><pre class="prompt">${esc(v.final_prefix)}</pre>` : ""}
+    ${(v.post_steps || []).map((s, i) => `<div class="meta">写完后的修改 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
+    <div class="btns">
+      ${v.kind !== "human" && v.status !== "approved" ? `<button class="solid" data-st="approved" data-id="${v.id}">通过</button>` : ""}
+      ${v.kind !== "human" && v.status !== "rejected" ? `<button class="ghost" data-st="rejected" data-id="${v.id}">拒绝</button>` : ""}
+      ${v.kind === "prompt" && v.status === "approved" ? `<button class="ghost" data-gen="${v.id}">为所有情境生成</button>
+        <select data-samples="${v.id}" style="width:auto"><option value="1">每个情境 1 篇</option><option value="2">2 篇</option><option value="3">3 篇</option></select>
+        <button class="ghost" data-draft="${v.id}" ${OV.llm ? "" : "disabled"} title="把读者的划线、标签和备注交给大模型，起草一版改进的写法（存成待审核）">AI 起草改进版</button>` : ""}
+      <button class="link" data-view="${v.id}">看文章</button>
+    </div></div>`).join("");
+}
+async function rTexts(vid){
+  const opts = OV.variants.map(v => `<option value="${v.id}" ${String(v.id) === String(vid) ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  $("#body").innerHTML = `<label class="f" style="max-width:22rem"><span>选择写法</span><select id="tv">${opts}</select></label><div id="tlist"></div>`;
+  $("#tv").onchange = () => rTexts($("#tv").value);
+  const r = await aapi(`/api/admin/texts?variant_id=${$("#tv").value}`);
+  $("#tlist").innerHTML = (r.texts.map(t => `<div class="card"><div class="btns"><b>#${t.id}</b>
+      <span class="meta">情境 #${t.premise_id ?? "—"} · 被读 ${t.n} 次 · 平均 ${t.human === null ? "—" : Number(t.human).toFixed(2)} · ${esc(t.model || t.source_note || "")}</span>
+      <span class="grow"></span><button class="ghost" data-act="${t.id}" data-to="${t.active ? 0 : 1}">${t.active ? "下线" : "重新上线"}</button></div>
+      <div class="excerpt">${esc(t.content)}</div></div>`).join("") || '<p class="meta">还没有文章。</p>') +
+    (r.highlights.length ? `<h2>这种写法的文章里最常被划的句子</h2>` + r.highlights.map(h => `<div>${h.kind === "ai" ? "像AI" : h.kind === "human" ? "像人" : "评语"}（${h.count} 人）${esc(h.quote)}</div>`).join("") : "");
+}
+function rAdd(){
+  const vs = OV.variants.filter(v => v.kind === "human" || v.kind === "external");
+  const ps = OV.premises.map(p => `<option value="${p.id}">#${p.id} ${esc(p.text.slice(0, 40))}…</option>`).join("");
+  $("#body").innerHTML = `<div class="note warn"><b>版权提醒：</b>公开网站上只能放你有权公开的文字：你自己写的、作者授权的、已进入公有领域的，或者法律允许的少量引用。不要直接搬运受版权保护的小说。</div>
+    <div class="card">
+      <label class="f"><span>放进哪一组</span><select id="av">${vs.map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></label>
+      <p class="meta" style="margin-top:-.4rem">外部 AI 作品（比如网上公认写得好的 AI 小说）可以单独建一组：<button class="link" id="newExt">新建"外部作品"组</button></p>
+      <label class="f"><span>正文（会自动清理格式，并截取到设定的长度）</span><textarea id="ac" rows="10"></textarea></label>
+      <label class="f"><span>情境：选一个已有的</span><select id="ap"><option value="">（不关联已有情境）</option>${ps}</select></label>
+      <label class="f"><span>或者新建一个情境（AI 会按这个情境用各种写法再写，用来和这篇真人文章对照）</span>
+        <textarea id="apt" rows="3" placeholder="题材、第几人称、主角是谁、处在什么处境、发生了什么"></textarea></label>
+      <div class="btns" style="margin:-.3rem 0 .8rem"><button class="ghost" id="autoP" ${OV.llm ? "" : "disabled"}>让 AI 从正文提炼情境</button>
+        <label class="check meta"><input type="checkbox" id="apa"> 新情境也拿来让各种写法生成文章</label></div>
+      <label class="f"><span>来源说明（不会给读者看）</span><input type="text" id="as" placeholder="比如：作者本人授权 / 公有领域作品"></label>
+      <button class="solid" id="addBtn">添加</button>
+    </div>`;
+}
+function rPremises(){
+  $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
+      <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
+      <button class="solid" id="addP">添加</button></div>` +
+    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>` +
+    OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
+      ${p.context ? '<span class="pill human">续写</span>' : ""}
+      <span class="meta">文章 ${p.n_texts}</span><span class="grow"></span>
+      <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}">${p.active ? "停用（以后不再用它生成）" : "启用"}</button></div>
+      <p style="margin:.4rem 0 0">${esc(p.text)}</p>
+      ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
+        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
+}
+function rJobs(){
+  const name = id => (OV.variants.find(v => v.id === id) || {}).name || "#" + id;
+  $("#body").innerHTML = `<p><button class="ghost" id="refresh">刷新</button></p>` + (OV.jobs.map(j => `<div class="card">
+    <b>${esc(name(j.variant_id))}</b> <span class="pill">${j.status === "running" ? "进行中" : "已结束"}</span>
+    <span class="meta">共 ${j.total} 篇，完成 ${j.done}，失败 ${j.failed}${j.message ? "（" + esc(j.message) + "）" : ""} · ${esc(j.created_at)}</span></div>`).join("") || '<p class="meta">还没有生成任务。</p>');
+}
+async function rBanned(){
+  const r = await aapi("/api/admin/banned");
+  $("#body").innerHTML = `<div class="card"><p class="meta">AI 常用的套话，一行一个，# 后面是注释。写法的提示词里写 <code>{banned_words}</code> 会替换成这张表；排行榜的“套话/千字”也按它统计。
+      存在数据目录的 banned_words.txt 里。</p>
+    <textarea id="bw" rows="16" class="mono">${esc(r.text)}</textarea>
+    <p style="margin:.6rem 0 0"><button class="solid" id="saveBw">保存</button> <span class="meta">当前 ${r.words.length} 个词</span></p></div>
+    <div class="card"><b>候选</b> <span class="meta">读者在不止一篇文章里划成“像AI”的短句（点一下加进上面的表，记得保存）</span>
+    <div class="btns" style="margin-top:.5rem">${r.candidates.map(x => `<button class="chip" data-addbw="${esc(x.quote)}">${esc(x.quote)}（${x.texts} 篇）</button>`).join("") || '<span class="meta">还没有。</span>'}</div></div>`;
+}
+function rExport(){
+  $("#body").innerHTML = `<div class="card"><p>完整数据（包括还在测的文章和答案），用于你自己分析。不要公开发布，否则正在测的文章就被剧透了。</p>
+    <button class="solid" id="exp">下载完整数据</button> <button class="ghost" id="expSave">在服务器上存一份到数据目录</button></div>
+    <div class="card"><p>数据库会按设置自动备份到数据目录的 backups/ 里。改动大之前可以手动备份一次。</p>
+    <button class="ghost" id="backupNow">立即备份</button></div>
+    <div class="card"><p>公开数据（只包含已下线的文章）任何人都能从排行榜页面下载。想公开一批文章的结果，就到「文章」里把它们下线。</p></div>`;
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if(!b) return;
+  try{
+    if(b.id === "loginBtn"){ TOKEN = $("#token").value.trim(); sessionStorage.setItem("rw_admin", TOKEN); await load(); return; }
+    if(b.dataset.tab){ tab = b.dataset.tab; await load(); return; }
+    if(b.dataset.st){ await aapi(`/api/admin/variants/${b.dataset.id}/status`, {method:"POST", body:{status:b.dataset.st}}); toast("已更新"); await load(); return; }
+    if(b.dataset.gen){
+      const samples = +document.querySelector(`[data-samples="${b.dataset.gen}"]`).value;
+      const r = await aapi(`/api/admin/variants/${b.dataset.gen}/generate`, {method:"POST", body:{samples}});
+      toast(`已开始生成（任务 #${r.job_id}），可以在「生成任务」里看进度`, 4000); return;
+    }
+    if(b.dataset.view){ tab = "texts"; $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join(""); rTexts(b.dataset.view); return; }
+    if(b.dataset.act){ await aapi(`/api/admin/texts/${b.dataset.act}/active`, {method:"POST", body:{active:+b.dataset.to}}); rTexts($("#tv").value); return; }
+    if(b.dataset.pact){ await aapi(`/api/admin/premises/${b.dataset.pact}/active`, {method:"POST", body:{active:+b.dataset.to}}); await load(); return; }
+    if(b.id === "addP"){ await aapi("/api/admin/premises", {method:"POST", body:{text:$("#np").value, genre:$("#ng").value}}); toast("已添加"); await load(); return; }
+    if(b.id === "newExt"){
+      const name = prompt("外部作品组的名字，比如：番茄热门 AI 小说"); if(!name) return;
+      await aapi("/api/admin/variants", {method:"POST", body:{kind:"external", name, description:"从外部收集的 AI 作品"}}); await load(); tab = "add"; render(); return;
+    }
+    if(b.id === "autoP"){ b.disabled = true; const r = await aapi("/api/admin/premise_from_text", {method:"POST", body:{content:$("#ac").value}}); $("#apt").value = r.premise; b.disabled = false; return; }
+    if(b.id === "addBtn"){
+      const r = await aapi("/api/admin/texts", {method:"POST", body:{variant_id:$("#av").value, content:$("#ac").value,
+        premise_id:$("#ap").value || null, premise_text:$("#apt").value, premise_active:$("#apa").checked, source_note:$("#as").value}});
+      toast(`已添加（截取了 ${r.chars} 字）`); $("#ac").value = ""; $("#apt").value = ""; await load(); tab = "add"; render(); return;
+    }
+    if(b.id === "refresh"){ await load(); return; }
+    if(b.dataset.draft){
+      b.disabled = true; toast("正在让大模型根据读者反馈起草，大概要几十秒……", 60000);
+      try{ const r = await aapi(`/api/admin/variants/${b.dataset.draft}/draft`, {method:"POST"}); toast(`已起草新写法 #${r.id}，在列表最上面（待审核），看过没问题再通过`, 5000); await load(); }
+      finally{ b.disabled = false; }
+      return;
+    }
+    if(b.id === "saveBw"){ const r = await aapi("/api/admin/banned", {method:"PUT", body:{text:$("#bw").value}}); toast(`已保存，共 ${r.words} 个词`); return; }
+    if(b.dataset.addbw){ $("#bw").value = $("#bw").value.replace(/\s*$/, "\n") + b.dataset.addbw + "\n"; b.remove(); return; }
+    if(b.id === "expSave"){ const r = await aapi("/api/admin/export_save", {method:"POST"}); toast("已保存到 " + r.path, 6000); return; }
+    if(b.id === "backupNow"){ const r = await aapi("/api/admin/backup", {method:"POST"}); toast("已备份到 " + r.path, 6000); return; }
+    if(b.id === "exp"){
+      const data = await aapi("/api/admin/export");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type:"application/json"}));
+      a.download = "renwei-full-data.json"; a.click(); return;
+    }
+  }catch(err){ toast(err.message, 4000); if(/口令/.test(err.message)){ $("#login").hidden = false; $("#panel").hidden = true; } }
+});
+if(TOKEN) load().catch(() => {});
+</script>
+</body>
+</html>

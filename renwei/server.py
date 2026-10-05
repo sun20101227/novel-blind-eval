@@ -1,0 +1,468 @@
+"""网站本体：只用 Python 标准库，不需要安装任何依赖。"""
+import hashlib
+import threading
+import hmac
+import json
+import mimetypes
+import re
+import time
+import uuid
+from collections import defaultdict
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+from . import config, db, llm, stats, textutil
+
+GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
+BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
+       "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
+PAGES = {"/": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
+
+_rate = defaultdict(list)
+
+
+class ApiError(Exception):
+    def __init__(self, status, msg):
+        super().__init__(msg)
+        self.status, self.msg = status, msg
+
+
+def need(cond, msg, status=400):
+    if not cond:
+        raise ApiError(status, msg)
+
+
+def clip(s, n):
+    return str(s or "").strip()[:n]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "renwei-arena"
+
+    # ------------------------------------------------------------ 基础
+    def log_message(self, fmt, *args):
+        pass
+
+    def client_ip(self):
+        if config.TRUST_PROXY and self.headers.get("X-Forwarded-For"):
+            return self.headers["X-Forwarded-For"].split(",")[0].strip()
+        return self.client_address[0]
+
+    def rate_ok(self):
+        ip, t = self.client_ip(), time.time()
+        q = [x for x in _rate[ip] if t - x < 60]
+        q.append(t)
+        _rate[ip] = q
+        if len(_rate) > 5000:                      # 清掉一分钟没来过的 IP，免得越积越多
+            for k in [k for k, v in _rate.items() if not v or t - v[-1] >= 60]:
+                _rate.pop(k, None)
+        return len(q) <= config.RATE_LIMIT_PER_MIN
+
+    def send_json(self, obj, status=200, extra_headers=None):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra_headers or []):
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        need(n <= config.MAX_BODY, "内容太大", 413)
+        if not n:
+            return {}
+        try:
+            return json.loads(self.rfile.read(n).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise ApiError(400, "格式不对")
+
+    def participant(self, c):
+        jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        pid = jar["rw_pid"].value if "rw_pid" in jar else ""
+        if not re.fullmatch(r"[0-9a-f]{32}", pid or "") or not c.execute("SELECT 1 FROM participants WHERE id=?", (pid,)).fetchone():
+            pid = uuid.uuid4().hex
+            with db.tx(c):
+                c.execute("INSERT INTO participants(id,created_at,last_seen) VALUES(?,?,?)", (pid, db.now(), db.now()))
+            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+            self._set_cookie = f"rw_pid={pid}; Path=/; Max-Age=63072000; HttpOnly; SameSite=Lax{secure}"
+        return pid
+
+    def is_admin(self):
+        tok = self.headers.get("X-Admin-Token", "")
+        return bool(tok) and hmac.compare_digest(tok, config.ADMIN_TOKEN)
+
+    def has_access(self):
+        """私有部署（设了 ACCESS_TOKEN）时，读者要带上读者口令；管理员口令也算。"""
+        if not config.PRIVATE or self.is_admin():
+            return True
+        tok = self.headers.get("X-Access-Token", "")
+        return bool(tok) and hmac.compare_digest(tok, config.ACCESS_TOKEN)
+
+    # ------------------------------------------------------------ 分发
+    def do_GET(self):
+        self.dispatch("GET")
+
+    def do_POST(self):
+        self.dispatch("POST")
+
+    def do_PUT(self):
+        self.dispatch("PUT")
+
+    def dispatch(self, method):
+        self._set_cookie = None
+        url = urlparse(self.path)
+        path = url.path.rstrip("/") or "/"
+        try:
+            if method == "GET" and (path in PAGES or path.startswith("/static/")):
+                return self.static(PAGES.get(path) or path[len("/static/"):])
+            need(path.startswith("/api/"), "找不到这个页面", 404)
+            need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
+            if path.startswith("/api/admin/"):
+                need(self.is_admin(), "管理口令不对", 401)
+            elif path != "/api/config":
+                need(self.has_access(), "需要读者口令", 403)
+            with db.connect() as c:
+                out = self.route(c, method, path, parse_qs(url.query))
+            headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
+            self.send_json(out, extra_headers=headers)
+        except ApiError as e:
+            self.send_json({"error": e.msg}, e.status)
+        except Exception as e:  # noqa: BLE001
+            self.send_json({"error": "服务器出错了：" + str(e)[:200]}, 500)
+
+    def static(self, name):
+        f = (config.STATIC_DIR / name).resolve()
+        need(f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file(), "找不到这个页面", 404)
+        data = f.read_bytes()
+        ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype in ("application/javascript",):
+            ctype += "; charset=utf-8"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def route(self, c, method, path, q):
+        parts = path.split("/")[2:]             # /api/a/b/c -> [a, b, c]
+        key = (method, parts[0] if parts else "")
+        pub = {
+            ("GET", "config"): self.api_config,
+            ("GET", "me"): self.api_me,
+            ("POST", "me"): self.api_set_me,
+            ("GET", "next"): self.api_next,
+            ("POST", "judge"): self.api_judge,
+            ("GET", "results"): self.api_results,
+            ("GET", "variants"): self.api_variants,
+            ("POST", "variants"): self.api_submit,
+            ("GET", "export"): self.api_export_public,
+        }
+        if parts and parts[0] == "admin":
+            return self.admin(c, method, parts[1:], q)
+        if key == ("GET", "variants") and len(parts) == 3 and parts[2] == "highlights":
+            return self.api_variant_highlights(c, int(parts[1]))
+        need(key in pub, "没有这个接口", 404)
+        return pub[key](c, parts, q)
+
+    # ------------------------------------------------------------ 公开接口
+    def api_config(self, c, parts, q):
+        return dict(site_name=config.SITE_NAME, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
+                    llm=llm.enabled(), private=config.PRIVATE)
+
+    def api_me(self, c, parts, q):
+        pid = self.participant(c)
+        p = db.row(c.execute("SELECT nickname FROM participants WHERE id=?", (pid,)).fetchone())
+        n = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"]
+        return dict(nickname=p["nickname"] if p else "", judged=n)
+
+    def api_set_me(self, c, parts, q):
+        pid = self.participant(c)
+        b = self.body()
+        with db.tx(c):
+            c.execute("UPDATE participants SET nickname=? WHERE id=?", (clip(b.get("nickname"), 20), pid))
+        return {"ok": True}
+
+    def api_next(self, c, parts, q):
+        pid = self.participant(c)
+        last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
+                         "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
+        cands = c.execute(
+            "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
+            "FROM texts t JOIN variants v ON v.id=t.variant_id "
+            "WHERE t.active=1 AND v.status='approved' "
+            "AND t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=?) "
+            "ORDER BY n ASC, RANDOM() LIMIT 12", (pid,)).fetchall()
+        if not cands:
+            return {"done": True}
+        pick = next((r for r in cands if not last or r["premise_id"] != last["premise_id"]), cands[0])
+        remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.active=1 "
+                              "AND v.status='approved' AND t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=?)",
+                              (pid,)).fetchone()["n"]
+        return {"text": {"id": pick["id"], "content": pick["content"]}, "remaining": remaining}
+
+    def api_judge(self, c, parts, q):
+        pid = self.participant(c)
+        b = self.body()
+        tid = int(b.get("text_id") or 0)
+        t = c.execute("SELECT t.content FROM texts t WHERE t.id=? AND t.active=1", (tid,)).fetchone()
+        need(t, "这篇文章不存在或已经下线")
+        human, read = b.get("human"), b.get("read")
+        need(human in (-2, -1, 0, 1, 2) and read in (-1, 0, 1), "打分不完整")
+        tags = b.get("tags") or {}
+        tags = {"good": [x for x in tags.get("good", []) if x in GOOD], "bad": [x for x in tags.get("bad", []) if x in BAD]}
+        hls = []
+        for h in (b.get("highlights") or [])[:30]:
+            quote = clip(h.get("quote"), 300)
+            if textutil.find_quote(t["content"], quote) and h.get("kind") in ("ai", "human", "note"):
+                hls.append((quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
+                            clip(h.get("comment"), 500)))
+        with db.tx(c):
+            need(not c.execute("SELECT 1 FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone(), "这篇已经打过分了", 409)
+            seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
+            jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?)",
+                            (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
+                             max(0, min(int(b.get("seconds") or 0), 7200)), seq, db.now())).lastrowid
+            for quote, kind, tg, cm in hls:
+                c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
+                          (jid, tid, pid, quote, kind, tg, cm))
+            c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
+        out = {"ok": True, "judged": seq}
+        n = config.REVEAL_AFTER
+        if n > 0 and seq % n == 0:
+            rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
+                           "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? ORDER BY j.id DESC LIMIT ?",
+                           (pid, n)).fetchall()
+            items = [dict(start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else f"AI 写的（{r['name']}）",
+                          guess=r["human"], right=(None if r["human"] == 0 else (r["human"] > 0) == (r["kind"] == "human")))
+                     for r in reversed(rs)]
+            out["reveal"] = items
+        return out
+
+    def api_results(self, c, parts, q):
+        return stats.leaderboard(c)
+
+    def api_variants(self, c, parts, q):
+        vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,created_at "
+                               "FROM variants WHERE status='approved' AND kind='prompt' ORDER BY id").fetchall())
+        pending = c.execute("SELECT COUNT(*) n FROM variants WHERE status='pending'").fetchone()["n"]
+        return dict(variants=vs, pending=pending)
+
+    def api_variant_highlights(self, c, vid):
+        return dict(items=stats.highlights(c, vid, only_retired=True))
+
+    def api_submit(self, c, parts, q):
+        pid = self.participant(c)
+        b = self.body()
+        name = clip(b.get("name"), 40)
+        need(name, "请给这种写法起个名字")
+        sysp, fin = clip(b.get("system_prompt"), 3000), clip(b.get("final_prefix"), 1500)
+        steps = [clip(s, 3000) for s in (b.get("pre_steps") or []) if str(s).strip()][:4]
+        posts = post_steps(b.get("post_steps"))
+        need(sysp or steps or fin or posts, "至少要写一点设定（身份、前置步骤、正文前的话或写完后的修改）")
+        if steps and "{premise}" not in steps[0]:
+            steps[0] = "情境：{premise}\n\n" + steps[0]      # 第一步要知道故事是什么
+        day = c.execute("SELECT COUNT(*) n FROM variants WHERE participant_id=? AND created_at>=?",
+                        (pid, db.now()[:10])).fetchone()["n"]
+        need(day < config.SUBMIT_LIMIT_PER_DAY, "今天提交得够多了，明天再来吧", 429)
+        parent = b.get("parent_id")
+        parent = int(parent) if str(parent or "").isdigit() else None
+        with db.tx(c):
+            vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,status,participant_id,created_at)"
+                            " VALUES('prompt',?,?,?,?,?,?,?,?,'pending',?,?)",
+                            (name, clip(b.get("description"), 300), sysp, json.dumps(steps, ensure_ascii=False), fin,
+                             json.dumps(posts, ensure_ascii=False), clip(b.get("author"), 40), parent, pid, db.now())).lastrowid
+        return {"ok": True, "id": vid}
+
+    def _dataset(self, c, only_retired):
+        cond = " AND t.active=0" if only_retired else ""
+        texts = db.rows(c.execute(
+            "SELECT t.id, t.premise_id, t.variant_id, v.name AS variant, v.kind, t.content, t.model, t.active, t.created_at "
+            "FROM texts t JOIN variants v ON v.id=t.variant_id WHERE 1=1" + cond).fetchall())
+        ids = {t["id"] for t in texts}
+        salt = config.ADMIN_TOKEN.encode()
+        anon = lambda p: hashlib.sha256(salt + p.encode()).hexdigest()[:12]  # noqa: E731
+        js = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
+            "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, seq, created_at FROM judgments").fetchall())
+            if r["text_id"] in ids]
+        hs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
+            "SELECT judgment_id, text_id, participant_id, quote, kind, tags, comment FROM highlights").fetchall()) if r["text_id"] in ids]
+        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source FROM premises").fetchall()),
+                    variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id "
+                                               "FROM variants WHERE status='approved'").fetchall()),
+                    texts=texts, judgments=js, highlights=hs)
+
+    def api_export_public(self, c, parts, q):
+        """公开数据：只包含已经下线的文章（还在测的文章不公开答案）。读者 ID 已经匿名化。"""
+        return self._dataset(c, only_retired=True)
+
+    # ------------------------------------------------------------ 管理接口
+    def admin(self, c, method, parts, q):
+        b = self.body() if method in ("POST", "PUT") else {}
+        if method == "GET" and parts == ["overview"]:
+            vs = db.rows(c.execute(
+                "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id) AS n_texts, "
+                "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
+            prem = db.rows(c.execute("SELECT p.*, (SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id) AS n_texts FROM premises p ORDER BY p.id").fetchall())
+            jobs = db.rows(c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20").fetchall())
+            return dict(variants=vs, premises=prem, jobs=jobs, llm=llm.enabled(), model=config.LLM_MODEL)
+        if method == "GET" and parts == ["texts"]:
+            vid = int((q.get("variant_id") or ["0"])[0])
+            rs = db.rows(c.execute(
+                "SELECT t.id, t.premise_id, t.content, t.source_note, t.model, t.active, t.created_at, "
+                "(SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n, "
+                "(SELECT AVG(human) FROM judgments j WHERE j.text_id=t.id) AS human "
+                "FROM texts t WHERE t.variant_id=? ORDER BY t.id DESC", (vid,)).fetchall())
+            return dict(texts=rs, highlights=stats.highlights(c, vid, only_retired=False))
+        if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "status":
+            need(b.get("status") in ("approved", "rejected", "pending"), "状态不对")
+            with db.tx(c):
+                c.execute("UPDATE variants SET status=? WHERE id=? AND kind!='human'", (b["status"], int(parts[1])))
+            return {"ok": True}
+        if method == "PUT" and len(parts) == 2 and parts[0] == "variants":
+            fields = {k: b[k] for k in ("name", "description", "system_prompt", "final_prefix", "author") if k in b}
+            if "pre_steps" in b:
+                fields["pre_steps"] = json.dumps([s for s in b["pre_steps"] if str(s).strip()], ensure_ascii=False)
+            if "post_steps" in b:
+                fields["post_steps"] = json.dumps(post_steps(b["post_steps"]), ensure_ascii=False)
+            if fields:
+                with db.tx(c):
+                    c.execute(f"UPDATE variants SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), int(parts[1])))
+            return {"ok": True}
+        if method == "POST" and parts == ["variants"]:
+            need(b.get("kind") in ("external", "prompt"), "类型不对")
+            with db.tx(c):
+                vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,author,status,created_at)"
+                                " VALUES(?,?,?,?,?,?,?,'approved',?)",
+                                (b["kind"], clip(b.get("name"), 40) or "未命名", clip(b.get("description"), 300), clip(b.get("system_prompt"), 3000),
+                                 json.dumps(b.get("pre_steps") or [], ensure_ascii=False), clip(b.get("final_prefix"), 1500),
+                                 clip(b.get("author"), 40), db.now())).lastrowid
+            return {"ok": True, "id": vid}
+        if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate":
+            need(llm.enabled(), "还没有配置大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），没法生成")
+            v = c.execute("SELECT kind,status FROM variants WHERE id=?", (int(parts[1]),)).fetchone()
+            need(v and v["kind"] == "prompt" and v["status"] == "approved", "只有已通过的提示词写法才能生成")
+            ids = b.get("premise_ids") or [r["id"] for r in c.execute("SELECT id FROM premises WHERE active=1")]
+            samples = max(1, min(int(b.get("samples") or 1), 5))
+            return {"ok": True, "job_id": llm.start_job(int(parts[1]), [int(x) for x in ids], samples)}
+        if method == "POST" and parts == ["premises"]:
+            text = clip(b.get("text"), 1000)
+            need(text, "情境不能为空")
+            with db.tx(c):
+                pid = c.execute("INSERT INTO premises(text,genre,created_at) VALUES(?,?,?)", (text, clip(b.get("genre"), 20), db.now())).lastrowid
+            return {"ok": True, "id": pid}
+        if method == "POST" and len(parts) == 3 and parts[0] in ("premises", "texts") and parts[2] == "active":
+            with db.tx(c):
+                c.execute(f"UPDATE {parts[0]} SET active=? WHERE id=?", (1 if b.get("active") else 0, int(parts[1])))
+            return {"ok": True}
+        if method == "POST" and parts == ["texts"]:
+            content = textutil.normalize(textutil.clean(b.get("content") or ""))
+            need(textutil.nchars(content) >= 200, "文章太短了（至少 200 字）")
+            vid = int(b.get("variant_id") or db.human_variant_id(c))
+            v = c.execute("SELECT kind FROM variants WHERE id=?", (vid,)).fetchone()
+            need(v and v["kind"] in ("human", "external"), "只能往「真人作者」或「外部 AI 作品」这类组里添加文章")
+            if b.get("excerpt", True):
+                content = textutil.excerpt(content, config.EXCERPT_CHARS)
+            prem = int(b["premise_id"]) if str(b.get("premise_id") or "").isdigit() else None
+            if not prem and clip(b.get("premise_text"), 1000):
+                with db.tx(c):
+                    prem = c.execute("INSERT INTO premises(text,genre,active,created_at) VALUES(?,?,?,?)",
+                                     (clip(b["premise_text"], 1000), clip(b.get("genre"), 20), 1 if b.get("premise_active") else 0, db.now())).lastrowid
+            with db.tx(c):
+                tid = c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,created_at) VALUES(?,?,?,?,?)",
+                                (prem, vid, content, clip(b.get("source_note"), 300), db.now())).lastrowid
+            return {"ok": True, "id": tid, "chars": textutil.nchars(content)}
+        if method == "POST" and parts == ["premise_from_text"]:
+            need(llm.enabled(), "还没有配置大模型，没法自动提炼，请手动填写情境")
+            text = textutil.excerpt(textutil.clean(b.get("content") or ""), config.EXCERPT_CHARS)
+            try:
+                return {"premise": llm.extract_premise(text)}
+            except llm.Blocked:
+                raise ApiError(422, "这段文字被模型的内容审核拦下了，请手动填写情境")
+        if method == "GET" and parts == ["export"]:
+            return self._dataset(c, only_retired=False)
+        if method == "POST" and parts == ["export_save"]:
+            return {"ok": True, "path": str(save_export(c))}
+        if method == "POST" and parts == ["backup"]:
+            return {"ok": True, "path": str(db.backup("manual"))}
+        if method == "GET" and parts == ["banned"]:
+            words = textutil.load_banned(config.BANNED_WORDS_FILE)
+            try:
+                text = config.BANNED_WORDS_FILE.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                text = textutil.DEFAULT_BANNED
+            return dict(text=text, words=words, candidates=stats.banned_candidates(c, words))
+        if method == "PUT" and parts == ["banned"]:
+            config.BANNED_WORDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            config.BANNED_WORDS_FILE.write_text(str(b.get("text") or "")[:20000], encoding="utf-8")
+            return {"ok": True, "words": len(textutil.load_banned(config.BANNED_WORDS_FILE))}
+        if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "draft":
+            # 根据读者反馈让模型起草改进版，存成一条待审核的新写法（parent 指向原写法）
+            need(llm.enabled(), "还没有配置大模型，没法起草")
+            v = db.row(c.execute("SELECT * FROM variants WHERE id=? AND kind='prompt'", (int(parts[1]),)).fetchone())
+            need(v, "只有提示词写法才能起草改进版")
+            fb = stats.feedback(c, v["id"])
+            need(fb["n"] >= 3, "这种写法的文章还没被读几次（至少 3 次），反馈太少，起草不出东西")
+            try:
+                d = llm.draft_improvement(v, fb)
+            except llm.Blocked:
+                raise ApiError(422, "被模型的内容审核拦下了，请重试或手动修改")
+            except llm.LLMError as e:
+                raise ApiError(502, str(e))
+            with db.tx(c):
+                vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,status,created_at)"
+                                " VALUES('prompt',?,?,?,?,?,?,?,?,'pending',?)",
+                                (clip(d["name"], 40) or v["name"] + "（AI改）", clip(d["description"], 300), clip(d["system_prompt"], 3000),
+                                 json.dumps(v.get("pre_steps") or [], ensure_ascii=False), clip(d["final_prefix"], 1500),
+                                 json.dumps(v.get("post_steps") or [], ensure_ascii=False), "AI 根据读者反馈起草", v["id"], db.now())).lastrowid
+            return {"ok": True, "id": vid}
+        raise ApiError(404, "没有这个管理接口")
+
+
+def post_steps(raw):
+    """写完后的修改步骤：最多 2 步；没写 {draft} 的，自动把初稿接在后面。"""
+    out = []
+    for st in (raw or [])[:2]:
+        st = clip(st, 3000)
+        if st:
+            out.append(st if "{draft}" in st else st + "\n\n【稿子】\n{draft}")
+    return out
+
+
+def save_export(c):
+    """把完整数据存一份到 <数据目录>/exports/。"""
+    config.EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+    f = config.EXPORT_DIR / f"renwei-full-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    f.write_text(json.dumps(Handler._dataset(None, c, only_retired=False), ensure_ascii=False, indent=1), encoding="utf-8")
+    return f
+
+
+def _auto_backup():
+    while True:
+        time.sleep(config.BACKUP_EVERY_HOURS * 3600)
+        try:
+            db.backup("auto")
+        except Exception as e:  # noqa: BLE001
+            print("自动备份失败：", e)
+
+
+def serve():
+    db.init()
+    httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
+    print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
+    if config.ADMIN_TOKEN_GENERATED:
+        print(f"管理口令（自动生成，存在 {config.DATA_DIR / '.admin_token'}；想自己定请在 .env 里设置 ADMIN_TOKEN）：{config.ADMIN_TOKEN}")
+    print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
+    print(f"数据目录：{config.DATA_DIR}")
+    print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（任何能打开网站的人都能读）"))
+    if config.BACKUP_EVERY_HOURS > 0:
+        threading.Thread(target=_auto_backup, daemon=True).start()
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        pass

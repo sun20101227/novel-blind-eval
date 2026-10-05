@@ -1,8 +1,6 @@
-# 小说文本、生成结果、评审数据都不进仓库（版权 + 体积）
-data/
-outputs/
-# 本地配置（可能含 key）
-config.json
+.env
+# 数据目录：数据库、备份、导出、小说原文都不进仓库
+data/*
+!data/.gitkeep
 __pycache__/
 *.pyc
-.env

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>提交写法 · 人味擂台</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.step{border:1px dashed var(--rule); border-radius:4px; padding:.6rem .7rem; margin-bottom:.6rem}
+.vcard summary{cursor:pointer; font-weight:600}
+</style>
+</head>
+<body>
+<main class="wrap narrow">
+  <h1>提交一种写法</h1>
+  <p class="lead">觉得有一种调教方法能让 AI 写得更像人？写下来提交。管理员审核通过后，会用它为每个情境各写一篇，混进阅读池让大家盲测，结果会出现在排行榜上。</p>
+
+  <div class="note">一种"写法"由四部分组成，至少填一部分：
+    <br>① <b>身份 / 系统提示词</b>：AI 是谁。比如"你是一个什么也不会的新手小说作家……"
+    <br>② <b>前置步骤</b>（可选）：写正文之前，先让它做的事，比如先写主角小传、先规划成几场戏。每一步是一条单独的消息，用 <code>{premise}</code> 表示情境放在哪里。
+    <br>③ <b>写正文前的话</b>（可选）：放在写作任务前面的一段话，比如"现在你就是上面小传里的这个人……"
+    <br>④ <b>写完后的修改</b>（可选，最多 2 步）：正文写完后，再用一次全新的请求改稿，比如去 AI 味。用 <code>{draft}</code> 表示初稿，<code>{premise}</code> 表示情境。
+    <br>任何地方都可以写 <code>{banned_words}</code>，会被替换成网站的禁用词表（AI 常用的套话）。
+    <br>最后程序会统一加上写作任务："情境：……请根据这个情境，写这个故事的第一章……"，所有写法都一样，保证比较公平。
+    有些情境是从真人小说里截出来的"续写情境"：情境里会带上前文和这一章要发生的事，任务变成"接着前文写下一章"，和这一章的真人原文对比。
+  </div>
+
+  <form id="form" class="card">
+    <label class="f"><span>写法的名字</span><input type="text" id="name" maxlength="40" placeholder="比如：论坛发帖的网友"></label>
+    <label class="f"><span>一句话说明（你想验证什么）</span><input type="text" id="desc" maxlength="300" placeholder="比如：亲历者 + 发帖的口气，看看会不会比新手作家更像人"></label>
+    <label class="f"><span>① 身份 / 系统提示词</span><textarea id="sys" rows="5" maxlength="3000"></textarea></label>
+    <div><span style="font-weight:600;font-size:.85rem">② 前置步骤</span> <span class="meta">（可选，最多 4 步）</span></div>
+    <div id="steps"></div>
+    <button type="button" class="ghost" id="addStep" style="margin-bottom:.9rem">＋ 加一个前置步骤</button>
+    <label class="f"><span>③ 写正文前的话</span><textarea id="fin" rows="3" maxlength="1500"></textarea></label>
+    <div><span style="font-weight:600;font-size:.85rem">④ 写完后的修改</span> <span class="meta">（可选，最多 2 步）</span></div>
+    <div id="posts"></div>
+    <button type="button" class="ghost" id="addPost" style="margin-bottom:.9rem">＋ 加一个修改步骤</button>
+    <label class="f" style="max-width:18rem"><span>署名（可不填）</span><input type="text" id="author" maxlength="40"></label>
+    <input type="hidden" id="parent">
+    <p id="forkNote" class="meta" hidden></p>
+    <button class="solid" type="submit">提交审核</button>
+  </form>
+
+  <h2>已经在测的写法</h2>
+  <p class="meta">点开可以看完整的提示词，也可以在它的基础上改一改再提交。</p>
+  <div id="list"></div>
+</main>
+<script src="/static/app.js"></script>
+<script>
+header("/submit");
+let VARS = [];
+const STEP_PH = "比如：下面是一段小说的情境。请为这个故事的主角写一份人物小传……\n\n情境：{premise}";
+const POST_PH = "比如：你是网文编辑，把下面这篇稿子里的 AI 腔改掉，只改文字、不改剧情……\n\n{draft}";
+function stepEl(v = "", ph = STEP_PH){
+  const d = document.createElement("div"); d.className = "step";
+  d.innerHTML = `<textarea rows="4" maxlength="3000" placeholder="${esc(ph)}">${esc(v)}</textarea>
+    <div style="text-align:right"><button type="button" class="link danger">删掉这一步</button></div>`;
+  d.querySelector("button").onclick = () => d.remove();
+  return d;
+}
+$("#addStep").onclick = () => { if($("#steps").children.length < 4) $("#steps").appendChild(stepEl()); };
+$("#addPost").onclick = () => { if($("#posts").children.length < 2) $("#posts").appendChild(stepEl("", POST_PH)); };
+function fill(v, fork){
+  $("#name").value = fork ? v.name + "（改）" : ""; $("#desc").value = ""; $("#sys").value = v.system_prompt || "";
+  $("#fin").value = v.final_prefix || ""; $("#steps").innerHTML = "";
+  (v.pre_steps || []).forEach(s => $("#steps").appendChild(stepEl(s)));
+  $("#posts").innerHTML = ""; (v.post_steps || []).forEach(s => $("#posts").appendChild(stepEl(s, POST_PH)));
+  $("#parent").value = fork ? v.id : "";
+  $("#forkNote").hidden = !fork; $("#forkNote").textContent = fork ? `在「${v.name}」的基础上修改` : "";
+  window.scrollTo(0, 0);
+}
+$("#form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const body = {name: $("#name").value, description: $("#desc").value, system_prompt: $("#sys").value,
+    pre_steps: [...document.querySelectorAll("#steps textarea")].map(t => t.value), final_prefix: $("#fin").value,
+    post_steps: [...document.querySelectorAll("#posts textarea")].map(t => t.value),
+    author: $("#author").value, parent_id: $("#parent").value || null};
+  try{
+    await api("/api/variants", {method: "POST", body});
+    toast("已提交！管理员审核通过后就会生成文章，放进阅读池。", 5000);
+    $("#form").reset(); $("#steps").innerHTML = ""; $("#posts").innerHTML = ""; $("#forkNote").hidden = true;
+  }catch(err){ toast(err.message, 4000); }
+});
+(async () => {
+  const r = await api("/api/variants");
+  VARS = r.variants;
+  $("#list").innerHTML = VARS.map(v => `<details class="card vcard"><summary>${esc(v.name)} <span class="meta">${esc(v.author || "")}</span></summary>
+    <p class="meta">${esc(v.description)}</p>
+    ${v.system_prompt ? `<div class="meta">身份 / 系统提示词</div><pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
+    ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
+    ${v.final_prefix ? `<div class="meta">写正文前的话</div><pre class="prompt">${esc(v.final_prefix)}</pre>` : ""}
+    ${(v.post_steps || []).map((s, i) => `<div class="meta">写完后的修改 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
+    <button class="ghost" data-fork="${v.id}">在这个基础上改</button></details>`).join("") +
+    (r.pending ? `<p class="meta">另有 ${r.pending} 种写法正在等待审核。</p>` : "");
+  const fid = new URLSearchParams(location.search).get("fork");
+  const fv = VARS.find(v => String(v.id) === fid); if(fv) fill(fv, true);
+})();
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-fork]"); if(!b) return;
+  fill(VARS.find(v => String(v.id) === b.dataset.fork), true);
+});
+</script>
+</body>
+</html>

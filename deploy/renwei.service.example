@@ -1,0 +1,20 @@
+# 不用 Docker 时，可以用 systemd 让它开机自启、崩溃自动重启：
+# 复制到 /etc/systemd/system/renwei.service，改好路径和用户后运行：
+#   sudo systemctl daemon-reload && sudo systemctl enable --now renwei
+# 看日志：journalctl -u renwei -f
+[Unit]
+Description=renwei-arena
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/renwei-arena
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+# 数据目录也可以在这里指定（优先于 .env）
+# Environment=DATA_DIR=/srv/renwei-data
+ExecStart=/usr/bin/python3 /opt/renwei-arena/run.py
+Restart=always
+User=www-data
+
+[Install]
+WantedBy=multi-user.target

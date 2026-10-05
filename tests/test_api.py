@@ -1,0 +1,309 @@
+"""运行：python -m unittest discover tests
+只用标准库：启动一个假的大模型接口和网站本身，把主要流程完整走一遍。"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+TMP = tempfile.mkdtemp()
+os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCESS_TOKEN="",
+                  LLM_BASE_URL="http://127.0.0.1:18765/v1", LLM_API_KEY="k", LLM_MODEL="mock-model",
+                  EXCERPT_CHARS="300", CHAPTER_CHARS="600", CONTEXT_CHARS="500", RATE_LIMIT_PER_MIN="10000",
+                  BACKUP_EVERY_HOURS="0")
+os.environ.pop("DB_PATH", None)
+
+from renwei import db, seed, server, config, novel, stats  # noqa: E402
+
+CHAPTER = "\n\n".join(f"她推开门，屋里一股霉味。第{i}段。“你回来了？”他头也没抬。" * 3 for i in range(12))
+POLISHED = "\n\n".join(f"门一开，霉味扑出来。第{i}段。“回来了？”他没抬头。" * 3 for i in range(12))
+REQUESTS = []          # 假大模型收到的每次请求，测试里检查提示词拼得对不对
+
+
+class MockLLM(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        REQUESTS.append(body["messages"])
+        last = body["messages"][-1]["content"]
+        if "禁词" in last:
+            out = {"choices": []}
+        elif "人物小传" in last:
+            out = {"choices": [{"message": {"content": "二十六岁，嘴硬心软。"}}]}
+        elif "简短要点" in last:
+            out = {"choices": [{"message": {"content": "- 她回到家\n- 他没理她"}}]}
+        elif "待修改的稿子" in last:
+            out = {"choices": [{"message": {"content": POLISHED}}]}
+        elif "提示词工程师" in last:
+            out = {"choices": [{"message": {"content": '```json\n{"name": "改进版", "description": "少写心理", '
+                                                       '"system_prompt": "你是新手作家。不要用：{banned_words}", "final_prefix": ""}\n```'}}]}
+        else:
+            out = {"choices": [{"message": {"content": "好的，以下是正文：\n\n" + CHAPTER}}]}
+        data = json.dumps(out).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class Client:
+    def __init__(self, base):
+        self.base, self.cookie = base, ""
+
+    def call(self, method, path, body=None, admin=False):
+        req = urllib.request.Request(self.base + path, method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie,
+                                              **({"X-Admin-Token": "test-token"} if admin else {})})
+        try:
+            with urllib.request.urlopen(req) as r:
+                sc = r.headers.get("Set-Cookie")
+                if sc:
+                    self.cookie = sc.split(";")[0]
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+
+class FlowTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mock = ThreadingHTTPServer(("127.0.0.1", 18765), MockLLM)
+        threading.Thread(target=cls.mock.serve_forever, daemon=True).start()
+        db.init()
+        seed.seed(demo=True)
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.mock.shutdown()
+
+    def test_1_pages_and_config(self):
+        c = Client(self.base)
+        for p in ("/", "/results", "/submit", "/admin", "/about", "/static/app.css"):
+            with urllib.request.urlopen(self.base + p) as r:
+                self.assertEqual(r.status, 200)
+        s, cfg = c.call("GET", "/api/config")
+        self.assertEqual(s, 200)
+        self.assertTrue(cfg["llm"])
+        s, _ = c.call("GET", "/api/admin/overview")
+        self.assertEqual(s, 401)
+
+    def test_2_read_and_judge(self):
+        c = Client(self.base)
+        seen, reveals = set(), 0
+        while True:
+            s, r = c.call("GET", "/api/next")
+            if r.get("done"):
+                break
+            t = r["text"]
+            self.assertNotIn(t["id"], seen)
+            seen.add(t["id"])
+            quote = t["content"].split("\n\n")[0][:8]
+            s, j = c.call("POST", "/api/judge", {"text_id": t["id"], "human": -1, "read": 0, "tags": {"bad": ["AI腔", "乱写"]},
+                                                 "highlights": [{"quote": quote, "kind": "ai", "tags": ["套话多"]},
+                                                                {"quote": "原文里没有这句", "kind": "ai"}]})
+            self.assertEqual(s, 200, j)
+            reveals += "reveal" in j
+        self.assertEqual(len(seen), 4)
+        self.assertEqual(reveals, 1)                      # 每 3 篇揭晓一次，4 篇揭晓 1 次
+        s, j = c.call("POST", "/api/judge", {"text_id": min(seen), "human": 1, "read": 1})
+        self.assertEqual(s, 409)                          # 同一篇不能打两次分
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) n FROM highlights").fetchone()["n"], 4)  # 不在原文里的划线被丢掉
+
+    def test_3_submit_approve_generate(self):
+        c = Client(self.base)
+        s, r = c.call("POST", "/api/variants", {"name": "论坛网友", "system_prompt": "你是在论坛发帖讲自己经历的网友。",
+                                               "pre_steps": ["请先写一份主角的人物小传。"], "final_prefix": "现在你就是这个人。"})
+        self.assertEqual(s, 200, r)
+        vid = r["id"]
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        v = next(x for x in ov["variants"] if x["id"] == vid)
+        self.assertEqual(v["status"], "pending")
+        self.assertIn("{premise}", v["pre_steps"][0])   # 第一步自动补上情境
+        c.call("POST", f"/api/admin/variants/{vid}/status", {"status": "approved"}, admin=True)
+        pids = [p["id"] for p in ov["premises"]][:3]
+        s, r = c.call("POST", f"/api/admin/variants/{vid}/generate", {"premise_ids": pids, "samples": 1}, admin=True)
+        self.assertEqual(s, 200, r)
+        for _ in range(100):
+            s, ov = c.call("GET", "/api/admin/overview", admin=True)
+            job = next(j for j in ov["jobs"] if j["id"] == r["job_id"])
+            if job["status"] == "finished":
+                break
+            time.sleep(0.1)
+        self.assertEqual(job["done"], 3)
+        s, t = c.call("GET", f"/api/admin/texts?variant_id={vid}", admin=True)
+        self.assertEqual(len(t["texts"]), 3)
+        self.assertFalse(t["texts"][0]["content"].startswith("好的"))   # 客套话被清理掉
+
+    def test_4_human_text_and_results(self):
+        c = Client(self.base)
+        s, r = c.call("POST", "/api/admin/texts", {"content": CHAPTER, "premise_text": "测试情境", "source_note": "作者授权"}, admin=True)
+        self.assertEqual(s, 200, r)
+        s, r = c.call("POST", "/api/admin/texts", {"content": "太短"}, admin=True)
+        self.assertEqual(s, 400)
+        # 几位读者各读一遍
+        for _ in range(3):
+            rc = Client(self.base)
+            while True:
+                s, n = rc.call("GET", "/api/next")
+                if n.get("done"):
+                    break
+                with db.connect() as conn:
+                    kind = conn.execute("SELECT v.kind FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.id=?",
+                                        (n["text"]["id"],)).fetchone()["kind"]
+                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if kind == "human" else -1, "read": 0})
+        s, res = c.call("GET", "/api/results")
+        names = [v["name"] for v in res["variants"]]
+        self.assertEqual(names[0], "真人作者")
+        self.assertGreater(res["totals"]["judgments"], 10)
+        self.assertIn("crowd_accuracy", res["totals"])
+
+    def test_5_export_hides_active(self):
+        c = Client(self.base)
+        s, pub = c.call("GET", "/api/export")
+        self.assertEqual(len(pub["texts"]), 0)            # 还在测的文章不公开答案
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        vid = next(v["id"] for v in ov["variants"] if v["name"] == "基线")
+        s, t = c.call("GET", f"/api/admin/texts?variant_id={vid}", admin=True)
+        c.call("POST", f"/api/admin/texts/{t['texts'][0]['id']}/active", {"active": 0}, admin=True)
+        s, pub = c.call("GET", "/api/export")
+        self.assertEqual(len(pub["texts"]), 1)
+        self.assertTrue(all(len(j["participant_id"]) == 12 for j in pub["judgments"]))
+        s, h = c.call("GET", f"/api/variants/{vid}/highlights")
+        self.assertEqual(s, 200)
+
+    def test_6_blocked_generation(self):
+        c = Client(self.base)
+        s, r = c.call("POST", "/api/admin/premises", {"text": "包含禁词的情境", "genre": "测试"}, admin=True)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        vid = next(v["id"] for v in ov["variants"] if v["name"] == "新手作家")
+        s, j = c.call("POST", f"/api/admin/variants/{vid}/generate", {"premise_ids": [r["id"]]}, admin=True)
+        for _ in range(200):
+            s, ov = c.call("GET", "/api/admin/overview", admin=True)
+            job = next(x for x in ov["jobs"] if x["id"] == j["job_id"])
+            if job["status"] == "finished":
+                break
+            time.sleep(0.1)
+        self.assertEqual(job["failed"], 1)
+        self.assertIn("审核", job["message"])
+
+    def test_7_continuation(self):
+        """导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。"""
+        book = Path(TMP) / "测试书.txt"
+        parts = []
+        for i in range(1, 11):
+            parts += [f"第{i}章 标题{i}", "求月票！"] + [f"第{i}章的第{k}段，林舟推开门走进雨里，回头看了一眼。" * 3 for k in range(30)]
+        book.write_text("\n".join(parts), encoding="gb18030")
+        self.assertEqual(novel.import_book(book, 5, "测试", seed=1, log=lambda *a: None), 5)
+        self.assertEqual(novel.import_book(book, 5, "测试", seed=1, log=lambda *a: None), 3)  # 只剩 3 章没导入过
+        with db.connect() as conn:
+            prem = [dict(r) for r in conn.execute("SELECT * FROM premises WHERE source LIKE '测试书#%' ORDER BY id")]
+            self.assertEqual(len(prem), 8)
+            self.assertTrue(all(p["context"] and p["beats"].startswith("- ") for p in prem))
+            self.assertNotIn("求月票", "".join(p["context"] for p in prem))
+            hv = db.human_variant_id(conn)
+            self.assertEqual(conn.execute("SELECT COUNT(*) n FROM texts WHERE variant_id=? AND premise_id IN (%s)"
+                                          % ",".join(str(p["id"]) for p in prem), (hv,)).fetchone()["n"], 8)
+        c = Client(self.base)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        vid = next(v["id"] for v in ov["variants"] if v["name"] == "贴着前文写 + 去AI味")
+        del REQUESTS[:]
+        s, r = c.call("POST", f"/api/admin/variants/{vid}/generate", {"premise_ids": [p["id"] for p in prem]}, admin=True)
+        for _ in range(200):
+            s, ov = c.call("GET", "/api/admin/overview", admin=True)
+            job = next(x for x in ov["jobs"] if x["id"] == r["job_id"])
+            if job["status"] == "finished":
+                break
+            time.sleep(0.1)
+        self.assertEqual(job["done"], 8, job)
+        writes = [m for m in REQUESTS if "请接着上面的前文" in m[-1]["content"]]
+        self.assertEqual(len(writes), 8)
+        self.assertIn("【前文（节选）】", writes[0][-1]["content"])
+        self.assertIn("她回到家", writes[0][-1]["content"])
+        self.assertIn("眼中闪过一丝", writes[0][0]["content"])           # {banned_words} 被替换成了禁用词表
+        self.assertNotIn("{banned_words}", json.dumps(REQUESTS, ensure_ascii=False))
+        s, t = c.call("GET", f"/api/admin/texts?variant_id={vid}", admin=True)
+        self.assertTrue(all(x["content"].startswith("门一开") for x in t["texts"]))  # 用的是改过的稿子
+        # 5 位读者把这些都读一遍：真人打高分、AI 打低分 → 同情境配对结论应是“和真人还有差距”
+        pids = {p["id"] for p in prem}
+        for _ in range(5):
+            rc = Client(self.base)
+            while True:
+                s, n = rc.call("GET", "/api/next")
+                if n.get("done"):
+                    break
+                with db.connect() as conn:
+                    row = conn.execute("SELECT v.kind FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.id=?",
+                                       (n["text"]["id"],)).fetchone()
+                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if row["kind"] == "human" else -2, "read": 0})
+        s, res = c.call("GET", "/api/results")
+        item = next(v for v in res["variants"] if v["id"] == vid)
+        self.assertTrue(item["vs_human"]["paired"])
+        self.assertEqual(item["vs_human"]["n"], len(pids))
+        self.assertEqual(item["vs_human"]["verdict"], "和真人还有差距")
+        self.assertIsNotNone(item["banned_per_k"])
+
+    def test_8_access_token(self):
+        config.ACCESS_TOKEN, config.PRIVATE = "reader-pass", True
+        try:
+            c = Client(self.base)
+            s, _ = c.call("GET", "/api/config")
+            self.assertEqual(s, 200)                                   # 配置不用口令（前端要靠它知道是私有模式）
+            s, _ = c.call("GET", "/api/next")
+            self.assertEqual(s, 403)
+            s, _ = c.call("GET", "/api/results")
+            self.assertEqual(s, 403)
+            req = urllib.request.Request(self.base + "/api/next", headers={"X-Access-Token": "reader-pass"})
+            with urllib.request.urlopen(req) as r:
+                self.assertEqual(r.status, 200)
+            s, _ = c.call("GET", "/api/admin/overview", admin=True)
+            self.assertEqual(s, 200)                                   # 管理员不受读者口令限制
+        finally:
+            config.ACCESS_TOKEN, config.PRIVATE = "", False
+
+    def test_9_banned_draft_backup(self):
+        c = Client(self.base)
+        s, b = c.call("GET", "/api/admin/banned", admin=True)
+        self.assertIn("深吸一口气", b["words"])
+        s, r = c.call("PUT", "/api/admin/banned", {"text": "# 注释\n霉味\n霉味\n"}, admin=True)
+        self.assertEqual(r["words"], 1)
+        self.assertTrue(config.BANNED_WORDS_FILE.exists())
+        s, res = c.call("GET", "/api/results")
+        human = next(v for v in res["variants"] if v["kind"] == "human")
+        self.assertGreater(human["banned_per_k"], 0)                   # 改了词表，统计立刻跟着变
+        # AI 起草改进版：存成待审核的新写法，parent 指向原写法
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        base = next(v for v in ov["variants"] if v["name"] == "基线")
+        s, r = c.call("POST", f"/api/admin/variants/{base['id']}/draft", admin=True)
+        self.assertEqual(s, 200, r)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        v = next(x for x in ov["variants"] if x["id"] == r["id"])
+        self.assertEqual((v["status"], v["parent_id"], v["name"]), ("pending", base["id"], "改进版"))
+        self.assertIn("{banned_words}", v["system_prompt"])
+        drafts = [m for m in REQUESTS if "提示词工程师" in m[-1]["content"]]
+        self.assertIn("像人分", drafts[-1][-1]["content"])
+        # 备份和导出都落在数据目录里
+        s, r = c.call("POST", "/api/admin/backup", admin=True)
+        self.assertTrue(Path(r["path"]).is_relative_to(config.DATA_DIR) and Path(r["path"]).exists())
+        s, r = c.call("POST", "/api/admin/export_save", admin=True)
+        self.assertTrue(Path(r["path"]).is_relative_to(config.DATA_DIR))
+        self.assertIn("judgments", json.loads(Path(r["path"]).read_text(encoding="utf-8")))
+        self.assertTrue(config.DB_PATH.is_relative_to(config.DATA_DIR))
+
+
+if __name__ == "__main__":
+    unittest.main()
