@@ -18,7 +18,8 @@ from . import arena, config, db, llm, stats, textutil
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
+PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+         "/update": "update.html"}
 
 _rate = defaultdict(list)
 
@@ -427,6 +428,12 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 管理接口
     def admin(self, c, method, parts, q):
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts and parts[0] == "update":                 # 从 GitHub 更新，见 renwei/update.py
+            from . import update
+            try:
+                return update.admin(method, parts[1:], b)
+            except update.UpdateError as e:
+                raise ApiError(e.status, str(e)) from e
         if method == "GET" and parts == ["overview"]:
             vs = db.rows(c.execute(
                 "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "

@@ -110,3 +110,11 @@ CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长
 EXCERPT_CHARS = env_int("EXCERPT_CHARS", 900)       # 截给读者看的片段多长
 CONTEXT_CHARS = env_int("CONTEXT_CHARS", 2500)      # 续写模式：给 AI 看多长的前文
 CONT_MAX_CHARS = env_int("CONT_MAX_CHARS", 5000)    # 续写模式：AI 按真人这一章的字数写，最多写这么多（更长的章节只取前面这部分）
+
+# 网页端更新（管理页「从 GitHub 更新」）。仓库是私有的，要一个只读令牌：
+# GitHub → Settings → Developer settings → Fine-grained tokens，只选这个仓库，权限 Contents: Read-only
+UPDATE_REPO = env("UPDATE_REPO", "sun20101227/novel-blind-eval")   # GitHub 上的“所有者/仓库名”
+UPDATE_BRANCH = env("UPDATE_BRANCH", "main")
+GITHUB_TOKEN = env("GITHUB_TOKEN", "")              # 也可以在管理页里填（存在数据目录的 .github_token，优先用它）
+UPDATE_API = env("UPDATE_API", "https://api.github.com")
+UPDATE_GIT_URL = env("UPDATE_GIT_URL", "")          # git 克隆的安装从哪里拉；空 = 有令牌时用 https://github.com/<UPDATE_REPO>.git，没有就用 origin
