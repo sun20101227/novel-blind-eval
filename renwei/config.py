@@ -94,6 +94,7 @@ ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
 # 读者少于这个数时，排行榜不显示分数范围和名次范围（范围按读者抽样，人太少时范围本身就不可靠）
 ARENA_MIN_READERS = env_int("ARENA_MIN_READERS", 5)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1
+ACCESS_LOG = env("ACCESS_LOG", "0") == "1"          # 1 = 每个请求记一行日志（方法、路径、状态码、耗时），不记内容和口令
 RATE_LIMIT_PER_MIN = env_int("RATE_LIMIT_PER_MIN", 120)
 SUBMIT_LIMIT_PER_DAY = env_int("SUBMIT_LIMIT_PER_DAY", 5)
 MAX_BODY = 1_000_000

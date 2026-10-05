@@ -51,6 +51,10 @@ from renwei import config, db, seed  # noqa: E402  环境变量设置好之后�
 
 if a.demo and "DB_PATH" not in os.environ:
     config.DB_PATH = config.DATA_DIR / "demo.db"     # 演示数据和正式数据分开
+if a.cmd != "serve":
+    import logging
+    from renwei import logs
+    logs.setup(console=logging.WARNING)    # 命令行自己会打印进度；日志文件照常记，终端里只多显示警告和错误
 
 if a.cmd == "import":
     from renwei import novel

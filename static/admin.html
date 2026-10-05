@@ -32,6 +32,9 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 .prog i{display:block; height:100%; background:var(--pick); border-radius:3px; transition:width .4s ease}
 .prog i.fail{background:var(--bad)}
 table.plan td, table.plan th{padding:.35rem .45rem}
+pre.logs{max-height:70vh; overflow:auto; margin:0; font-family:var(--mono); font-size:.78rem; line-height:1.55; white-space:pre-wrap; word-break:break-all;
+  background:var(--sheet); border:1px solid var(--rule); border-radius:4px; padding:.6rem .8rem}
+pre.logs .w{color:var(--tie)} pre.logs .e{color:var(--bad)}
 .dim{opacity:.55}
 </style>
 </head>
@@ -84,7 +87,7 @@ let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = nul
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
 let VIEW = 0;
 const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
-const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
+const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","日志"]];
 
 async function load(){
   const my = ++VIEW;
@@ -103,7 +106,7 @@ function paintTabs(){
 }
 function render(){
   VIEW++;
-  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
+  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport, logs: rLogs}[tab];
   return f();
 }
 // 重新拉概览：只重画写法和任务两页（别的页有输入框，重画会丢掉正在填的内容）
@@ -409,6 +412,36 @@ function rExport(){
     <div class="card"><p>公开数据（只包含已下线的文章）任何人都能从排行榜页面下载。想公开一批文章的结果，就到「文章」里把它们下线。</p></div>`;
 }
 
+/* ---------- 日志 ---------- */
+const LF = {level: "all", q: ""};
+let LOGS = [];
+async function rLogs(){
+  const my = ++VIEW;
+  const r = await aapi("/api/admin/logs?n=500");
+  if(my !== VIEW) return;                         // 等待期间切到了别的页
+
+  // 一条记录可能有好几行（出错位置），不是以时间开头的行接在上一条后面
+  LOGS = r.lines.reduce((out, line) => (/^\d{4}-\d\d-\d\d /.test(line) || !out.length ? out.push(line) : out[out.length - 1] += "\n" + line, out), []);
+  $("#body").innerHTML = `<p class="meta" style="margin-top:0">日志文件：<code>${esc(r.file)}</code>（满 5MB 换一个，留 5 个）。这里显示最近 500 行，新的在最下面。
+      网页上提示“服务器出错了（编号 xxxxxx）”时，在这里搜那个编号。</p>
+    <div class="filters" role="toolbar" aria-label="筛选日志">
+      ${[["all", "全部"], ["warn", "警告和错误"], ["error", "只看错误"]].map(([k, l]) => `<button class="chip" data-lf="${k}" aria-pressed="${LF.level === k}">${l}</button>`).join("")}
+      <input type="search" id="lq" placeholder="搜编号、写法、任务号……" value="${esc(LF.q)}" aria-label="搜索日志"><button class="ghost" id="logRefresh">刷新</button></div>
+    <pre class="logs" id="logbox"></pre>`;
+  paintLogs();
+}
+function paintLogs(){
+  const lv = {all: / /, warn: / (WARNING|ERROR|CRITICAL) /, error: / (ERROR|CRITICAL) /}[LF.level], q = LF.q.trim().toLowerCase();
+  const head = r => r.split("\n")[0];
+  const recs = LOGS.filter(r => lv.test(head(r)) && (!q || r.toLowerCase().includes(q)));
+  const box = $("#logbox");
+  box.innerHTML = recs.map(r => {
+    const cls = / (ERROR|CRITICAL) /.test(head(r)) ? "e" : / WARNING /.test(head(r)) ? "w" : "";
+    return cls ? `<span class="${cls}">${esc(r)}</span>` : esc(r);
+  }).join("\n") || (LOGS.length ? "没有符合条件的记录。" : "还没有日志。");
+  box.scrollTop = box.scrollHeight;
+}
+
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if(!b) return;
   try{
@@ -430,6 +463,8 @@ document.addEventListener("click", async e => {
       const r = await aapi(`/api/admin/premises/${b.dataset.withdraw}/withdraw`, {method:"POST"});
       toast(`已撤下，下线了 ${r.texts} 篇文章`); await load(); return;
     }
+    if(b.dataset.lf){ LF.level = b.dataset.lf; document.querySelectorAll("[data-lf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintLogs(); return; }
+    if(b.id === "logRefresh"){ await rLogs(); return; }
     if(b.dataset.vf){ VF.status = b.dataset.vf; document.querySelectorAll("[data-vf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintVariants(); return; }
     if(b.id === "genAll"){ openGenAll(); return; }
     if(b.id === "genCancel"){ $("#genDlg").close(); return; }
@@ -494,6 +529,7 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => {
   if(e.target.id === "vq"){ VF.q = e.target.value; paintVariants(); }
   if(e.target.id === "pq"){ PF.q = e.target.value; paintPremises(); }
+  if(e.target.id === "lq"){ LF.q = e.target.value; paintLogs(); }
 });
 // 记住哪些写法的提示词是展开的，重画列表后保持原样（toggle 事件不冒泡，所以在捕获阶段听）
 document.addEventListener("toggle", e => {

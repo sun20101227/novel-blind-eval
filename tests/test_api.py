@@ -78,6 +78,9 @@ os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCE
 os.environ.pop("DB_PATH", None)
 
 from renwei import db, seed, server, config, novel, stats, trainset  # noqa: E402
+from renwei import logs  # noqa: E402
+
+logs.setup(console=None)          # 日志写到临时数据目录里，不打到终端
 
 
 class Client:
@@ -231,6 +234,39 @@ class FlowTest(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(job["failed"], 1)
         self.assertIn("审核", job["message"])
+
+    def test_6b_logging(self):
+        """第 6 项：出错时浏览器只拿到编号，日志里有同一个编号和完整的出错位置；模型调用失败、生成任务有记录；
+        口令不进日志；访问日志只记方法、路径、状态码和耗时。"""
+        from unittest.mock import patch
+        c = Client(self.base)
+        with patch.object(server.Handler, "api_me", side_effect=RuntimeError("内部细节 test-token")):
+            s, r = c.call("GET", "/api/me")
+        self.assertEqual(s, 500)
+        m = re.search(r"编号 ([0-9a-f]{6})", r["error"])
+        self.assertTrue(m, r)
+        self.assertNotIn("内部细节", r["error"])                            # 内部细节不发给浏览器
+        text = logs.path().read_text(encoding="utf-8")
+        self.assertIn(f"[{m.group(1)}] GET /api/me", text)
+        self.assertIn("Traceback", text)
+        self.assertIn("内部细节 ***", text)                                 # 管理口令被换成 ***
+        self.assertNotIn("test-token", text)
+        self.assertIn("模型回了空内容", text)                               # test_6 里被内容审核拦下的那次
+        self.assertRegex(text, r"生成任务 #\d+ 结束：成功 \d+ 篇")
+        s, lg = c.call("GET", "/api/admin/logs?n=50", admin=True)
+        self.assertTrue(any(m.group(1) in line for line in lg["lines"]))
+        config.ACCESS_LOG = True
+        try:
+            c.call("GET", "/api/arena?genre=" + urllib.parse.quote("不该进日志"))
+        finally:
+            config.ACCESS_LOG = False
+        for _ in range(50):                                                # 访问日志在回复发出之后才写
+            tail = "\n".join(logs.tail(5))
+            if "GET /api/arena 200" in tail:
+                break
+            time.sleep(.02)
+        self.assertIn("GET /api/arena 200", tail)
+        self.assertNotIn("不该进日志", tail)
 
     def test_7_continuation(self):
         """导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。"""

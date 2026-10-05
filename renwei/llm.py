@@ -8,6 +8,7 @@
 """
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -17,6 +18,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 from . import config, db, textutil
+
+log = logging.getLogger("renwei")
 
 TASK = ("情境：{premise}\n\n请根据这个情境，写这个故事的第一章，约{n}字。"
         "只输出小说正文：不要标题，不要章节号，不要在正文前后加任何说明。")
@@ -69,12 +72,20 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
             if text:
                 return text
             empty += 1
+            log.warning("模型回了空内容（%s，第 %d 次，finish_reason=%s）", ep["model"], attempt, ch.get("finish_reason"))
             if empty >= 2:
                 raise Blocked(str(ch.get("finish_reason") or "empty"))
         except Blocked:
             raise
         except Exception as e:  # noqa: BLE001  网络错误、限流等：等一会儿重试
             code = getattr(e, "code", None)
+            detail = ""
+            if hasattr(e, "read"):                 # HTTP 错误：把模型返回的原文记下来，排查 400 之类的问题全靠它
+                try:
+                    detail = e.read()[:300].decode("utf-8", "replace")
+                except Exception:  # noqa: BLE001
+                    pass
+            log.warning("模型调用失败（%s，第 %d 次）：%s %s", ep["model"], attempt, code or type(e).__name__, (detail or str(e))[:300])
             if code in (401, 403):
                 raise LLMError("API key 无效或没有权限") from e
             if attempt == 4:
@@ -256,6 +267,8 @@ def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
         cur = c.execute("INSERT INTO jobs(variant_id,status,total,created_at,updated_at) VALUES(?,?,?,?,?)",
                         (variant_id, "running" if jobs else "finished", len(jobs), db.now(), db.now()))
         job_id = cur.lastrowid
+    log.info("生成任务 #%d：写法 #%d %s，%s，生成 %d 篇，约 %d 次调用，作废过期 %d 篇", job_id, variant_id, v["name"],
+             f"补到每个情境 {samples} 篇" if mode == "fill" else f"每个情境再加 {samples} 篇", len(jobs), plan["calls"], plan["stale"])
     if not jobs:
         return job_id
 
@@ -274,6 +287,10 @@ def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 c.execute("UPDATE jobs SET done=done+1, updated_at=? WHERE id=?", (db.now(), job_id))
         except Exception as e:  # noqa: BLE001
+            if isinstance(e, (Blocked, LLMError)):
+                log.warning("生成任务 #%d：情境 #%s 失败：%s", job_id, p["id"], "被内容审核拦下" if isinstance(e, Blocked) else e)
+            else:                                     # 意料之外的错误：记下完整的出错位置
+                log.exception("生成任务 #%d：情境 #%s 出错", job_id, p["id"])
             with db.write(), db.connect() as c:
                 msg = "被内容审核拦下" if isinstance(e, Blocked) else str(e)[:200]
                 c.execute("UPDATE jobs SET failed=failed+1, message=?, updated_at=? WHERE id=?", (msg, db.now(), job_id))
@@ -294,6 +311,8 @@ def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
             stop.set()
             with db.write(), db.connect() as c:
                 c.execute("UPDATE jobs SET status='finished', updated_at=? WHERE id=?", (db.now(), job_id))
+                j = c.execute("SELECT done, failed, total FROM jobs WHERE id=?", (job_id,)).fetchone()
+            log.info("生成任务 #%d 结束：成功 %d 篇，失败 %d 篇，共 %d 篇", job_id, j["done"], j["failed"], j["total"])
 
     try:
         threading.Thread(target=run, daemon=True).start()

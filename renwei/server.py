@@ -3,6 +3,7 @@ import hashlib
 import threading
 import hmac
 import json
+import logging
 import mimetypes
 import random
 import re
@@ -13,7 +14,9 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from . import arena, config, db, llm, stats, textutil
+from . import arena, config, db, llm, logs, stats, textutil
+
+log = logging.getLogger("renwei")
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
@@ -59,7 +62,11 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 基础
     def log_message(self, fmt, *args):
-        pass
+        pass                                    # 自带的访问日志不要；要记请求就开 ACCESS_LOG，见 dispatch
+
+    def send_response(self, code, message=None):
+        self._status = code
+        super().send_response(code, message)
 
     def client_ip(self):
         if config.TRUST_PROXY and self.headers.get("X-Forwarded-For"):
@@ -130,9 +137,16 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("PUT")
 
     def dispatch(self, method):
-        self._set_cookie = None
+        self._set_cookie, self._status, t0 = None, 0, time.monotonic()
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
+        try:
+            self._dispatch(method, url, path)
+        finally:
+            if config.ACCESS_LOG:              # 只记方法、路径、状态码和耗时；不记查询参数、请求内容和口令
+                log.info("%s %s %s %.0fms", method, path, self._status, (time.monotonic() - t0) * 1000)
+
+    def _dispatch(self, method, url, path):
         try:
             if method == "GET" and (path in PAGES or path.startswith("/static/")):
                 return self.static(PAGES.get(path) or path[len("/static/"):])
@@ -148,8 +162,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(out, extra_headers=headers)
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
-        except Exception as e:  # noqa: BLE001
-            self.send_json({"error": "服务器出错了：" + str(e)[:200]}, 500)
+        except Exception:  # noqa: BLE001  内部细节只进日志，浏览器只拿到编号
+            eid = uuid.uuid4().hex[:6]
+            log.exception("服务器出错 [%s] %s %s", eid, method, path)
+            self.send_json({"error": f"服务器出错了（编号 {eid}），请把编号告诉管理员"}, 500)
 
     def static(self, name):
         f = (config.STATIC_DIR / name).resolve()
@@ -479,6 +495,12 @@ class Handler(BaseHTTPRequestHandler):
             return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL)
         if method == "GET" and parts == ["jobs"]:
             return dict(jobs=llm.job_rows(c))
+        if method == "GET" and parts == ["logs"]:
+            try:
+                n = max(1, min(int((q.get("n") or ["200"])[0]), 2000))
+            except ValueError:
+                n = 200
+            return dict(lines=logs.tail(n), file=str(logs.path()))
         if method == "GET" and parts == ["texts"]:
             vid = int((q.get("variant_id") or ["0"])[0])
             rs = db.rows(c.execute(
@@ -717,19 +739,24 @@ def _auto_backup():
     while True:
         time.sleep(config.BACKUP_EVERY_HOURS * 3600)
         try:
-            db.backup("auto")
-        except Exception as e:  # noqa: BLE001
-            print("自动备份失败：", e)
+            log.info("自动备份：%s", db.backup("auto"))
+        except Exception:  # noqa: BLE001
+            log.exception("自动备份失败")
 
 
 def serve():
+    logs.setup()
     db.init()
     httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
+    # 日志里的启动摘要：不含任何口令和 key（终端里的提示另外打印，自动生成的管理口令只打印在终端）
+    log.info("启动：%s:%s，数据目录 %s，大模型 %s，读者口令%s，自动备份%s，访问日志%s", config.HOST, config.PORT, config.DATA_DIR,
+             config.LLM_MODEL if llm.enabled() else "未配置", "已设置" if config.PRIVATE else "未设置",
+             f"每 {config.BACKUP_EVERY_HOURS:g} 小时" if config.BACKUP_EVERY_HOURS > 0 else "关闭", "开" if config.ACCESS_LOG else "关")
     print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
     if config.ADMIN_TOKEN_GENERATED:
         print(f"管理口令（自动生成，存在 {config.DATA_DIR / '.admin_token'}；想自己定请在 .env 里设置 ADMIN_TOKEN）：{config.ADMIN_TOKEN}")
     print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
-    print(f"数据目录：{config.DATA_DIR}")
+    print(f"数据目录：{config.DATA_DIR}（日志在 {logs.path()}）")
     print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（任何能打开网站的人都能读）"))
     if config.BACKUP_EVERY_HOURS > 0:
         threading.Thread(target=_auto_backup, daemon=True).start()
