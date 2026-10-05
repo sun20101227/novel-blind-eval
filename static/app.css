@@ -37,7 +37,7 @@ button,input,textarea,select{font:inherit; color:inherit}
 .solid:disabled{opacity:.35; cursor:default}
 .link{background:none; border:0; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:.85rem}
 .danger{color:var(--bad)}
-input[type=text],input[type=password],input[type=number],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.45rem .6rem; font-size:.95rem}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.45rem .6rem; font-size:.95rem}
 textarea{resize:vertical; line-height:1.6}
 .mono{font-family:var(--mono); font-size:.85rem}
 
@@ -74,6 +74,13 @@ th{font-size:.8rem; color:var(--muted); font-weight:600}
 .pill{display:inline-block; font-size:.75rem; border-radius:999px; padding:0 .55rem; border:1px solid var(--rule); color:var(--muted)}
 .pill.human{border-color:var(--good); color:var(--good)}
 .pill.pending{border-color:var(--tie); color:var(--tie)}
+.pill.good{border-color:var(--good); color:var(--good)}
+.pill.bad{border-color:var(--bad); color:var(--bad)}
+/* 筛选条：一行，放在它管的内容上面 */
+.filters{display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; margin:0 0 .8rem}
+.filters input[type=search]{flex:1; min-width:12rem; width:auto}
+.filters select{width:auto}
+.filters .chip[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:var(--paper)}
 pre.prompt{white-space:pre-wrap; font-family:var(--sans); font-size:.88rem; background:var(--paper); border:1px solid var(--rule); border-radius:4px; padding:.6rem .7rem; margin:.3rem 0 .6rem; max-height:16rem; overflow:auto}
 #toast{position:fixed; left:50%; bottom:2rem; transform:translateX(-50%); background:var(--ink); color:var(--paper); padding:.55rem 1.1rem; border-radius:4px; z-index:30; max-width:90vw}
 dialog{border:1px solid var(--rule); background:var(--sheet); color:var(--ink); border-radius:6px; width:min(40rem,94vw); max-height:88vh; padding:1.1rem 1.3rem}

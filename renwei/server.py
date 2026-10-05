@@ -439,10 +439,13 @@ class Handler(BaseHTTPRequestHandler):
             h = llm.health(c)
             for v in vs:
                 v.update(h["variants"].get(v["id"], {}))
+                if v["kind"] == "prompt" and v["status"] == "approved":
+                    v["generation"] = llm.plan_brief(llm.generation_plan(c, v["id"], specs=h["specs"]))
             for p in prem:
                 p["n_stale"] = h["premises"].get(p["id"], 0)
-            jobs = db.rows(c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20").fetchall())
-            return dict(variants=vs, premises=prem, jobs=jobs, llm=llm.enabled(), model=config.LLM_MODEL)
+            return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL)
+        if method == "GET" and parts == ["jobs"]:
+            return dict(jobs=llm.job_rows(c))
         if method == "GET" and parts == ["texts"]:
             vid = int((q.get("variant_id") or ["0"])[0])
             rs = db.rows(c.execute(
@@ -480,13 +483,45 @@ class Handler(BaseHTTPRequestHandler):
             parent = b.get("parent_id")
             return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
                                                      parent_id=int(parent) if str(parent or "").isdigit() else None)}
-        if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate":
-            v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
-            need(v and v["kind"] == "prompt" and v["status"] == "approved", "只有已通过的提示词写法才能生成")
-            need(llm.enabled(v), "还没有配置大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），没法生成")
-            ids = b.get("premise_ids") or [r["id"] for r in c.execute("SELECT id FROM premises WHERE active=1")]
-            samples = max(1, min(int(b.get("samples") or 1), 5))
-            return {"ok": True, "job_id": llm.start_job(int(parts[1]), [int(x) for x in ids], samples)}
+        if method == "GET" and parts == ["generation"]:
+            try:
+                vid = int((q.get("variant_id") or ["0"])[0])
+                samples = int((q.get("samples") or ["1"])[0])
+                mode = (q.get("mode") or ["fill"])[0]
+                vids = [vid] if vid else [r["id"] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")]
+                return {"plans": [llm.generation_plan(c, i, samples=samples, mode=mode) for i in vids]}
+            except (ValueError, TypeError) as e:
+                raise ApiError(400, str(e)) from e
+        if method == "POST" and (parts == ["generate-all"] or
+                                 (len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate")):
+            try:
+                samples = int(b.get("samples", 1))
+                mode = b.get("mode", "fill")
+                ids = b.get("premise_ids")
+                need(ids is None or isinstance(ids, list), "情境编号须为列表")
+                ids = [int(x) for x in ids] if ids is not None else None
+                need(1 <= samples <= 5 and mode in ("fill", "extra"), "生成模式或篇数不对")
+                if parts != ["generate-all"]:
+                    job_id = llm.start_job(int(parts[1]), ids, samples, mode)
+                    return {"ok": True, "job_id": job_id, "total": llm.job_rows(c, "id=?", (job_id,))[0]["total"]}
+                need(mode == "fill", "批量生成只支持补齐")
+                jobs, skipped = [], []
+                vids = [r["id"] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")]
+                for vid in vids:
+                    plan = llm.generation_plan(c, vid, ids, samples, mode)
+                    if plan["running_job"] or not plan["configured"] or not (plan["total"] or plan["stale"]):
+                        skipped.append(dict(variant_id=vid, reason="进行中" if plan["running_job"] else
+                                            "模型未配置" if not plan["configured"] else "已齐全"))
+                        continue
+                    try:
+                        jobs.append(llm.start_job(vid, ids, samples, mode))
+                    except llm.JobRunning:
+                        skipped.append(dict(variant_id=vid, reason="进行中"))
+                return {"ok": True, "job_ids": jobs, "skipped": skipped}
+            except llm.JobRunning as e:
+                raise ApiError(409, str(e)) from e
+            except (ValueError, TypeError) as e:
+                raise ApiError(400, str(e)) from e
         if method == "POST" and parts == ["premises"]:
             text = clip(b.get("text"), 1000)
             need(text, "情境不能为空")

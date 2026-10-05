@@ -622,15 +622,6 @@ class FlowTest(unittest.TestCase):
         self.assertTrue(rated)
         self.assertFalse(any("ci" in v or "rank_range" in v for v in rated))
 
-    def wait_job(self, c, job_id):
-        for _ in range(200):
-            s, ov = c.call("GET", "/api/admin/overview", admin=True)
-            job = next(x for x in ov["jobs"] if x["id"] == job_id)
-            if job["status"] == "finished":
-                return job
-            time.sleep(0.1)
-        self.fail("生成任务没有结束")
-
     def test_9d_summarize_and_models(self):
         """读者偏好 → 总结成新写法；管理员编辑 / 复制写法；写法用自己的模型。"""
         c = Client(self.base)

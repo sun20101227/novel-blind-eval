@@ -9,12 +9,30 @@
 .tabs{display:flex; gap:.4rem; flex-wrap:wrap; margin:.5rem 0 1rem}
 .tabs button{border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.35rem .9rem; cursor:pointer}
 .tabs button[aria-current="true"]{background:var(--ink); color:var(--paper); border-color:var(--ink)}
+@media (max-width:640px){
+  .tabs{flex-wrap:nowrap; overflow-x:auto; padding-bottom:.25rem; margin-left:-1.25rem; margin-right:-1.25rem; padding-left:1.25rem; padding-right:1.25rem}
+  .tabs button{flex:none; white-space:nowrap}
+}
 .btns{display:flex; gap:.4rem; flex-wrap:wrap; align-items:center}
 .excerpt{font-family:var(--serif); font-size:.9rem; color:var(--muted); max-height:5.5em; overflow:hidden}
 .quotes div{margin:.2rem 0}
 .tagline{display:flex; gap:.35rem; flex-wrap:wrap; align-items:center; margin:.3rem 0}
 ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 .vstep{margin-bottom:.4rem}
+.vcard details{margin:.35rem 0}
+.vcard details > summary{cursor:pointer}
+.gen{display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin:.6rem 0; padding:.55rem 0; border-top:1px solid var(--rule); border-bottom:1px solid var(--rule)}
+.gen select{width:auto}
+.genhead{display:flex; gap:.6rem 1rem; align-items:center; flex-wrap:wrap}
+.genhead .big{font-size:1.25rem}
+.jobbar{display:inline-flex; gap:.5rem; align-items:center; flex:1; min-width:12rem}
+.job .jobbar{flex:0 1 24rem}
+.job{padding:.7rem 1.15rem}
+.prog{flex:1; min-width:6rem; height:6px; background:var(--pick-soft); border-radius:3px; display:flex; gap:2px; overflow:hidden}
+.prog i{display:block; height:100%; background:var(--pick); border-radius:3px; transition:width .4s ease}
+.prog i.fail{background:var(--bad)}
+table.plan td, table.plan th{padding:.35rem .45rem}
+.dim{opacity:.55}
 </style>
 </head>
 <body>
@@ -51,6 +69,14 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
   </div>
   <div class="btns"><button type="button" class="solid" id="vSave">保存</button><button type="button" class="ghost" id="vCancel">取消</button></div>
 </dialog>
+<dialog id="genDlg">
+  <h2 style="margin-top:0">一键补齐</h2>
+  <p class="meta" style="margin-top:0">每个启用的情境，给每种写法补到 1 篇在测的文章；过期的文章（情境改过、出题规则变了）先作废再重写。
+    调用次数是正常情况下的估计，不含失败重试。</p>
+  <div class="scroll" id="genList"></div>
+  <div class="btns" style="justify-content:flex-end; margin-top:.8rem"><button type="button" class="ghost" id="genCancel">取消</button>
+    <button type="button" class="solid" id="genGo">开始补齐</button></div>
+</dialog>
 <script src="/static/app.js"></script>
 <script>
 header("");
@@ -67,44 +93,167 @@ async function load(){
   OV = ov;
   $("#login").hidden = true; $("#panel").hidden = false;
   $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：不能自动生成文章（在 .env 里设置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重启）";
-  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
+  paintTabs();
   await render();
+  watchJobs();
+}
+function paintTabs(){
+  const n = OV.jobs.filter(j => j.status === "running").length;
+  $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}${k === "jobs" && n ? `（${n} 个进行中）` : ""}</button>`).join("");
 }
 function render(){
   VIEW++;
   const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
   return f();
 }
+// 重新拉概览：只重画写法和任务两页（别的页有输入框，重画会丢掉正在填的内容）
+async function refresh(){
+  OV = await aapi("/api/admin/overview");
+  paintTabs();
+  if(tab === "variants" || tab === "jobs") await render();
+  watchJobs();
+}
+
+/* ---------- 生成：补齐、任务进度 ---------- */
+let JOBPOLL = null;
+const GENSEL = {};                              // 每种写法选的补齐目标，"fill:1" = 补到每个情境 1 篇，"extra:1" = 每个情境再加 1 篇
+const vname = id => (OV.variants.find(v => v.id === id) || {}).name || "#" + id;
+const when = iso => iso ? new Date(iso).toLocaleString("zh-CN", {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
+// 任务用了多久：进行中的算到现在
+function took(j){
+  const s = Math.max(0, ((j.status === "running" ? Date.now() : new Date(j.updated_at)) - new Date(j.created_at)) / 1000);
+  return s < 90 ? `${Math.round(s)} 秒` : s < 5400 ? `${Math.round(s / 60)} 分钟` : `${(s / 3600).toFixed(1)} 小时`;
+}
+const runningJob = vid => OV.jobs.find(j => j.variant_id === vid && j.status === "running");
+// 按选的目标算缺口：have 是“已有 k 篇在测文章的情境有几个”
+function need(g, sel){
+  const [mode, target] = sel.split(":");
+  const n = mode === "extra" ? g.premises * +target
+    : Object.entries(g.have).reduce((s, [k, c]) => s + Math.max(0, +target - +k) * c, 0);
+  return {mode, target: +target, n, calls: n * g.steps};
+}
+function jobBar(j){
+  const w = x => (j.total ? x / j.total * 100 : 0).toFixed(1) + "%";
+  return `<span class="jobbar" data-job="${j.id}"><span class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="${j.total}" aria-valuenow="${j.done + j.failed}">` +
+    (j.done ? `<i style="width:${w(j.done)}"></i>` : "") + (j.failed ? `<i class="fail" style="width:${w(j.failed)}"></i>` : "") +
+    `</span><span class="meta">${j.done + j.failed} / ${j.total}${j.failed ? `（失败 ${j.failed}）` : ""}</span></span>`;
+}
+function paintJobs(){
+  for(const el of document.querySelectorAll("[data-job]")){
+    const j = OV.jobs.find(x => String(x.id) === el.dataset.job);
+    if(j) el.outerHTML = jobBar(j);
+  }
+}
+function watchJobs(){
+  clearTimeout(JOBPOLL);
+  if(!OV || !OV.jobs.some(j => j.status === "running")) return;
+  JOBPOLL = setTimeout(async () => {
+    const ids = () => OV.jobs.filter(j => j.status === "running").map(j => j.id).join();
+    const before = ids();
+    try{
+      OV.jobs = (await aapi("/api/admin/jobs")).jobs;
+      if(ids() !== before){ await refresh(); return; }     // 有任务结束了：缺口数字跟着变，整页重画
+      paintJobs();
+    }catch(e){}
+    watchJobs();
+  }, 2500);
+}
+function genRow(v){
+  const g = v.generation;
+  if(!g) return "";
+  const job = runningJob(v.id);
+  if(job) return `<div class="gen" data-genrow="${v.id}"><span>生成中</span>${jobBar(job)}<button class="link" data-tab="jobs">看任务</button></div>`;
+  const sel = GENSEL[v.id] || "fill:1", x = need(g, sel), last = OV.jobs.find(j => j.variant_id === v.id);
+  const opts = [["fill:1", "补到每个情境 1 篇"], ["fill:2", "补到每个情境 2 篇"], ["fill:3", "补到每个情境 3 篇"], ["extra:1", "每个情境再加 1 篇"]];
+  const todo = x.n || (g.stale && x.mode === "fill");
+  const label = x.n ? `生成 ${x.n} 篇 · 约 ${x.calls} 次调用` : `作废 ${g.stale} 篇过期文章`;
+  const why = !OV.llm || !g.configured ? "大模型没配置好" : "";
+  return `<div class="gen" data-genrow="${v.id}">
+    <span>${!g.premises ? "还没有启用的情境" : x.mode === "extra" ? `每个情境再加 ${x.target} 篇` : x.n ? `缺 <b>${x.n}</b> 篇` : "都补齐了"}</span>
+    ${g.stale ? `<span class="pill pending" title="情境改过或出题规则变了，这些文章是按旧题目写的；补齐时先作废，再按新题目重写">${g.stale} 篇过期</span>` : ""}
+    ${last && last.status === "interrupted" ? '<span class="pill pending" title="服务重启或命令行被关掉，任务断了。点补齐会接着生成还缺的">上次任务中断了</span>' : ""}
+    <span class="grow"></span>
+    <select data-gensel="${v.id}" aria-label="补齐目标">${opts.map(([k, l]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${l}</option>`).join("")}</select>
+    ${todo ? `<button class="ghost" data-gen="${v.id}" ${why ? `disabled title="${why}"` : ""}>${label}</button>` : ""}</div>`;
+}
+function genSummary(){
+  const gs = OV.variants.filter(v => v.generation);
+  if(!gs.length) return "";
+  const todo = gs.filter(v => !runningJob(v.id) && v.generation.configured && (v.generation.total || v.generation.stale));
+  const sum = k => todo.reduce((s, v) => s + v.generation[k], 0);
+  const run = OV.jobs.filter(j => j.status === "running");
+  return `<div class="card genhead">
+    <div class="grow"><div class="meta">补齐：每个启用的情境，每种写法有 1 篇在测文章</div>
+      <div>${sum("total") ? `${todo.length} 种写法共缺 <b class="big">${sum("total")}</b> 篇，约 ${sum("calls")} 次模型调用${run.length ? "（不含正在生成的）" : ""}`
+        : run.length ? "其余写法都补齐了" : todo.length ? "没有缺的" : "所有写法都补齐了"}${sum("stale") ? `；${sum("stale")} 篇过期文章会先作废` : ""}</div>
+      ${run.length ? `<div class="meta">正在生成：${run.map(j => `${esc(vname(j.variant_id))} ${j.done + j.failed}/${j.total}`).join(" · ")}</div>` : ""}</div>
+    <button class="solid" id="genAll" ${todo.length && OV.llm ? "" : "disabled"}>一键补齐…</button></div>`;
+}
+function openGenAll(){
+  const rows = OV.variants.filter(v => v.generation).map(v => {
+    const g = v.generation;
+    const skip = runningJob(v.id) ? "正在生成，跳过" : !g.configured ? "模型没配置好，跳过" : !(g.total || g.stale) ? "已齐全" : "";
+    return `<tr class="${skip ? "dim" : ""}"><td>${esc(v.name)}</td><td class="num">${skip ? "—" : g.total}</td><td class="num">${skip ? "—" : g.calls}</td>
+      <td class="num">${skip || !g.stale ? "—" : g.stale}</td><td class="meta">${skip}</td></tr>`;
+  });
+  const todo = OV.variants.filter(v => v.generation && !runningJob(v.id) && v.generation.configured && (v.generation.total || v.generation.stale));
+  const sum = k => todo.reduce((s, v) => s + v.generation[k], 0);
+  $("#genList").innerHTML = `<table class="plan"><thead><tr><th>写法</th><th class="num">生成</th><th class="num">约调用</th><th class="num">作废过期</th><th></th></tr></thead>
+    <tbody>${rows.join("")}</tbody><tfoot><tr><th>合计</th><th class="num">${sum("total")}</th><th class="num">${sum("calls")}</th><th class="num">${sum("stale") || "—"}</th><th></th></tr></tfoot></table>`;
+  $("#genGo").disabled = !todo.length;
+  $("#genDlg").showModal();
+}
 // AI 文章的生成质量：过期（情境或出题规则变了）、写短（不到目标字数七成）、续写时平均写到目标字数的几成
-function health(v){
+function health(v, withStale = true){
   const out = [];
-  if(v.n_stale) out.push(`<span class="pill pending" title="情境或出题规则变了，这些文章是按旧题目写的。补齐时会自动重写并作废旧的">过期 ${v.n_stale}</span>`);
+  if(v.n_stale && withStale) out.push(`<span class="pill pending" title="情境或出题规则变了，这些文章是按旧题目写的。补齐时会自动重写并作废旧的">过期 ${v.n_stale}</span>`);
   if(v.n_short) out.push(`<span class="pill pending" title="写到的字数不到目标的七成">写短 ${v.n_short}</span>`);
   if(v.len_ratio !== null && v.len_ratio !== undefined) out.push(`<span class="meta" title="续写情境里，实际字数 ÷ 真人这一章的字数">字数比 ${v.len_ratio.toFixed(2)}</span>`);
   return out.join(" ");
 }
+const VF = {status: "all", q: ""}, OPEN = new Set();   // 写法列表的筛选；展开着的提示词（重画后保持展开）
+const VST = {pending: ["待审核", "pending"], approved: ["已通过", ""], rejected: ["已拒绝", ""]};
 function rVariants(){
-  const st = {pending: '<span class="pill pending">待审核</span>', approved: '<span class="pill">已通过</span>', rejected: '<span class="pill">已拒绝</span>'};
-  const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
-  $("#body").innerHTML = vs.map(v => `<div class="card" id="v${v.id}">
-    <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
+  const n = s => OV.variants.filter(v => s === "all" || v.status === s).length;
+  $("#body").innerHTML = genSummary() + `<div class="filters" role="toolbar" aria-label="筛选写法">
+      ${[["all", "全部"], ["pending", "待审核"], ["approved", "已通过"], ["rejected", "已拒绝"]].map(([k, l]) =>
+        `<button class="chip" data-vf="${k}" aria-pressed="${VF.status === k}">${l} ${n(k)}</button>`).join("")}
+      <input type="search" id="vq" placeholder="搜名字、作者、说明" value="${esc(VF.q)}" aria-label="搜索写法"></div>
+    <div id="vlist"></div>`;
+  paintVariants();
+}
+function paintVariants(){
+  const q = VF.q.trim().toLowerCase();
+  const vs = OV.variants.filter(v => (VF.status === "all" || v.status === VF.status) &&
+      (!q || [v.name, v.author, v.description, "#" + v.id].join(" ").toLowerCase().includes(q)))
+    .sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
+  $("#vlist").innerHTML = vs.map(variantCard).join("") || '<p class="meta">没有符合条件的写法。</p>';
+}
+function variantCard(v){
+  const [sl, sc] = VST[v.status];
+  const parts = [v.system_prompt && "身份", v.pre_steps?.length && `${v.pre_steps.length} 个前置步骤`, v.final_prefix && "正文前的话",
+                 v.post_steps?.length && `${v.post_steps.length} 步修改`].filter(Boolean);
+  const prompt = [v.system_prompt && `<div class="meta">身份 / 系统提示词</div><pre class="prompt">${esc(v.system_prompt)}</pre>`,
+    ...(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`),
+    v.final_prefix && `<div class="meta">写正文前的话</div><pre class="prompt">${esc(v.final_prefix)}</pre>`,
+    ...(v.post_steps || []).map((s, i) => `<div class="meta">写完后的修改 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`)].filter(Boolean).join("");
+  const open = v.status === "pending" || OPEN.has(v.id);       // 待审核的默认展开，方便看完再通过
+  return `<div class="card vcard" id="v${v.id}">
+    <div class="btns"><b>${esc(v.name)}</b> <span class="pill ${sc}">${sl}</span> <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
       <span class="meta">#${v.id} · 文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}${v.model || v.base_url ? " · 模型 " + esc(v.model || OV.model) + (v.base_url ? " @ " + esc(v.base_url) : "") : ""}</span>
-      ${health(v)}</div>
-    <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
-    ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
-    ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
-    ${v.final_prefix ? `<div class="meta">写正文前的话</div><pre class="prompt">${esc(v.final_prefix)}</pre>` : ""}
-    ${(v.post_steps || []).map((s, i) => `<div class="meta">写完后的修改 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
+      ${health(v, !v.generation)}</div>
+    ${v.description ? `<p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>` : ""}
+    ${v.kind === "prompt" ? `<details data-open="${v.id}" ${open ? "open" : ""}><summary class="meta">提示词：${parts.join(" + ") || "全部空着，直接给写作任务"}</summary>${prompt}</details>` : ""}
+    ${v.kind === "prompt" && v.status === "approved" ? genRow(v) : ""}
     <div class="btns">
-      ${v.kind !== "human" && v.status !== "approved" ? `<button class="solid" data-st="approved" data-id="${v.id}">通过</button>` : ""}
-      ${v.kind !== "human" && v.status !== "rejected" ? `<button class="ghost" data-st="rejected" data-id="${v.id}">拒绝</button>` : ""}
-      ${v.kind === "prompt" && v.status === "approved" ? `<button class="ghost" data-gen="${v.id}">为所有情境生成</button>
-        <select data-samples="${v.id}" style="width:auto"><option value="1">每个情境 1 篇</option><option value="2">2 篇</option><option value="3">3 篇</option></select>
-        <button class="ghost" data-draft="${v.id}" ${OV.llm ? "" : "disabled"} title="把读者的划线、标签和备注交给大模型，起草一版改进的写法（存成待审核）">AI 起草改进版</button>` : ""}
+      ${v.kind !== "human" && v.status === "pending" ? `<button class="solid" data-st="approved" data-id="${v.id}">通过</button><button class="ghost" data-st="rejected" data-id="${v.id}">拒绝</button>` : ""}
+      ${v.kind !== "human" && v.status === "rejected" ? `<button class="ghost" data-st="approved" data-id="${v.id}">重新通过</button>` : ""}
+      ${v.kind === "prompt" && v.status === "approved" ? `<button class="ghost" data-draft="${v.id}" ${OV.llm ? "" : "disabled"} title="把读者的划线、标签和备注交给大模型，起草一版改进的写法（存成待审核）">AI 起草改进版</button>` : ""}
       <button class="link" data-view="${v.id}">看文章</button>
       ${v.kind !== "human" ? `<button class="link" data-edit="${v.id}">编辑</button>` : ""}
       ${v.kind === "prompt" ? `<button class="link" data-copy="${v.id}">复制为新写法</button>` : ""}
-    </div></div>`).join("");
+      ${v.kind !== "human" && v.status === "approved" ? `<span class="grow"></span><button class="link danger" data-st="rejected" data-id="${v.id}" title="不再发给读者、不进排行榜；可以随时重新通过">下架</button>` : ""}
+    </div></div>`;
 }
 const sc = v => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(2);
 async function rPrefs(){
@@ -205,10 +354,15 @@ function rPremises(){
         <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
 }
 function rJobs(){
-  const name = id => (OV.variants.find(v => v.id === id) || {}).name || "#" + id;
-  $("#body").innerHTML = `<p><button class="ghost" id="refresh">刷新</button></p>` + (OV.jobs.map(j => `<div class="card">
-    <b>${esc(name(j.variant_id))}</b> <span class="pill">${j.status === "running" ? "进行中" : "已结束"}</span>
-    <span class="meta">共 ${j.total} 篇，完成 ${j.done}，失败 ${j.failed}${j.message ? "（" + esc(j.message) + "）" : ""} · ${esc(j.created_at)}</span></div>`).join("") || '<p class="meta">还没有生成任务。</p>');
+  const st = {running: ["进行中", "pending"], finished: ["已完成", "good"], interrupted: ["已中断", "pending"]};
+  $("#body").innerHTML = `<p class="meta">最近 20 个任务。进行中的任务每隔几秒自动刷新。</p>` + (OV.jobs.map(j => {
+    const [label, cls] = j.status === "finished" && j.failed ? (j.done ? ["部分失败", "bad"] : ["失败", "bad"]) : st[j.status] || [j.status, ""];
+    return `<div class="card job"><div class="btns"><b>${esc(vname(j.variant_id))}</b><span class="pill ${cls}">${label}</span>
+        <span class="meta">#${j.id} · ${when(j.created_at)} · ${j.status === "running" ? "已运行" : "用时"} ${took(j)}</span><span class="grow"></span>
+        ${j.total ? jobBar(j) : '<span class="meta">没有缺的文章，这次没生成</span>'}</div>
+      ${j.message ? `<p class="meta" style="margin:.4rem 0 0">最后一次出错：${esc(j.message)}</p>` : ""}
+      ${j.status === "interrupted" ? '<p class="meta" style="margin:.4rem 0 0">任务中断了（服务重启或命令行被关掉）。到「写法」里点补齐，会接着生成还缺的。</p>' : ""}</div>`;
+  }).join("") || '<p class="meta">还没有生成任务。</p>');
 }
 async function rBanned(){
   const my = ++VIEW;
@@ -236,11 +390,27 @@ document.addEventListener("click", async e => {
     if(b.dataset.tab){ tab = b.dataset.tab; await load(); return; }
     if(b.dataset.st){ await aapi(`/api/admin/variants/${b.dataset.id}/status`, {method:"POST", body:{status:b.dataset.st}}); toast("已更新"); await load(); return; }
     if(b.dataset.gen){
-      const samples = +document.querySelector(`[data-samples="${b.dataset.gen}"]`).value;
-      const r = await aapi(`/api/admin/variants/${b.dataset.gen}/generate`, {method:"POST", body:{samples}});
-      toast(`已开始生成（任务 #${r.job_id}），可以在「生成任务」里看进度`, 4000); return;
+      const x = need(OV.variants.find(v => String(v.id) === b.dataset.gen).generation, GENSEL[b.dataset.gen] || "fill:1");
+      b.disabled = true;
+      try{
+        const r = await aapi(`/api/admin/variants/${b.dataset.gen}/generate`, {method:"POST", body:{samples:x.target, mode:x.mode}});
+        toast(r.total ? `已开始生成 ${r.total} 篇（任务 #${r.job_id}），进度就显示在这里` : "过期文章已作废，没有缺的", 4000);
+      }finally{ await refresh(); }
+      return;
     }
-    if(b.dataset.view){ tab = "texts"; $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join(""); rTexts(b.dataset.view); return; }
+    if(b.dataset.vf){ VF.status = b.dataset.vf; document.querySelectorAll("[data-vf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintVariants(); return; }
+    if(b.id === "genAll"){ openGenAll(); return; }
+    if(b.id === "genCancel"){ $("#genDlg").close(); return; }
+    if(b.id === "genGo"){
+      b.disabled = true;
+      try{
+        const r = await aapi("/api/admin/generate-all", {method:"POST", body:{}});
+        $("#genDlg").close();
+        toast(r.job_ids.length ? `已开始 ${r.job_ids.length} 个生成任务，进度显示在每种写法下面` : "没有要补的", 4000);
+      }finally{ b.disabled = false; await refresh(); }
+      return;
+    }
+    if(b.dataset.view){ tab = "texts"; paintTabs(); rTexts(b.dataset.view); return; }
     if(b.dataset.act){ await aapi(`/api/admin/texts/${b.dataset.act}/active`, {method:"POST", body:{active:+b.dataset.to}}); rTexts($("#tv").value); return; }
     if(b.dataset.pact){ await aapi(`/api/admin/premises/${b.dataset.pact}/active`, {method:"POST", body:{active:+b.dataset.to}}); await load(); return; }
     if(b.id === "addP"){ await aapi("/api/admin/premises", {method:"POST", body:{text:$("#np").value, genre:$("#ng").value}}); toast("已添加"); await load(); return; }
@@ -282,6 +452,19 @@ document.addEventListener("click", async e => {
     }
   }catch(err){ toast(err.message, 4000); if(/口令/.test(err.message)){ $("#login").hidden = false; $("#panel").hidden = true; } }
 });
+document.addEventListener("change", e => {
+  const s = e.target.closest("[data-gensel]"); if(!s) return;
+  GENSEL[s.dataset.gensel] = s.value;
+  const v = OV.variants.find(x => String(x.id) === s.dataset.gensel);
+  document.querySelector(`[data-genrow="${v.id}"]`).outerHTML = genRow(v);
+  document.querySelector(`[data-gensel="${v.id}"]`)?.focus();
+});
+document.addEventListener("input", e => { if(e.target.id === "vq"){ VF.q = e.target.value; paintVariants(); } });
+// 记住哪些写法的提示词是展开的，重画列表后保持原样（toggle 事件不冒泡，所以在捕获阶段听）
+document.addEventListener("toggle", e => {
+  const id = e.target.dataset?.open; if(!id) return;
+  e.target.open ? OPEN.add(+id) : OPEN.delete(+id);
+}, true);
 if(TOKEN) load().catch(() => {});
 </script>
 </body>

@@ -12,7 +12,9 @@ import re
 import threading
 import time
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
 from . import config, db, textutil
 
@@ -29,6 +31,10 @@ class Blocked(Exception):
 
 class LLMError(Exception):
     pass
+
+
+class JobRunning(ValueError):
+    """同一写法的任务还在执行，拒绝重复排队。"""
 
 
 def endpoint(variant=None):
@@ -173,24 +179,99 @@ def health(c):
     return dict(variants=by_v, premises=by_p, specs=specs)
 
 
-def start_job(variant_id, premise_ids, samples=1):
-    """后台生成：这种写法 × 每个情境 × samples 篇。"""
+HEARTBEAT = 30      # 任务运行时每隔这么多秒更新一次 updated_at
+JOB_STALE = 120     # 进行中的任务超过这么多秒没更新，就当它已经中断（服务重启、命令行被关掉）
+
+
+def _ago(seconds):
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def job_rows(c, where="1=1", args=(), limit=20):
+    """生成任务列表，新的在前。进行中但很久没心跳的显示为 interrupted（已中断），点补齐就能接着生成。"""
+    return db.rows(c.execute(
+        "SELECT id, variant_id, total, done, failed, message, created_at, updated_at, "
+        "CASE WHEN status='running' AND updated_at<? THEN 'interrupted' ELSE status END AS status "
+        f"FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (_ago(JOB_STALE), *args, limit)))
+
+
+def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", specs=None):
+    """只读预览：fill 补到 samples 篇，extra 额外生成 samples 篇；只计算启用的情境，只把在测（上线）的文章算作已有。
+    过期文章不算已有篇数，开始补齐时会作废。调用数是正常情况下的估计，不含重试。specs 是算好的出题指纹，可以不给。"""
+    if mode not in ("fill", "extra") or not isinstance(samples, int) or not 1 <= samples <= 5:
+        raise ValueError("生成模式须为 fill / extra，每个情境的篇数须为 1–5")
+    v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
+    if not v or v["kind"] != "prompt" or v["status"] != "approved":
+        raise ValueError("只有已通过的提示词写法才能生成")
+    prem = db.rows(c.execute("SELECT * FROM premises WHERE active=1 ORDER BY id"))
+    if premise_ids is not None:
+        wanted = set(premise_ids)
+        prem = [p for p in prem if p["id"] in wanted]
+    specs = {p["id"]: (specs or {}).get(p["id"]) or spec(p) for p in prem}
+    have = {p["id"]: 0 for p in prem}
+    stale = 0
+    for t in c.execute("SELECT premise_id,spec,active FROM texts WHERE variant_id=? AND archived=0", (variant_id,)):
+        pid = t["premise_id"]
+        if pid not in specs:
+            continue
+        if t["spec"] != specs[pid]:
+            stale += 1
+        elif t["active"]:
+            have[pid] += 1
+    items = [dict(id=p["id"], existing=have[p["id"]], spec=specs[p["id"]],
+                  needed=samples if mode == "extra" else max(0, samples - have[p["id"]])) for p in prem]
+    total = sum(p["needed"] for p in items)
+    steps = 1 + len(v.get("pre_steps") or []) + len(v.get("post_steps") or [])
+    running = c.execute("SELECT id FROM jobs WHERE variant_id=? AND status='running' AND updated_at>=? ORDER BY id LIMIT 1",
+                        (variant_id, _ago(JOB_STALE))).fetchone()
+    return dict(variant_id=variant_id, name=v["name"], mode=mode, samples=samples, total=total, steps=steps,
+                calls=total * steps, stale=stale, premises=items, running_job=running["id"] if running else None,
+                configured=enabled(v))
+
+
+def plan_brief(plan):
+    """管理页用的简表：不带逐个情境的明细，只带“已有 k 篇的情境有几个”，页面上换目标篇数时自己算缺口。"""
+    have = Counter(p["existing"] for p in plan["premises"])
+    return {**{k: plan[k] for k in ("total", "calls", "steps", "stale", "running_job", "configured")},
+            "premises": len(plan["premises"]), "have": {str(k): n for k, n in sorted(have.items())}}
+
+
+def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
+    """检查任务、计算缺口、作废旧文章和创建任务在同一事务内完成，重复请求不会重复调用模型。"""
     with db.write(), db.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        # 很久没心跳的“进行中”任务其实已经断了（服务重启、命令行被关掉），标成已中断，不再挡着补齐
+        c.execute("UPDATE jobs SET status='interrupted' WHERE status='running' AND updated_at<?", (_ago(JOB_STALE),))
+        plan = generation_plan(c, variant_id, premise_ids, samples, mode)
+        if plan["running_job"] is not None:
+            raise JobRunning(f"已有任务 #{plan['running_job']} 在进行中，请等完成后再补齐")
+        if plan["total"] and not plan["configured"]:
+            raise ValueError("还没有配置大模型，没法生成")
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
-        prem = db.rows(c.execute(f"SELECT * FROM premises WHERE id IN ({','.join('?' * len(premise_ids))})", premise_ids).fetchall()) if premise_ids else []
-        jobs = [(p, k) for p in prem for k in range(samples)]
+        prem = {p["id"]: dict(p) for p in c.execute("SELECT * FROM premises WHERE active=1")}
+        jobs = [(prem[p["id"]], k) for p in plan["premises"] for k in range(p["needed"])]
+        for p in plan["premises"]:
+            c.execute("UPDATE texts SET archived=1, active=0 WHERE variant_id=? AND premise_id=? "
+                      "AND archived=0 AND spec!=?", (variant_id, p["id"], p["spec"]))
         cur = c.execute("INSERT INTO jobs(variant_id,status,total,created_at,updated_at) VALUES(?,?,?,?,?)",
-                        (variant_id, "running", len(jobs), db.now(), db.now()))
+                        (variant_id, "running" if jobs else "finished", len(jobs), db.now(), db.now()))
         job_id = cur.lastrowid
+    if not jobs:
+        return job_id
 
     def one(item):
         p, _ = item
         try:
             ex, full, short = generate(v, p)
             with db.write(), db.connect() as c:
+                # 生成途中情境被改过或停用时，保留结果供检查，但不能放回阅读池。
+                current = c.execute("SELECT * FROM premises WHERE id=?", (p["id"],)).fetchone()
+                outdated = not current or not current["active"] or spec(dict(current)) != spec(p)
                 c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,created_at) "
                           "VALUES(?,?,?,?,?,?,?,?,?)",
                           (p["id"], variant_id, ex, full, endpoint(v)["model"], textutil.nchars(full), int(short), spec(p), db.now()))
+                if outdated:
+                    c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 c.execute("UPDATE jobs SET done=done+1, updated_at=? WHERE id=?", (db.now(), job_id))
         except Exception as e:  # noqa: BLE001
             with db.write(), db.connect() as c:
@@ -198,12 +279,28 @@ def start_job(variant_id, premise_ids, samples=1):
                 c.execute("UPDATE jobs SET failed=failed+1, message=?, updated_at=? WHERE id=?", (msg, db.now(), job_id))
 
     def run():
-        with ThreadPoolExecutor(max_workers=max(1, config.LLM_CONCURRENCY)) as ex:
-            list(ex.map(one, jobs))
-        with db.write(), db.connect() as c:
-            c.execute("UPDATE jobs SET status='finished', updated_at=? WHERE id=?", (db.now(), job_id))
+        stop = threading.Event()
 
-    threading.Thread(target=run, daemon=True).start()
+        def beat():                                   # 心跳：证明任务还活着，见 JOB_STALE
+            while not stop.wait(HEARTBEAT):
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE jobs SET updated_at=? WHERE id=? AND status='running'", (db.now(), job_id))
+
+        threading.Thread(target=beat, daemon=True).start()
+        try:
+            with ThreadPoolExecutor(max_workers=max(1, config.LLM_CONCURRENCY)) as ex:
+                list(ex.map(one, jobs))
+        finally:
+            stop.set()
+            with db.write(), db.connect() as c:
+                c.execute("UPDATE jobs SET status='finished', updated_at=? WHERE id=?", (db.now(), job_id))
+
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE jobs SET status='finished',failed=total,message=? WHERE id=?", ("任务未能启动，请重新补齐", job_id))
+        raise
     return job_id
 
 

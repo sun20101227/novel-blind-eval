@@ -8,6 +8,8 @@
   python run.py backup                  立即备份数据库到 <数据目录>/backups/
   python run.py export                  导出完整数据到 <数据目录>/exports/
   python run.py info                    查看数据目录、配置和数据量
+  python run.py generate --dry-run      预览所有写法的缺口和模型调用次数
+  python run.py generate --variant 名字 补齐指定写法，等待生成完成
 """
 import argparse
 import os
@@ -20,7 +22,7 @@ for s in (sys.stdout, sys.stderr):        # Windows 下重定向输出时中文�
         pass
 
 ap = argparse.ArgumentParser(description="人味擂台", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info"])
+ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info", "generate"])
 ap.add_argument("files", nargs="*", help="import / export-train：小说 txt 文件")
 ap.add_argument("--port", type=int)
 ap.add_argument("--host")
@@ -34,6 +36,10 @@ ap.add_argument("--no-beats", action="store_true", help="export-train：不让�
 ap.add_argument("--min-judges", type=int, default=2, help="export-train：擂台文章至少被读几次才用")
 ap.add_argument("--margin", type=float, default=0.5, help="export-train：DPO 配对至少差多少读者综合分")
 ap.add_argument("--min-human", type=float, default=0.5, help="export-train：AI 文章像人分至少多少才拿来蒸馏")
+ap.add_argument("--variant", help="generate：写法的名字或编号；不填则补齐所有已通过的提示词写法")
+ap.add_argument("--dry-run", action="store_true", help="generate：只预览，不生成、不作废旧文章")
+ap.add_argument("--samples", type=int, choices=range(1, 6), default=1, help="generate：每个情境补到几篇（1–5）")
+ap.add_argument("--mode", choices=["fill", "extra"], default="fill", help="generate：fill 补齐 / extra 额外生成")
 a = ap.parse_args()
 if a.port:
     os.environ["PORT"] = str(a.port)
@@ -52,6 +58,41 @@ if a.cmd == "import":
 elif a.cmd == "export-train":
     from renwei import trainset
     trainset.run(a.files, a.max_chapters, not a.no_beats, a.min_judges, a.margin, a.min_human)
+elif a.cmd == "generate":
+    import time
+    from renwei import llm
+    db.init()
+    with db.connect() as c:
+        vs = list(c.execute("SELECT id,name FROM variants WHERE kind='prompt' AND status='approved' ORDER BY id"))
+        if a.variant:
+            vs = [v for v in vs if v["name"] == a.variant or str(v["id"]) == a.variant]
+        if not vs:
+            ap.error("没有找到已通过的提示词写法")
+        plans = [llm.generation_plan(c, v["id"], samples=a.samples, mode=a.mode) for v in vs]
+    for p in plans:
+        print(f"#{p['variant_id']} {p['name']}：生成 {p['total']} 篇，约 {p['calls']} 次模型调用，作废 {p['stale']} 篇过期文章"
+              + (f"；任务 #{p['running_job']} 进行中" if p["running_job"] else ""))
+    print(f"合计 {sum(p['total'] for p in plans)} 篇，约 {sum(p['calls'] for p in plans)} 次调用（不含重试）")
+    if not a.dry_run:
+        jobs, failed = [], False
+        for p in plans:
+            try:
+                jobs.append(llm.start_job(p["variant_id"], samples=a.samples, mode=a.mode))
+            except ValueError as e:
+                print(f"#{p['variant_id']}：{e}", file=sys.stderr)
+                failed = True
+        while jobs:
+            with db.connect() as c:
+                states = [dict(c.execute("SELECT * FROM jobs WHERE id=?", (j,)).fetchone()) for j in jobs]
+            for j in states:
+                if j["status"] != "running":
+                    print(f"任务 #{j['id']}：成功 {j['done']} 篇，失败 {j['failed']} 篇" + (f"；{j['message']}" if j["message"] else ""))
+                    failed = failed or j["failed"] > 0 or j["done"] + j["failed"] < j["total"]
+                    jobs.remove(j["id"])
+            if jobs:
+                time.sleep(0.2)
+        if failed:
+            sys.exit(1)
 elif a.cmd == "backup":
     db.init()
     print("已备份到", db.backup("manual"))
