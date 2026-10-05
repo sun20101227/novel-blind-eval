@@ -566,11 +566,62 @@ class FlowTest(unittest.TestCase):
     def test_9c_bradley_terry(self):
         from renwei import arena
         games = [("A", "B", 1.0)] * 80 + [("A", "B", 0.0)] * 20 + [("B", "H", 0.5)] * 50
-        r = arena.to_rating(arena.fit_bt(games, {"A", "B", "H"}), "H")
+        r = arena.to_rating(arena.fit_bt(arena.tally(games), {"A", "B", "H"}), "H")
         self.assertAlmostEqual(r["H"], 1000, delta=0.01)
         self.assertGreater(r["A"], r["B"])
         self.assertAlmostEqual(arena.win_prob(r["A"], r["B"]), 0.8, delta=0.03)   # 和实际胜率一致
         self.assertAlmostEqual(r["B"], 1000, delta=15)                            # 和真人打平 → 接近 1000
+
+    def test_9c2_ci_by_reader(self):
+        """第 3 项：范围按读者抽样。口味相反的两个人投再多票也分不出高下；30 个口味一致的人能分出；1 万票 2 秒内。"""
+        from renwei import arena
+        players = {"A", "B", "H"}
+
+        def tables(votes):                       # {读者: [(i, j, s)]} → {读者: 汇总表}
+            return {k: arena.tally(v) for k, v in votes.items()}
+
+        # 两个口味完全相反的读者，各投 100 票：按票抽样的范围很窄，按读者抽样的范围应该跨过对方的分数
+        votes = {"p1": [("A", "B", 1.0)] * 100 + [("A", "H", 0.5)] * 20,
+                 "p2": [("A", "B", 0.0)] * 100 + [("B", "H", 0.5)] * 20}
+        boots, _ = arena.bootstrap_by_reader(tables(votes), players, "H")
+        a, b = sorted(boots["A"]), sorted(boots["B"])
+        self.assertLess(a[int(0.025 * len(a))], b[int(0.975 * len(b)) - 1])   # A 的下限低于 B 的上限：分不出高下
+        # 30 个口味一致的读者：范围正常收窄，A 明显领先
+        votes = {f"q{i}": [("A", "B", 1.0)] * 7 + [("A", "B", 0.0)] * 3 + [("B", "H", 0.5)] * 4 for i in range(30)}
+        boots, ranks = arena.bootstrap_by_reader(tables(votes), players, "H")
+        a, b = sorted(boots["A"]), sorted(boots["B"])
+        self.assertGreater(a[int(0.025 * len(a))], b[int(0.975 * len(b)) - 1])
+        self.assertLess(a[-1] - a[0], 200)
+        self.assertEqual(set(ranks["A"]), {1})
+        # 1 万票随机数据：50 位读者、6 种写法
+        import random as _r
+        rng = _r.Random(3)
+        vs = ["H", "v1", "v2", "v3", "v4", "v5"]
+        votes = {f"r{i}": [(x, y, rng.choice((1.0, 0.0, 0.5))) for x, y in (rng.sample(vs, 2) for _ in range(200))]
+                 for i in range(50)}
+        t0 = time.time()
+        arena.bootstrap_by_reader(tables(votes), set(vs), "H")
+        self.assertLess(time.time() - t0, 2.0)
+
+    def test_9c3_few_readers_no_ci(self):
+        """读者不到 ARENA_MIN_READERS 人时，排行榜和单篇打分都不给范围。"""
+        from renwei import arena
+        with db.connect() as conn:
+            vids = [r["id"] for r in conn.execute("SELECT id FROM variants v WHERE " + db.pool(conn))]
+            rows = [dict(participant_id=f"p{k % 3}", va=vids[0], vb=vids[1], winner="a" if k % 4 else "b",
+                         fast=0, ai_guess="", ka="prompt", kb="prompt") for k in range(40)]
+        orig = arena._battle_rows
+        arena._battle_rows = lambda c, genre="": rows
+        try:
+            with db.connect() as conn:
+                st = arena._standings(conn, "")
+        finally:
+            arena._battle_rows = orig
+        self.assertEqual(st["totals"]["readers"], 3)
+        rated = [v for v in st["variants"] if v["rating"] is not None]
+        self.assertTrue(rated)
+        self.assertFalse(any("ci" in v or "rank_range" in v for v in rated))
+
     def wait_job(self, c, job_id):
         for _ in range(200):
             s, ov = c.call("GET", "/api/admin/overview", admin=True)

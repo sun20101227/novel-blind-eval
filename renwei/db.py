@@ -141,7 +141,15 @@ CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
 CREATE INDEX IF NOT EXISTS ix_h_text ON highlights(text_id);
+INSERT OR IGNORE INTO meta(key,value) VALUES('data_version','0');
 """
+# 排行榜的缓存版本：这几张表有任何增删改，触发器就把 meta.data_version 加一，排行榜据此判断要不要重算。
+# 写在数据库里，命令行（run.py generate 等）改了数据，网站进程也能看到
+VERSIONED = ("judgments", "battles", "texts", "variants", "premises")
+SCHEMA += "".join(
+    f"CREATE TRIGGER IF NOT EXISTS ver_{t}_{op.lower()} AFTER {op} ON {t} BEGIN "
+    "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='data_version'; END;\n"
+    for t in VERSIONED for op in ("INSERT", "UPDATE", "DELETE"))
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
@@ -262,6 +270,12 @@ def pool(c, alias="v"):
 
 def human_variant_id(c):
     return c.execute("SELECT id FROM variants WHERE kind='human' ORDER BY id LIMIT 1").fetchone()["id"]
+
+
+def ranking_key(c):
+    """排名缓存的键：投票、文章上下线和作废、写法和情境的任何改动都会让它变（见 VERSIONED 的触发器）；
+    不同数据库之间不能共用缓存。"""
+    return (str(config.DB_PATH), get_meta(c, "data_version"))
 
 
 def row(r):

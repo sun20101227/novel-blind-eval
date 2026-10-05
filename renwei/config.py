@@ -91,6 +91,8 @@ ARENA_REVEAL = env("ARENA_REVEAL", "1") == "1"
 REVEAL_DETAIL = env("REVEAL_DETAIL", "kind") if env("REVEAL_DETAIL", "kind") in ("kind", "name") else "kind"
 # 擂台：一场读得比这个秒数还快，票只记录、不计入排名（两篇各 900 字左右，认真读至少要半分钟）
 ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
+# 读者少于这个数时，排行榜不显示分数范围和名次范围（范围按读者抽样，人太少时范围本身就不可靠）
+ARENA_MIN_READERS = env_int("ARENA_MIN_READERS", 5)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1
 RATE_LIMIT_PER_MIN = env_int("RATE_LIMIT_PER_MIN", 120)
 SUBMIT_LIMIT_PER_DAY = env_int("SUBMIT_LIMIT_PER_DAY", 5)

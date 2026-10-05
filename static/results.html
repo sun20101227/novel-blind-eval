@@ -42,7 +42,9 @@ td:last-child{white-space:nowrap}
   <details class="card"><summary style="cursor:pointer"><b>对阵表</b> <span class="meta">（行对列的胜率，括号里是场数；前 12 名）</span></summary>
     <div class="scroll" id="matrix"></div></details>
   <div class="note">
-    <b>怎么看：</b>分数差 100 分 ≈ 高分一方赢面 64%，差 200 分 ≈ 76%。“大致范围”是重新抽样估计的 95% 范围，括号里是名次可能的范围；
+    <b>怎么看：</b>分数差 100 分 ≈ 高分一方赢面 64%，差 200 分 ≈ 76%。“大致范围”是<b>按读者重新抽样</b>估计的 95% 范围
+    （同一个人的口味很一致，他投的 30 票不算 30 份独立证据，所以每次整体抽读者，而不是一票一票地抽），名次一栏是名次可能的范围；
+    读者不到 <span class="minReaders">5</span> 人时不显示范围；
     两种写法的范围重叠很多，就还分不出高下。读得太快（不到 <span id="minSec">20</span> 秒）的票不计入排名。
     “左篇胜率”应该接近 50%，明显偏离说明读者有“总选某一边”的习惯。
   </div>
@@ -58,7 +60,7 @@ td:last-child{white-space:nowrap}
   </div>
   <div class="note">
     <b>怎么看：</b>像人分从 -2（肯定是AI）到 +2（肯定是人）；想读分从 -1（不想读）到 +1（想读）。
-    灰色横条是重新抽样估计出的大致范围，篇数和读的人越多，横条越短，结论越可靠。
+    灰色横条是按读者重新抽样估计出的大致范围，读的人越多，横条越短，结论越可靠；读者不到 <span class="minReaders">5</span> 人时不显示。
     "还说不准"不代表追上了真人，只是数据还不够下结论。点一行可以看这种写法的提示词，以及读者在它的文章里最常划出来的句子。
     <br>"和真人比"优先用<b>同情境配对</b>：只在真人和这种写法都有文章的情境里，逐个比较同一段剧情下谁更像人，比混在一起比更公平；配对的情境不到 5 个时，才退回直接比较。
     "套话/千字"是完整正文里禁用词表中的套话出现的密度，真人那一行可以当参照。
@@ -79,13 +81,16 @@ async function loadArena(genre = ""){
   if(sel.options.length <= 1) r.genres.forEach(g => sel.add(new Option(g, g)));
   const t = r.totals;
   $("#minSec").textContent = t.min_seconds;
+  document.querySelectorAll(".minReaders").forEach(e => e.textContent = t.min_readers);
   $("#akpi").textContent = `${t.counted} 场计分（另有 ${t.fast} 场读得太快）· ${t.participants} 位读者 · 左篇胜率 ${pct(t.left_win_rate)}`;
   if(t.counted && !t.anchored) $("#akpi").textContent += " · 还没有真人参与的对战，暂时以平均分为 1000";
+  if(t.counted && t.readers < t.min_readers) $("#akpi").textContent += ` · 计分的读者不到 ${t.min_readers} 人，结论不可靠，暂不显示范围`;
   const rated = r.variants.filter(v => v.rating !== null);
   const lo = Math.min(...rated.map(v => (v.ci || [v.rating])[0]), 900), hi = Math.max(...rated.map(v => (v.ci || [0, v.rating])[1] ?? v.rating), 1100);
   const x = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
   $("#arows").innerHTML = r.variants.map((v, i) => {
-    if(v.rating === null) return `<tr><td class="num">—</td><td><b>${esc(v.name)}</b></td><td colspan="7" class="meta">还没上过擂台</td></tr>`;
+    if(v.rating === null) return `<tr><td class="num">—</td><td><b>${esc(v.name)}</b></td><td colspan="7" class="meta">${v.isolated
+      ? `已比 ${v.battles} 场，但还没和参与排名的写法（直接或间接）交过手，暂不排名` : "还没上过擂台"}</td></tr>`;
     const bar = `<div class="bar" style="background:var(--paper)"><span class="zero" style="left:${x(1000)}"></span>` +
       (v.ci ? `<span class="rng" style="left:${x(v.ci[0])};width:calc(${x(v.ci[1])} - ${x(v.ci[0])})"></span>` : "") +
       `<span class="dot" style="left:${x(v.rating)}"></span></div>`;
@@ -108,7 +113,8 @@ loadArena().catch(e => toast(e.message));
   $("#kpi").innerHTML = `<div><b>${t.participants}</b><span class="meta">位读者</span></div>
     <div><b>${t.judgments}</b><span class="meta">次判断</span></div>
     <div><b>${t.texts}</b><span class="meta">篇文章在测</span></div>` +
-    (t.crowd_accuracy !== undefined ? `<div><b>${Math.round(t.crowd_accuracy * 100)}%</b><span class="meta">读者整体判对率</span></div>` : "");
+    (t.crowd_accuracy !== undefined ? `<div><b>${Math.round(t.crowd_accuracy * 100)}%</b><span class="meta">读者整体判对率</span></div>` : "") +
+    (t.judgments && t.participants < t.min_readers ? `<div class="meta" style="align-self:center">读者不到 ${t.min_readers} 人，结论不可靠，暂不显示范围</div>` : "");
   $("#rows").innerHTML = res.variants.map(v => {
     const ci = v.ci ? `<span class="rng" style="left:${pos(v.ci[0])};width:calc(${pos(v.ci[1])} - ${pos(v.ci[0])})"></span>` : "";
     const dot = v.human !== null ? `<span class="dot" style="left:${pos(v.human)}"></span>` : "";
