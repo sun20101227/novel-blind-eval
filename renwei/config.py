@@ -83,6 +83,10 @@ ACCESS_TOKEN = env("ACCESS_TOKEN", "")
 PRIVATE = bool(ACCESS_TOKEN)
 
 REVEAL_AFTER = env_int("REVEAL_AFTER", 10)          # 每读几篇揭晓一次答案；0 = 不揭晓
+# 擂台：投票后揭晓两边是哪种写法（揭晓过的文章不会再发给这位读者，避免“认答案”）
+ARENA_REVEAL = env("ARENA_REVEAL", "1") == "1"
+# 擂台：一场读得比这个秒数还快，票只记录、不计入排名（两篇各 900 字左右，认真读至少要半分钟）
+ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1
 RATE_LIMIT_PER_MIN = env_int("RATE_LIMIT_PER_MIN", 120)
 SUBMIT_LIMIT_PER_DAY = env_int("SUBMIT_LIMIT_PER_DAY", 5)

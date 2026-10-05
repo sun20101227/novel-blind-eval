@@ -166,7 +166,19 @@ def feedback(c, variant_id):
             pass
         if r["comment"]:
             comments.append(r["comment"][:200])
-    return dict(score=statistics.mean(scores) if scores else None, n=len(scores),
+    # 擂台战绩，以及这种写法输掉的对局里读者写的备注（最能说明它差在哪）
+    rec = Counter()
+    for r in c.execute("SELECT b.winner, b.comment, ta.variant_id va, tb.variant_id vb FROM battles b "
+                       "JOIN texts ta ON ta.id=b.text_a JOIN texts tb ON tb.id=b.text_b "
+                       "WHERE b.fast=0 AND (ta.variant_id=? OR tb.variant_id=?) AND ta.variant_id != tb.variant_id",
+                       (variant_id, variant_id)):
+        side = "a" if r["va"] == variant_id else "b"
+        res = "胜" if r["winner"] == side else "平" if r["winner"] == "tie" else "都不行" if r["winner"] == "bad" else "负"
+        rec[res] += 1
+        if res in ("负", "都不行") and r["comment"]:
+            comments.append(f"（擂台{res}）{r['comment'][:200]}")
+    return dict(score=statistics.mean(scores) if scores else None, n=len(scores) + sum(rec.values()),
+                arena="、".join(f"{k}{rec[k]}" for k in ("胜", "负", "平", "都不行") if rec[k]) or "（暂无）",
                 ai=[h for h in hs if h["kind"] == "ai"][:25],
                 human=[h for h in hs if h["kind"] == "human"][:10],
                 bad_tags=bad_tags.most_common(8), comments=comments[-20:])

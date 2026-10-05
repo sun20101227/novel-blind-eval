@@ -87,6 +87,22 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at TEXT,
   updated_at TEXT
 );
+-- 擂台对战：同一个情境下的两篇文章并排读，读者选哪篇更好。a 是左边、b 是右边（发给读者时随机左右）
+CREATE TABLE IF NOT EXISTS battles(
+  id INTEGER PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  premise_id INTEGER,
+  text_a INTEGER NOT NULL,
+  text_b INTEGER NOT NULL,
+  winner TEXT NOT NULL CHECK(winner IN ('a','b','tie','bad')),   -- bad = 两篇都不行
+  ai_guess TEXT DEFAULT '' CHECK(ai_guess IN ('','a','b','both','neither')),
+  seconds INTEGER DEFAULT 0,
+  fast INTEGER DEFAULT 0,          -- 读得太快（少于 ARENA_MIN_SECONDS），只记录、不计入排名
+  seq INTEGER,                     -- 这位读者的第几场
+  comment TEXT DEFAULT '',
+  created_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_b_part ON battles(participant_id);
 CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
@@ -99,6 +115,7 @@ MIGRATIONS = [
     ("premises", "beats", "TEXT DEFAULT ''"),
     ("premises", "source", "TEXT DEFAULT ''"),
     ("variants", "post_steps", "TEXT DEFAULT '[]'"),
+    ("highlights", "battle_id", "INTEGER"),      # 擂台里划的线：judgment_id 记 0，battle_id 记对战编号
 ]
 
 _write_lock = threading.Lock()

@@ -166,6 +166,7 @@ DRAFT = """你是提示词工程师。下面是一种“让 AI 写小说”的�
 
 【读者反馈】
 像人分（-2 肯定是AI … +2 肯定是人）：{score}
+擂台对战战绩（和其他写法、真人作者两两比较）：{arena}
 读者最常划出来、觉得像 AI 的句子（括号里是划的人数和标签）：
 {ai_quotes}
 读者觉得像人写的句子：
@@ -193,6 +194,7 @@ def draft_improvement(variant, feedback):
         system_prompt=variant.get("system_prompt") or "（空）",
         final_prefix=variant.get("final_prefix") or "（空）",
         score="—" if feedback["score"] is None else f"{feedback['score']:+.2f}",
+        arena=feedback.get("arena", "（暂无）"),
         ai_quotes=lines(feedback["ai"]), human_quotes=lines(feedback["human"]),
         bad_tags="、".join(f"{t}×{n}" for t, n in feedback["bad_tags"]) or "（暂无）",
         comments="\n".join(f"- {c}" for c in feedback["comments"]) or "（暂无）")

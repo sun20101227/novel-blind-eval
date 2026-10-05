@@ -4,6 +4,7 @@ import threading
 import hmac
 import json
 import mimetypes
+import random
 import re
 import time
 import uuid
@@ -12,12 +13,12 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-from . import config, db, llm, stats, textutil
+from . import arena, config, db, llm, stats, textutil
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
+PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
 
 _rate = defaultdict(list)
 
@@ -161,6 +162,9 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "variants"): self.api_variants,
             ("POST", "variants"): self.api_submit,
             ("GET", "export"): self.api_export_public,
+            ("GET", "battle"): self.api_battle_next,
+            ("POST", "battle"): self.api_battle_vote,
+            ("GET", "arena"): self.api_arena,
         }
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
@@ -172,7 +176,8 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 公开接口
     def api_config(self, c, parts, q):
         return dict(site_name=config.SITE_NAME, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
-                    llm=llm.enabled(), private=config.PRIVATE)
+                    llm=llm.enabled(), private=config.PRIVATE,
+                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS)
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -291,11 +296,83 @@ class Handler(BaseHTTPRequestHandler):
             "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, seq, created_at FROM judgments").fetchall())
             if r["text_id"] in ids]
         hs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
-            "SELECT judgment_id, text_id, participant_id, quote, kind, tags, comment FROM highlights").fetchall()) if r["text_id"] in ids]
+            "SELECT judgment_id, battle_id, text_id, participant_id, quote, kind, tags, comment FROM highlights").fetchall()) if r["text_id"] in ids]
+        bs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
+            "SELECT id, participant_id, premise_id, text_a, text_b, winner, ai_guess, seconds, fast, seq, comment, created_at "
+            "FROM battles").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
         return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source FROM premises").fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
-                    texts=texts, judgments=js, highlights=hs)
+                    texts=texts, judgments=js, highlights=hs, battles=bs)
+
+    # ------------------------------------------------------------ 擂台
+    def api_battle_next(self, c, parts, q):
+        pid = self.participant(c)
+        last = c.execute("SELECT premise_id FROM battles WHERE participant_id=? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+        played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
+        got = arena.pick(c, pid, last["premise_id"] if last else None)
+        if not got:
+            return {"done": True, "played": played}
+        prem_id, x, y = got
+        if random.random() < 0.5:                       # 左右随机，位置偏差在排行榜里单独统计
+            x, y = y, x
+        t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
+        p = c.execute("SELECT text, context FROM premises WHERE id=?", (prem_id,)).fetchone()
+        # 给读者看的情境：续写情境给前文末尾，普通情境给一句话设定。两篇共享，不泄露谁是谁
+        intro = textutil.tail_chars(p["context"], 400) if p["context"] else p["text"]
+        return {"battle": {"premise_id": prem_id, "intro": intro, "continuation": bool(p["context"]),
+                           "a": {"id": x, "content": t[x]}, "b": {"id": y, "content": t[y]}}, "played": played}
+
+    def api_battle_vote(self, c, parts, q):
+        pid = self.participant(c)
+        b = self.body()
+        try:
+            ta, tb = int(b.get("a") or 0), int(b.get("b") or 0)
+        except (TypeError, ValueError):
+            raise ApiError(400, "格式不对")
+        winner, guess = b.get("winner"), b.get("ai_guess") or ""
+        need(winner in ("a", "b", "tie", "bad"), "还没选哪篇更好")
+        need(guess in ("", "a", "b", "both", "neither"), "“哪篇像 AI”的选项不对")
+        rows = {r["id"]: r for r in c.execute(
+            "SELECT t.id, t.content, t.premise_id, t.variant_id, v.name, v.kind FROM texts t JOIN variants v ON v.id=t.variant_id "
+            "WHERE t.id IN (?,?) AND t.active=1", (ta, tb))}
+        need(len(rows) == 2 and ta != tb, "文章不存在或已经下线")
+        A, B = rows[ta], rows[tb]
+        need(A["premise_id"] == B["premise_id"] and A["variant_id"] != B["variant_id"], "这两篇不能放在一起比")
+        hls = []
+        for h in (b.get("highlights") or [])[:40]:
+            side, quote = h.get("side"), clip(h.get("quote"), 300)
+            src = A if side == "a" else B if side == "b" else None
+            if src and textutil.find_quote(src["content"], quote) and h.get("kind") in ("ai", "human", "note"):
+                hls.append((src["id"], quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
+                            clip(h.get("comment"), 500)))
+        seconds = max(0, min(int(b.get("seconds") or 0), 7200))
+        fast = int(seconds < config.ARENA_MIN_SECONDS)
+        with db.tx(c):
+            dup = c.execute("SELECT 1 FROM battles WHERE participant_id=? AND ((text_a=? AND text_b=?) OR (text_a=? AND text_b=?))",
+                            (pid, ta, tb, tb, ta)).fetchone()
+            need(not dup, "这一场已经投过票了", 409)
+            seq = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
+            bid = c.execute("INSERT INTO battles(participant_id,premise_id,text_a,text_b,winner,ai_guess,seconds,fast,seq,comment,created_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                            (pid, A["premise_id"], ta, tb, winner, guess, seconds, fast, seq, clip(b.get("comment"), 1000), db.now())).lastrowid
+            for tid, quote, kind, tg, cm in hls:
+                c.execute("INSERT INTO highlights(judgment_id,battle_id,text_id,participant_id,quote,kind,tags,comment) VALUES(0,?,?,?,?,?,?,?)",
+                          (bid, tid, pid, quote, kind, tg, cm))
+            c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
+        out = {"ok": True, "played": seq, "counted": not fast}
+        if config.ARENA_REVEAL:
+            who = lambda r: "真人作者" if r["kind"] == "human" else r["name"]  # noqa: E731
+            out["reveal"] = {"a": {"name": who(A), "human": A["kind"] == "human"},
+                             "b": {"name": who(B), "human": B["kind"] == "human"}}
+            if guess in ("a", "b", "both", "neither"):
+                truth = {"a": A["kind"] != "human", "b": B["kind"] != "human"}
+                want = {"a": (True, False), "b": (False, True), "both": (True, True), "neither": (False, False)}[guess]
+                out["reveal"]["ai_right"] = want == (truth["a"], truth["b"])
+        return out
+
+    def api_arena(self, c, parts, q):
+        return arena.standings(c, clip((q.get("genre") or [""])[0], 20))
 
     def api_export_public(self, c, parts, q):
         """公开数据：只包含已经下线的文章（还在测的文章不公开答案）。读者 ID 已经匿名化。"""

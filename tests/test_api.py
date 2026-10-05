@@ -1,12 +1,14 @@
 """运行：python -m unittest discover tests
 只用标准库：启动一个假的大模型接口和网站本身，把主要流程完整走一遍。"""
 import json
+import random
 import os
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -303,6 +305,87 @@ class FlowTest(unittest.TestCase):
         self.assertTrue(Path(r["path"]).is_relative_to(config.DATA_DIR))
         self.assertIn("judgments", json.loads(Path(r["path"]).read_text(encoding="utf-8")))
         self.assertTrue(config.DB_PATH.is_relative_to(config.DATA_DIR))
+
+    def test_9b_arena(self):
+        """擂台：同情境配对、不重复、揭晓、太快不计分、真人锚定 1000 分。"""
+        c = Client(self.base)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        kind = {v["id"]: v["kind"] for v in ov["variants"]}
+        name = {v["id"]: v["name"] for v in ov["variants"]}
+
+        def info(tid):
+            with db.connect() as conn:
+                return dict(conn.execute("SELECT premise_id, variant_id FROM texts WHERE id=?", (tid,)).fetchone())
+
+        seen, n, fast_done = set(), 0, False
+        while True:
+            s, r = c.call("GET", "/api/battle")
+            self.assertEqual(s, 200, r)
+            if r.get("done"):
+                break
+            bt = r["battle"]
+            ia, ib = info(bt["a"]["id"]), info(bt["b"]["id"])
+            self.assertEqual(ia["premise_id"], ib["premise_id"])                 # 同一个情境
+            self.assertNotEqual(ia["variant_id"], ib["variant_id"])               # 不同写法
+            self.assertFalse({bt["a"]["id"], bt["b"]["id"]} & seen)               # 揭晓过的文章不再出现
+            seen |= {bt["a"]["id"], bt["b"]["id"]}
+            ha, hb = kind[ia["variant_id"]] == "human", kind[ib["variant_id"]] == "human"
+            winner = "a" if ha else "b" if hb else "tie"                           # 读者总是更爱真人
+            secs = 3 if not fast_done else 40
+            quote = bt["a"]["content"].split("\n\n")[0][:6]
+            s, v = c.call("POST", "/api/battle", {"a": bt["a"]["id"], "b": bt["b"]["id"], "winner": winner,
+                                                  "ai_guess": "b" if ha else "a", "seconds": secs,
+                                                  "highlights": [{"side": "a", "quote": quote, "kind": "ai"},
+                                                                 {"side": "b", "quote": "不存在的句子", "kind": "ai"}]})
+            self.assertEqual(s, 200, v)
+            self.assertEqual(v["counted"], fast_done)                               # 第一场 3 秒：不计分
+            fast_done = True
+            self.assertIn(v["reveal"]["a"]["name"], (name[ia["variant_id"]], "真人作者"))
+            if ha or hb:
+                self.assertTrue(v["reveal"]["ai_right"])
+            s, _ = c.call("POST", "/api/battle", {"a": bt["b"]["id"], "b": bt["a"]["id"], "winner": "a", "seconds": 40})
+            self.assertEqual(s, 409)                                                # 同一对不能投两次（换左右也不行）
+            n += 1
+        self.assertGreater(n, 5)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) n FROM highlights WHERE battle_id IS NOT NULL").fetchone()["n"], n)
+            self.assertEqual(conn.execute("SELECT COUNT(*) n FROM battles WHERE fast=1").fetchone()["n"], 1)
+        # 再来几位读者，排名才有意义
+        for _ in range(4):
+            rc = Client(self.base)
+            while True:
+                s, r = rc.call("GET", "/api/battle")
+                if r.get("done"):
+                    break
+                bt = r["battle"]
+                ha = kind[info(bt["a"]["id"])["variant_id"]] == "human"
+                hb = kind[info(bt["b"]["id"])["variant_id"]] == "human"
+                rc.call("POST", "/api/battle", {"a": bt["a"]["id"], "b": bt["b"]["id"], "seconds": 60,
+                                                "winner": "a" if ha else "b" if hb else random.choice(["a", "b", "tie", "bad"])})
+        s, ar = c.call("GET", "/api/arena")
+        self.assertEqual(s, 200, ar)
+        human = next(v for v in ar["variants"] if v["kind"] == "human")
+        self.assertAlmostEqual(human["rating"], 1000, delta=0.5)                     # 真人锚定在 1000
+        rated = [v for v in ar["variants"] if v["kind"] != "human" and v.get("p_beat_human") is not None and v["battles"]]
+        self.assertTrue(rated)
+        self.assertTrue(all(v["rating"] < 1000 and v["p_beat_human"] < 0.5 for v in rated))
+        self.assertEqual(ar["variants"][0]["kind"], "human")
+        self.assertEqual(ar["totals"]["fast"], 1)
+        self.assertIsNotNone(ar["totals"]["left_win_rate"])
+        self.assertTrue(ar["matrix"])
+        s, g = c.call("GET", "/api/arena?genre=" + urllib.parse.quote("测试"))     # 按题材筛选
+        self.assertEqual(g["genre"], "测试")
+        s, full = c.call("GET", "/api/admin/export", admin=True)
+        self.assertGreater(len(full["battles"]), n)
+
+    def test_9c_bradley_terry(self):
+        from renwei import arena
+        games = [("A", "B", 1.0)] * 80 + [("A", "B", 0.0)] * 20 + [("B", "H", 0.5)] * 50
+        r = arena.to_rating(arena.fit_bt(games, {"A", "B", "H"}), "H")
+        self.assertAlmostEqual(r["H"], 1000, delta=0.01)
+        self.assertGreater(r["A"], r["B"])
+        self.assertAlmostEqual(arena.win_prob(r["A"], r["B"]), 0.8, delta=0.03)   # 和实际胜率一致
+        self.assertAlmostEqual(r["B"], 1000, delta=15)                            # 和真人打平 → 接近 1000
 
 
 if __name__ == "__main__":

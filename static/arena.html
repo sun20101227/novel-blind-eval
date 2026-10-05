@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>擂台对战 · 人味擂台</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.arena{max-width:84rem; margin:0 auto; padding:1rem 1.25rem 9rem}
+.status{display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:.6rem}
+.intro{background:var(--sheet); border:1px solid var(--rule); border-radius:4px; padding:.5rem .9rem; margin-bottom:.8rem}
+.intro summary{cursor:pointer; color:var(--muted); font-size:.9rem}
+.intro .ctx{font-family:var(--serif); color:var(--muted); white-space:pre-wrap; margin:.5rem 0 .2rem; line-height:1.9}
+.duel{display:grid; grid-template-columns:1fr 1fr; gap:1rem; align-items:start}
+.side{background:var(--sheet); border:1px solid var(--rule); border-radius:4px; overflow:hidden}
+.narrow{display:none}
+.side > h2{margin:0; padding:.55rem 1rem; font-size:.95rem; border-bottom:1px solid var(--rule); display:flex; align-items:center; gap:.5rem}
+.side.win{border-color:var(--pick); box-shadow:0 0 0 2px var(--pick-soft)}
+.side .who{font-weight:600}
+.side .who.human{color:var(--good)} .side .who.ai{color:var(--bad)}
+.text{font-family:var(--serif); font-size:1.06rem; line-height:2; padding:1.2rem 1.5rem 1.4rem}
+.text p{margin:0 0 1em; text-indent:2em}
+mark.hl{color:inherit; border-radius:2px; cursor:pointer; padding:.1em 0}
+mark.ai{background:var(--bad-bg); box-shadow:inset 0 -2px 0 var(--bad)}
+mark.human{background:var(--good-bg); box-shadow:inset 0 -2px 0 var(--good)}
+mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
+.bar{position:fixed; left:0; right:0; bottom:0; z-index:10; background:var(--paper); border-top:1px solid var(--rule);
+     padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom,0px))}
+.bar .in{max-width:84rem; margin:0 auto; display:grid; gap:.45rem}
+.votes{display:grid; grid-template-columns:1.3fr 1fr 1fr 1.3fr; gap:.45rem}
+.votes button{border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.6rem .3rem; cursor:pointer; font-weight:600; font-size:.95rem}
+.votes button[aria-pressed="true"]{background:var(--pick); border-color:var(--pick); color:var(--pick-ink)}
+.votes kbd, .keys kbd{font-family:var(--mono); font-size:.72rem; border:1px solid var(--rule); border-radius:3px; padding:0 .25rem; color:var(--muted); font-weight:400}
+.row2{display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; font-size:.88rem}
+.row2 .lab{color:var(--muted)}
+.row2 .grow{flex:1}
+.reveal{display:flex; gap:.8rem; align-items:center; flex-wrap:wrap}
+.reveal .ok{color:var(--good)} .reveal .no{color:var(--bad)}
+#pop{position:fixed; z-index:20; width:min(24rem,92vw); background:var(--sheet); border:1px solid var(--rule); border-radius:6px; box-shadow:0 8px 28px rgba(0,0,0,.18); padding:.75rem}
+#pop blockquote{margin:0 0 .5rem; padding-left:.6rem; border-left:3px solid var(--rule); font-family:var(--serif); font-size:.9rem; color:var(--muted); max-height:4.5em; overflow:hidden}
+.kinds{display:grid; grid-template-columns:1fr 1fr; gap:.4rem}
+.kinds button{border:1px solid var(--rule); background:transparent; border-radius:4px; padding:.45rem; cursor:pointer; font-weight:600}
+.kinds button[data-k="human"][aria-pressed="true"]{background:var(--good); border-color:var(--good); color:var(--sheet)}
+.kinds button[data-k="ai"][aria-pressed="true"]{background:var(--bad); border-color:var(--bad); color:var(--sheet)}
+#popChips{display:flex; flex-wrap:wrap; gap:.3rem; margin:.5rem 0}
+@media (max-width:860px){
+  .duel{grid-template-columns:1fr}
+  .text{padding:1rem 1.1rem}
+  .votes{grid-template-columns:1fr 1fr}
+  .keys{display:none}
+  .wide{display:none} .narrow{display:inline}
+}
+</style>
+</head>
+<body>
+<main class="arena">
+  <section id="intro" class="card" hidden style="max-width:46rem;margin:0 auto 1rem">
+    <h1>擂台：两篇里哪篇更好？</h1>
+    <p>每一场给你两篇小说片段，写的是<b>同一个情境、同一段剧情</b>。有的是真人作者写的，有的是 AI 用不同写法写的，左右是随机的。</p>
+    <p>读完两篇，选你<b>更想读下去</b>的那篇；分不出来就选“差不多”，两篇都很差就选“都不行”。猜一猜哪篇像 AI（可以不猜），读到露馅的地方用鼠标选中标出来，这对改进写法最有用。</p>
+    <p>投完票会揭晓两边是谁写的。揭晓过的文章不会再出现在你面前，所以放心猜。</p>
+    <label class="f" style="max-width:18rem"><span>昵称（可不填）</span><input type="text" id="nick" maxlength="20"></label>
+    <button class="solid" id="start">开始对战</button>
+  </section>
+
+  <section id="stage" hidden>
+    <div class="status"><span class="meta" id="progress"></span><span class="grow"></span>
+      <button class="link" id="howBtn">怎么判断？</button></div>
+    <details class="intro" id="ctxBox"><summary id="ctxSum"></summary><div class="ctx" id="ctx"></div></details>
+    <div class="duel">
+      <article class="side" id="side-a"><h2><span class="L">左篇</span> <span class="who" id="who-a"></span></h2><div class="text" id="text-a" data-side="a"></div></article>
+      <article class="side" id="side-b"><h2><span class="R">右篇</span> <span class="who" id="who-b"></span></h2><div class="text" id="text-b" data-side="b"></div></article>
+    </div>
+  </section>
+
+  <section id="done" class="card" hidden style="max-width:46rem;margin:0 auto">
+    <h1>暂时没有新的对战了</h1>
+    <p>你已经把能比的都比完了，谢谢！有新写法上擂台时会有新的对战。</p>
+    <p><a href="/results">看看排行榜</a>，或者去<a href="/read">单篇打分</a>，或者<a href="/submit">提交一种写法</a>。</p>
+  </section>
+</main>
+
+<div class="bar" id="bar" hidden>
+  <div class="in" id="voteBox">
+    <div class="votes" id="votes">
+      <button data-w="a"><span class="wide">👈 </span><span class="narrow">👆 </span><span class="L">左篇</span>更好 <kbd>A</kbd></button>
+      <button data-w="tie">差不多 <kbd>S</kbd></button>
+      <button data-w="bad">都不行 <kbd>X</kbd></button>
+      <button data-w="b"><span class="R">右篇</span>更好<span class="wide"> 👉</span><span class="narrow"> 👇</span> <kbd>D</kbd></button>
+    </div>
+    <div class="row2">
+      <span class="lab">哪篇像 AI？（可不猜）</span>
+      <span id="guess"><button class="chip L" data-g="a">左篇</button> <button class="chip R" data-g="b">右篇</button>
+        <button class="chip" data-g="both">都像</button> <button class="chip" data-g="neither">都不像</button></span>
+      <span class="grow"></span>
+      <span class="keys meta"><kbd>Enter</kbd> 提交</span>
+      <button class="ghost" id="commentBtn">写几句备注</button>
+      <button class="solid" id="submit" disabled>提交</button>
+    </div>
+  </div>
+  <div class="in" id="revealBox" hidden>
+    <div class="reveal"><span id="revealText"></span><span class="grow" style="flex:1"></span>
+      <button class="solid" id="nextBtn">下一场 <kbd style="color:inherit;border-color:currentColor">Enter</kbd></button></div>
+  </div>
+</div>
+
+<div id="pop" hidden>
+  <blockquote id="popQuote"></blockquote>
+  <div class="kinds"><button data-k="human" aria-pressed="false">✍️ 这里像人写的</button><button data-k="ai" aria-pressed="false">🤖 这里像AI</button></div>
+  <p class="meta" style="margin:.35rem 0 0">两个都可以不选，直接写评语也行</p>
+  <div id="popChips" hidden></div>
+  <textarea id="popNote" rows="3" placeholder="想说什么就写在这里（可不填）"></textarea>
+  <div style="display:flex;gap:.4rem;margin-top:.5rem;align-items:center">
+    <button class="link danger" id="popDel" hidden>删除这条</button><span class="grow" style="flex:1"></span>
+    <button class="ghost" id="popCancel">取消</button><button class="solid" id="popSave">保存</button>
+  </div>
+</div>
+
+<dialog id="commentDlg">
+  <h2 style="margin-top:0">备注</h2>
+  <textarea id="comment" rows="6" placeholder="可不填。比如：为什么选这篇，另一篇哪里不行。"></textarea>
+  <p style="text-align:right;margin:.6rem 0 0"><button class="solid" id="commentOk">好了</button></p>
+</dialog>
+
+<dialog id="howDlg">
+  <h2 style="margin-top:0">怎么判断</h2>
+  <p>两篇写的是同一段剧情，比的是<b>谁写得更好、更想读下去</b>。不用管哪篇是人写的，凭读者的感觉选。</p>
+  <p>“哪篇像 AI”是单独的问题，可以不猜。人也会写得很烂，AI 也可能写得很顺。</p>
+  <p>选中一句话可以标“像AI”或“像人写的”，也可以只写评语。</p>
+  <p class="meta">请把两篇都读完再投。读得太快的票会被记下，但不计入排名。</p>
+  <p style="text-align:right;margin:0"><button class="solid" id="howOk">知道了</button></p>
+</dialog>
+
+<script src="/static/app.js"></script>
+<script>
+header("/");
+let CFG = {good: [], bad: []}, cur = null, winner = null, guess = "", comment = "", hls = [], shownAt = 0, pop = null, revealed = false;
+// 窄屏上两篇是上下排的，“左/右”改叫“上/下”
+const NARROW = matchMedia("(max-width:860px)");
+const sideWord = s => NARROW.matches ? (s === "a" ? "上篇" : "下篇") : (s === "a" ? "左篇" : "右篇");
+function relabel(){
+  document.querySelectorAll(".L").forEach(e => e.textContent = sideWord("a"));
+  document.querySelectorAll(".R").forEach(e => e.textContent = sideWord("b"));
+}
+NARROW.addEventListener("change", relabel); relabel();
+const paras = t => t.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
+
+function renderSide(side){
+  const ps = paras(cur[side].content);
+  $("#text-" + side).innerHTML = ps.map((p, pi) => {
+    const mine = hls.filter(h => h.side === side && h.p === pi);
+    const pts = [...new Set([0, p.length, ...mine.flatMap(h => [h.s, h.e])])].sort((a, b) => a - b);
+    let html = "";
+    for(let k = 0; k < pts.length - 1; k++){
+      const a = pts[k], b = pts[k + 1], t = esc(p.slice(a, b));
+      const cov = mine.filter(h => h.s <= a && h.e >= b).pop();
+      html += cov ? `<mark class="hl ${cov.kind}" data-i="${hls.indexOf(cov)}">${t}</mark>` : t;
+    }
+    return `<p data-p="${pi}">${html}</p>`;
+  }).join("");
+}
+function paint(){
+  document.querySelectorAll("#votes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.w === winner)));
+  document.querySelectorAll("#guess .chip").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.g === guess)));
+  $("#submit").disabled = !winner;
+  $("#commentBtn").textContent = comment ? "备注（已写）" : "写几句备注";
+}
+
+async function next(){
+  const r = await api("/api/battle");
+  revealed = false;
+  if(r.done){ $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = false; return; }
+  cur = r.battle; winner = null; guess = ""; comment = ""; hls = []; shownAt = Date.now();
+  $("#stage").hidden = false; $("#bar").hidden = false; $("#done").hidden = true;
+  $("#voteBox").hidden = false; $("#revealBox").hidden = true;
+  for(const s of ["a", "b"]){ $("#who-" + s).textContent = ""; $("#who-" + s).className = "who"; $("#side-" + s).classList.remove("win"); renderSide(s); }
+  $("#ctxSum").textContent = cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
+  $("#ctx").textContent = (cur.continuation ? "……" : "") + cur.intro;
+  $("#ctxBox").open = false;
+  $("#progress").textContent = `第 ${r.played + 1} 场`;
+  paint(); window.scrollTo(0, 0);
+}
+
+async function submit(){
+  if(!winner || revealed) return;
+  $("#submit").disabled = true;
+  const body = {a: cur.a.id, b: cur.b.id, winner, ai_guess: guess, comment,
+    seconds: Math.round((Date.now() - shownAt) / 1000),
+    highlights: hls.map(h => ({side: h.side, quote: h.quote, kind: h.kind, tags: h.tags, comment: h.comment}))};
+  let r;
+  try{ r = await api("/api/battle", {method: "POST", body}); }
+  catch(e){ toast(e.message); $("#submit").disabled = false; return; }
+  if(!r.reveal){ toast(r.counted ? "已投票" : "已投票（读得有点快，这一票不计入排名）"); return next(); }
+  revealed = true;
+  const label = {a: sideWord("a") + "更好", b: sideWord("b") + "更好", tie: "差不多", bad: "都不行"}[winner];
+  for(const s of ["a", "b"]){
+    const w = r.reveal[s];
+    $("#who-" + s).textContent = "· " + w.name; $("#who-" + s).className = "who " + (w.human ? "human" : "ai");
+    $("#side-" + s).classList.toggle("win", winner === s);
+  }
+  const g = r.reveal.ai_right === undefined ? "" :
+    r.reveal.ai_right ? '　<span class="ok">“哪篇像 AI”猜对了 ✓</span>' : '　<span class="no">“哪篇像 AI”猜错了 ✗</span>';
+  $("#revealText").innerHTML = `你选了 <b>${label}</b>。${sideWord("a")}：<b>${esc(r.reveal.a.name)}</b>，${sideWord("b")}：<b>${esc(r.reveal.b.name)}</b>${g}` +
+    (r.counted ? "" : `<br><span class="meta">这一场读得有点快（不到 ${CFG.arena_min_seconds} 秒），票记下了但不计入排名。</span>`);
+  $("#voteBox").hidden = true; $("#revealBox").hidden = false; $("#progress").textContent = `已比完 ${r.played} 场`;
+}
+
+/* ---------- 划线（两栏都可以划） ---------- */
+function offsetIn(p, node, off){ const r = document.createRange(); r.setStart(p, 0); r.setEnd(node, off); return r.toString().length; }
+function onSelectEnd(){
+  setTimeout(() => {
+    if(revealed) return;
+    const sel = getSelection();
+    if(!sel.rangeCount || sel.isCollapsed) return;
+    const rg = sel.getRangeAt(0);
+    const el = n => (n.nodeType === 1 ? n : n.parentElement);
+    const pa = el(rg.startContainer).closest(".text p");
+    if(!pa) return;
+    const side = pa.closest(".text").dataset.side, pi = +pa.dataset.p, ptext = paras(cur[side].content)[pi];
+    const s = offsetIn(pa, rg.startContainer, rg.startOffset);
+    const pb = el(rg.endContainer).closest(".text p");
+    const e = pb === pa ? offsetIn(pa, rg.endContainer, rg.endOffset) : ptext.length;   // 跨段只取第一段
+    if(e - s < 2) return;
+    openPop({side, p: pi, s, e, quote: ptext.slice(s, e), kind: null, tags: [], comment: ""}, rg.getBoundingClientRect(), -1);
+  }, 10);
+}
+function openPop(h, rect, idx){
+  pop = {h: {...h, tags: [...h.tags]}, idx};
+  $("#popQuote").textContent = h.quote.length > 80 ? h.quote.slice(0, 80) + "…" : h.quote;
+  $("#popNote").value = h.comment || ""; $("#popDel").hidden = idx < 0;
+  paintPop();
+  const el = $("#pop"); el.hidden = false;
+  let top = rect.bottom + 8; if(top + el.offsetHeight > innerHeight - 8) top = Math.max(8, rect.top - el.offsetHeight - 8);
+  el.style.top = top + "px"; el.style.left = Math.min(Math.max(8, rect.left), innerWidth - el.offsetWidth - 8) + "px";
+}
+function paintPop(){
+  const k = pop.h.kind;
+  document.querySelectorAll(".kinds button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
+  $("#popChips").hidden = !k;
+  if(k){
+    $("#popChips").className = k === "ai" ? "bad" : "good";
+    $("#popChips").innerHTML = (k === "ai" ? CFG.bad : CFG.good).map(n => `<button class="chip" aria-pressed="${pop.h.tags.includes(n)}">${esc(n)}</button>`).join("");
+  }
+}
+function closePop(){ $("#pop").hidden = true; pop = null; }
+function savePop(){
+  if(!pop) return;
+  pop.h.comment = $("#popNote").value.trim();
+  if(!pop.h.kind && !pop.h.comment){ toast("选一个类型，或者写几句评语再保存"); return; }
+  pop.h.kind = pop.h.kind || "note";
+  const side = pop.h.side;
+  if(pop.idx < 0) hls.push(pop.h); else hls[pop.idx] = pop.h;
+  getSelection().removeAllRanges(); closePop(); renderSide(side);
+}
+
+for(const s of ["a", "b"]){
+  const t = $("#text-" + s);
+  t.addEventListener("mouseup", onSelectEnd); t.addEventListener("touchend", onSelectEnd);
+  t.addEventListener("click", e => {
+    const m = e.target.closest("mark.hl"); if(!m || !getSelection().isCollapsed || revealed) return;
+    const i = +m.dataset.i; openPop(hls[i], m.getBoundingClientRect(), i);
+  });
+}
+document.querySelectorAll(".kinds button").forEach(b => b.addEventListener("click", () => {
+  pop.h.kind = pop.h.kind === b.dataset.k ? null : b.dataset.k; pop.h.tags = []; paintPop();
+}));
+$("#popChips").addEventListener("click", e => {
+  const b = e.target.closest(".chip"); if(!b) return; const n = b.textContent;
+  pop.h.tags = pop.h.tags.includes(n) ? pop.h.tags.filter(x => x !== n) : [...pop.h.tags, n]; paintPop();
+});
+$("#popSave").addEventListener("click", savePop);
+$("#popCancel").addEventListener("click", () => { getSelection().removeAllRanges(); closePop(); });
+$("#popDel").addEventListener("click", () => { const s = hls[pop.idx].side; hls.splice(pop.idx, 1); closePop(); renderSide(s); });
+$("#popNote").addEventListener("keydown", e => { if(e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); savePop(); } });
+document.addEventListener("mousedown", e => {
+  if(!pop || $("#pop").contains(e.target)) return;
+  if(pop.h.kind || $("#popNote").value.trim()) savePop(); else closePop();
+});
+
+/* ---------- 投票 ---------- */
+$("#votes").addEventListener("click", e => { const b = e.target.closest("button"); if(!b) return; winner = b.dataset.w; paint(); });
+$("#guess").addEventListener("click", e => { const b = e.target.closest(".chip"); if(!b) return; guess = guess === b.dataset.g ? "" : b.dataset.g; paint(); });
+$("#submit").addEventListener("click", submit);
+$("#nextBtn").addEventListener("click", next);
+document.addEventListener("keydown", e => {
+  if(!cur || pop || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if(e.key === "Enter"){ e.preventDefault(); revealed ? next() : submit(); return; }
+  if(revealed) return;
+  const w = {a: "a", ArrowLeft: "a", d: "b", ArrowRight: "b", s: "tie", x: "bad"}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  if(w){ winner = w; paint(); }
+});
+$("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; $("#commentDlg").showModal(); });
+$("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); $("#commentDlg").close(); paint(); });
+$("#howBtn").addEventListener("click", () => $("#howDlg").showModal());
+$("#howOk").addEventListener("click", () => $("#howDlg").close());
+$("#start").addEventListener("click", async () => {
+  const nick = $("#nick").value.trim();
+  if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});
+  try{ localStorage.setItem("rw_arena_intro", "1"); }catch(e){}
+  $("#intro").hidden = true; next().catch(e => toast(e.message));
+});
+
+(async () => {
+  try{ CFG = await api("/api/config"); }catch(e){ toast(e.message); return; }
+  let seen = false; try{ seen = !!localStorage.getItem("rw_arena_intro"); }catch(e){}
+  if(seen) next().catch(e => toast(e.message)); else $("#intro").hidden = false;
+})();
+</script>
+</body>
+</html>

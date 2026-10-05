@@ -41,15 +41,6 @@ def chapters(text):
     return out
 
 
-def tail(text, n):
-    """取末尾约 n 字，从一段的开头起。"""
-    if len(text) <= n:
-        return text
-    cut = text[-n:]
-    i = cut.find("\n\n")
-    return cut[i + 2:] if 0 <= i < len(cut) // 3 else cut
-
-
 def import_book(path, n, genre="", seed=None, log=print):
     """从一本书里抽 n 章导入。返回导入的情境数。"""
     if not llm.enabled():
@@ -69,7 +60,7 @@ def import_book(path, n, genre="", seed=None, log=print):
 
     def one(i):
         title, body = chs[i]
-        context = tail("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
+        context = textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
         beats = llm.extract_beats(body)
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         with db.write(), db.connect() as c:

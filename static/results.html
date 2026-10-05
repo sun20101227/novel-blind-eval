@@ -25,6 +25,29 @@ td:last-child{white-space:nowrap}
 <body>
 <main class="wrap">
   <h1>排行榜</h1>
+  <h2>擂台排名</h2>
+  <p class="lead">读者在擂台上两两比较同一情境下的两篇文章，用 Bradley-Terry 模型算出每种写法的分数。<b>真人作者固定为 1000 分</b>，
+    高于 1000 说明读者更爱读它而不是真人写的。</p>
+  <div class="row2" style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-bottom:.6rem">
+    <label class="meta">题材 <select id="genre" style="width:auto"><option value="">全部</option></select></label>
+    <span class="meta" id="akpi"></span>
+  </div>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th class="num">名次</th><th>写法</th><th class="num">分数</th><th>大致范围</th><th class="num" title="按分数推算：和真人作者对战时被选中的概率">对真人胜率</th>
+        <th class="num">对战</th><th class="num" title="平局算半场">实际胜率</th><th class="num">都不行</th><th class="num" title="和真人对战时，读者猜中哪篇是 AI 的比例">被识破</th></tr></thead>
+      <tbody id="arows"></tbody>
+    </table>
+  </div>
+  <details class="card"><summary style="cursor:pointer"><b>对阵表</b> <span class="meta">（行对列的胜率，括号里是场数；前 12 名）</span></summary>
+    <div class="scroll" id="matrix"></div></details>
+  <div class="note">
+    <b>怎么看：</b>分数差 100 分 ≈ 高分一方赢面 64%，差 200 分 ≈ 76%。“大致范围”是重新抽样估计的 95% 范围，括号里是名次可能的范围；
+    两种写法的范围重叠很多，就还分不出高下。读得太快（不到 <span id="minSec">20</span> 秒）的票不计入排名。
+    “左篇胜率”应该接近 50%，明显偏离说明读者有“总选某一边”的习惯。
+  </div>
+
+  <h2>单篇打分</h2>
   <p class="lead">每种写法写出来的文章，被读者判断"像不像人写的"的平均分。真人作者的文章放在最上面作为对照：AI 的写法越接近它，说明越像人。</p>
   <div class="kpi" id="kpi"></div>
   <div class="card scroll">
@@ -49,6 +72,35 @@ header("/results");
 const fmt = (v, d = 2) => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + v.toFixed(d);
 const pos = v => ((v + 2) / 4 * 100).toFixed(1) + "%";
 let VARS = {};
+const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
+async function loadArena(genre = ""){
+  const r = await api("/api/arena?genre=" + encodeURIComponent(genre));
+  const sel = $("#genre");
+  if(sel.options.length <= 1) r.genres.forEach(g => sel.add(new Option(g, g)));
+  const t = r.totals;
+  $("#minSec").textContent = t.min_seconds;
+  $("#akpi").textContent = `${t.counted} 场计分（另有 ${t.fast} 场读得太快）· ${t.participants} 位读者 · 左篇胜率 ${pct(t.left_win_rate)}`;
+  if(t.counted && !t.anchored) $("#akpi").textContent += " · 还没有真人参与的对战，暂时以平均分为 1000";
+  const rated = r.variants.filter(v => v.rating !== null);
+  const lo = Math.min(...rated.map(v => (v.ci || [v.rating])[0]), 900), hi = Math.max(...rated.map(v => (v.ci || [0, v.rating])[1] ?? v.rating), 1100);
+  const x = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + "%";
+  $("#arows").innerHTML = r.variants.map((v, i) => {
+    if(v.rating === null) return `<tr><td class="num">—</td><td><b>${esc(v.name)}</b></td><td colspan="7" class="meta">还没上过擂台</td></tr>`;
+    const bar = `<div class="bar" style="background:var(--paper)"><span class="zero" style="left:${x(1000)}"></span>` +
+      (v.ci ? `<span class="rng" style="left:${x(v.ci[0])};width:calc(${x(v.ci[1])} - ${x(v.ci[0])})"></span>` : "") +
+      `<span class="dot" style="left:${x(v.rating)}"></span></div>`;
+    const rank = v.rank_range ? (v.rank_range[0] === v.rank_range[1] ? v.rank_range[0] : `${v.rank_range[0]}–${v.rank_range[1]}`) : i + 1;
+    return `<tr class="${v.kind}"><td class="num">${rank}</td><td><b>${esc(v.name)}</b>${v.kind === "human" ? ' <span class="pill human">基准</span>' : ""}</td>
+      <td class="num">${Math.round(v.rating)}</td><td>${bar}${v.ci ? `<span class="meta">${Math.round(v.ci[0])}–${Math.round(v.ci[1])}</span>` : ""}</td>
+      <td class="num">${v.kind === "human" ? "50%" : pct(v.p_beat_human)}</td><td class="num">${v.battles}</td><td class="num">${pct(v.win_rate)}</td>
+      <td class="num">${pct(v.bad_rate)}</td><td class="num">${v.detect_n ? pct(v.detect_rate) + `<span class="meta">/${v.detect_n}</span>` : "—"}</td></tr>`;
+  }).join("") || `<tr><td colspan="9" class="meta">还没有对战。</td></tr>`;
+  $("#matrix").innerHTML = r.matrix.length ? `<table><thead><tr><th></th>${r.matrix.map(m => `<th class="num">${esc(m.name)}</th>`).join("")}</tr></thead><tbody>` +
+    r.matrix.map(m => `<tr><th>${esc(m.name)}</th>${m.cells.map(c => `<td class="num">${c ? `${pct(c[0])}<span class="meta">（${c[1]}）</span>` : "—"}</td>`).join("")}</tr>`).join("") +
+    "</tbody></table>" : '<p class="meta">还没有对战。</p>';
+}
+$("#genre").addEventListener("change", () => loadArena($("#genre").value).catch(e => toast(e.message)));
+loadArena().catch(e => toast(e.message));
 (async () => {
   const [res, vs] = await Promise.all([api("/api/results"), api("/api/variants")]);
   for(const v of vs.variants) VARS[v.id] = v;

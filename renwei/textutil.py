@@ -65,6 +65,15 @@ def excerpt(t, target):
     return "\n\n".join(out)
 
 
+def tail_chars(text, n):
+    """取末尾约 n 字，尽量从一段的开头起。"""
+    if len(text) <= n:
+        return text
+    cut = text[-n:]
+    i = cut.find("\n\n")
+    return cut[i + 2:] if 0 <= i < len(cut) // 3 else cut
+
+
 def find_quote(text, quote):
     """划线的句子必须真的在原文里。"""
     quote = (quote or "").strip()
