@@ -44,7 +44,7 @@ class AccountTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for key, val in {"DB_PATH": Path(tmp.name) / "accounts.db", "PRIVATE": False, "RATE_LIMIT_PER_MIN": 100000}.items():
+        for key, val in {"DB_PATH": Path(tmp.name) / "accounts.db", "BACKUP_DIR": Path(tmp.name) / "backups", "PRIVATE": False, "RATE_LIMIT_PER_MIN": 100000}.items():
             p = patch.object(config, key, val); p.start(); self.addCleanup(p.stop)
         env = patch.dict(os.environ, SMTP_HOST="smtp.example.com", SMTP_FROM="admin@example.com")
         env.start(); self.addCleanup(env.stop)
@@ -131,6 +131,10 @@ class AccountTest(unittest.TestCase):
         result = self.client.call("PUT", "/api/admin/settings", {"SMTP_PASSWORD": "secret-password", "DRIVE_REFRESH_TOKEN": "refresh-secret"})
         self.assertEqual(result[0], 200)
         self.assertNotIn("secret-password", json.dumps(result)); self.assertNotIn("refresh-secret", json.dumps(result))
+        backup = db.backup("account-test")
+        if os.name != "nt":
+            self.assertEqual(config.DB_PATH.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
         self.client.call("PUT", "/api/admin/settings", {"SMTP_PASSWORD": ""})
         with db.connect() as c:
             from renwei.integrations import settings
