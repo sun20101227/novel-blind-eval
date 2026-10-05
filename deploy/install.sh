@@ -20,6 +20,7 @@ BRANCH="${BRANCH:-main}"
 DIR="${DIR:-/opt/renwei-arena}"
 APP_USER="${APP_USER:-renwei}"
 PORT="${PORT:-8000}"
+SOURCE_DIR="${SOURCE_DIR:-}"
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\n安装没有完成：%s\n' "$*" >&2; exit 1; }
@@ -86,7 +87,16 @@ git_auth_as_app() {
     as_app git -c "http.extraHeader=$header" "$@"
   fi
 }
-if [ -d "$DIR/.git" ]; then
+if [ -n "$SOURCE_DIR" ]; then
+  say "从服务器版 Release 安装代码"
+  [ -d "$SOURCE_DIR" ] || die "找不到 SOURCE_DIR：$SOURCE_DIR"
+  SOURCE_DIR=$(cd "$SOURCE_DIR" && pwd)
+  [ -f "$SOURCE_DIR/run.py" ] && [ -d "$SOURCE_DIR/renwei" ] || die "SOURCE_DIR 不是人味擂台服务器版"
+  [ ! -e "$SOURCE_DIR/.env" ] || die "Release 包不应该包含 .env"
+  [ ! -e "$DIR" ] || [ -z "$(ls -A "$DIR")" ] || die "$DIR 已经有内容，Release 安装请换一个空目录"
+  mkdir -p "$DIR"
+  cp -a "$SOURCE_DIR"/. "$DIR"/
+elif [ -d "$DIR/.git" ]; then
   say "已经装过了，拉取最新代码"
   chown -R "$APP_USER:" "$DIR"
   git_auth_as_app git -C "$DIR" pull --ff-only "$URL" "$BRANCH" \

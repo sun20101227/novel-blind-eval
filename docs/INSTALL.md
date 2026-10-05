@@ -22,7 +22,29 @@ Linux 原生安装和 Windows 客户端使用同一套 Python 网站代码。Win
 2. Repository permissions → Contents → Read-only；
 3. 不要给 Issues、Actions、Administration 等权限。
 
-### 推荐的一键安装
+### 方式 A：安装指定服务器 Release
+
+服务器 Release 是推荐的首次安装方式，版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.0` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
+
+```bash
+read -rsp 'GitHub 只读令牌：' GH_TOKEN; echo
+VERSION=server-v1.0.0
+ASSET=renwei-server-v1.0.0.tar.gz
+curl -fL \
+  -H "Authorization: Bearer $GH_TOKEN" \
+  -H 'Accept: application/octet-stream' \
+  "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/$ASSET" \
+  -o "/tmp/$ASSET"
+tar -xzf "/tmp/$ASSET" -C /tmp
+sudo env GITHUB_TOKEN="$GH_TOKEN" SOURCE_DIR="/tmp/renwei-server-v1.0.0" \
+  bash "/tmp/renwei-server-v1.0.0/deploy/install.sh"
+rm -rf "/tmp/$ASSET" /tmp/renwei-server-v1.0.0
+unset GH_TOKEN
+```
+
+Release 包安装后是 archive 模式：管理页仍能用保存在数据目录里的只读 token 从私有 GitHub 检查、测试、更新和回退。以后也可以直接在服务器重新运行同一个 Release 安装命令，但目标目录必须是空目录；日常升级优先使用管理页。
+
+### 方式 B：从私有仓库一键安装
 
 下面的写法不会把 token 写进仓库地址。默认仓库是 `sun20101227/novel-blind-eval`；如果使用别的私有仓库，把下面 URL 中的所有者和仓库名一起替换，并在运行脚本时设置同样的 `REPO`。`DIR` 和 `PORT` 可以按需要修改。默认目录是 `/opt/renwei-arena`，运行用户是 `renwei`。
 
