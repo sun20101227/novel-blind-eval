@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# 在 Linux 服务器（Debian / Ubuntu，其他发行版先自己装好 git 和 python3）上安装人味擂台。仓库是私有的也行：
+# 用一个只读令牌克隆；装好以后在网页的管理页「从 GitHub 更新」就能更新，不用再登录服务器。
+#
+#   sudo GITHUB_TOKEN=github_pat_xxx bash install.sh
+#
+# 这个脚本也在私有仓库里，可以用同一个令牌下载：
+#   curl -fsSL -H "Authorization: Bearer github_pat_xxx" -H "Accept: application/vnd.github.raw" \
+#     https://api.github.com/repos/sun20101227/novel-blind-eval/contents/deploy/install.sh -o install.sh
+#
+# 令牌：GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token，
+#       Repository access 只选这个仓库，Permissions 里 Contents 选 Read-only，其他都不用开。
+# 再运行一次就是更新到最新版（已有的 .env 和数据都不动）。
+# 可以改的：REPO（所有者/仓库名）、BRANCH、DIR（装到哪）、APP_USER（运行网站的用户）、PORT
+set -euo pipefail
+
+REPO="${REPO:-sun20101227/novel-blind-eval}"
+BRANCH="${BRANCH:-main}"
+DIR="${DIR:-/opt/renwei-arena}"
+APP_USER="${APP_USER:-renwei}"
+PORT="${PORT:-8000}"
+
+say() { printf '\n== %s\n' "$*"; }
+die() { printf '\n安装没有完成：%s\n' "$*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "请用 root 运行：sudo GITHUB_TOKEN=... bash $0"
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+  read -rsp "GitHub 只读令牌（输入时不显示）：" GITHUB_TOKEN
+  echo
+fi
+[ -n "$GITHUB_TOKEN" ] || die "没有令牌，拿不到私有仓库的代码"
+
+say "检查 git 和 Python 3"
+if ! command -v git >/dev/null || ! command -v python3 >/dev/null; then
+  if command -v apt-get >/dev/null; then
+    apt-get update -qq && apt-get install -y -qq git python3 >/dev/null
+  elif command -v dnf >/dev/null; then
+    dnf install -y -q git python3
+  else
+    die "请先装好 git 和 python3（3.9 以上）"
+  fi
+fi
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || die "Python 太老了，要 3.9 以上"
+
+say "运行网站的用户：$APP_USER"
+id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$DIR" --shell /usr/sbin/nologin "$APP_USER"
+
+# 令牌只放在请求头里：不写进 .git/config，git remote -v 也看不到
+AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
+URL="https://github.com/$REPO.git"
+as_app() { runuser -u "$APP_USER" -- env HOME="$DIR" "$@"; }
+if [ -d "$DIR/.git" ]; then
+  say "已经装过了，拉取最新代码"
+  chown -R "$APP_USER:" "$DIR"
+  as_app git -C "$DIR" -c http.extraHeader="$AUTH" pull --ff-only "$URL" "$BRANCH" \
+    || die "拉取失败：令牌不对，或者服务器上改过代码（cd $DIR && git status 看看）"
+else
+  say "从 GitHub 克隆 $REPO 的 $BRANCH 分支到 $DIR"
+  [ ! -e "$DIR" ] || [ -z "$(ls -A "$DIR")" ] || die "$DIR 已经有别的东西了，换个目录：DIR=/srv/renwei-arena"
+  mkdir -p "$(dirname "$DIR")"
+  git -c http.extraHeader="$AUTH" clone --quiet --branch "$BRANCH" "$URL" "$DIR" \
+    || die "克隆失败：令牌不对、过期了，或者没有这个仓库的读取权限"
+fi
+cd "$DIR"
+
+if [ ! -f .env ]; then
+  say "生成 .env（管理口令随机生成）"
+  cp .env.example .env
+  ADMIN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
+  sed -i -e "s|^ADMIN_TOKEN=.*|ADMIN_TOKEN=$ADMIN|" -e "s|^PORT=.*|PORT=$PORT|" .env
+fi
+PORT=$(sed -n 's/^PORT=//p' .env | head -1)
+PORT=${PORT:-8000}
+
+say "保存令牌，管理页「从 GitHub 更新」会用它"
+DATA=$(python3 -c 'from renwei import config; print(config.DATA_DIR)')
+mkdir -p "$DATA"
+( umask 077 && printf '%s' "$GITHUB_TOKEN" > "$DATA/.github_token" )
+chown -R "$APP_USER:" "$DIR" "$DATA"
+chmod 600 .env "$DATA/.github_token"
+
+if ! command -v systemctl >/dev/null || [ ! -d /run/systemd/system ]; then
+  cat <<EOF
+
+代码和配置都装好了，但这台机器没有 systemd，没法设成开机自启。手动启动（更新完也会自动重启）：
+  cd $DIR && runuser -u $APP_USER -- ./start.sh
+EOF
+  exit 0
+fi
+say "配置 systemd 服务 renwei（开机自启；崩溃或者网页更新完自动重启）"
+sed -e "s|/opt/renwei-arena|$DIR|g" -e "s|^User=.*|User=$APP_USER|" deploy/renwei.service.example > /etc/systemd/system/renwei.service
+systemctl daemon-reload
+systemctl enable renwei >/dev/null 2>&1
+systemctl restart renwei
+
+say "等网站启动"
+ok=""
+for _ in $(seq 1 30); do
+  if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$PORT/api/config', timeout=2)" 2>/dev/null; then
+    ok=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$ok" ] || die "网站没有起来，看日志：journalctl -u renwei -n 50"
+
+IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+ADMIN=$(sed -n 's/^ADMIN_TOKEN=//p' .env | head -1)
+cat <<EOF
+
+装好了，版本 $(as_app git -C "$DIR" log -1 --format='%h %s')
+  网站：    http://${IP:-服务器地址}:$PORT
+  管理页：  http://${IP:-服务器地址}:$PORT/admin    管理口令：${ADMIN:-（看 $DATA/.admin_token）}
+  更新：    管理页 →「从 GitHub 更新」（令牌已经存好了），或者再运行一次这个脚本
+接下来：
+  - 编辑 $DIR/.env：大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL）、读者口令（ACCESS_TOKEN），改完 systemctl restart renwei
+  - 域名和 HTTPS：参考 deploy/nginx.conf.example；放在 nginx 后面时，.env 里设 TRUST_PROXY=1
+  - 防火墙要放行端口 $PORT（或者 nginx 的 80 / 443）
+  - 看日志：journalctl -u renwei -f
+EOF

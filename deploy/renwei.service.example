@@ -1,20 +1,27 @@
-# 不用 Docker 时，可以用 systemd 让它开机自启、崩溃自动重启：
-# 复制到 /etc/systemd/system/renwei.service，改好路径和用户后运行：
+# 不用 Docker 时，用 systemd 让它开机自启，崩溃了、或者在管理页从 GitHub 更新完都会自动重启。
+# deploy/install.sh 会自动装好这个服务。手动配置的话：复制到 /etc/systemd/system/renwei.service，改好路径和用户，再运行
 #   sudo systemctl daemon-reload && sudo systemctl enable --now renwei
 # 看日志：journalctl -u renwei -f
+# 管理页的“从 GitHub 更新”要改写代码目录，所以代码目录要归运行网站的用户：sudo chown -R renwei:renwei /opt/renwei-arena
 [Unit]
 Description=renwei-arena
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 WorkingDirectory=/opt/renwei-arena
 Environment=PYTHONUTF8=1
 Environment=PYTHONUNBUFFERED=1
+# 告诉网站有人守护：更新完它会退出（退出码 3），systemd 马上把它重新启动
+Environment=RENWEI_SUPERVISED=1
+# git 要有个 HOME 放配置
+Environment=HOME=/opt/renwei-arena
 # 数据目录也可以在这里指定（优先于 .env）
 # Environment=DATA_DIR=/srv/renwei-data
 ExecStart=/usr/bin/python3 /opt/renwei-arena/run.py
 Restart=always
-User=www-data
+RestartSec=2
+User=renwei
 
 [Install]
 WantedBy=multi-user.target
