@@ -1,7 +1,10 @@
 """公共工具：路径、jsonl 读写、OpenAI 兼容接口调用、提示词模板、文本规范化。
 
-只依赖标准库。生成、评审、训练共用同一套提示词模板（build_write_messages），
-保证训练时的输入格式和推理时完全一致。
+只依赖标准库，Windows / Linux 通用。
+
+数据目录（所有生成结果、盲评结果都存这里），优先级：
+  环境变量 NOVEL_DATA_DIR  >  config.json 的 "data_dir"  >  项目下的 data/
+相对路径按项目根目录解析。
 """
 import json
 import os
@@ -12,8 +15,19 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
 CONFIG_PATH = ROOT / "config.json"
+PROMPTS = ROOT / "prompts"
+
+
+def _resolve_data_dir():
+    d = os.environ.get("NOVEL_DATA_DIR")
+    if not d and CONFIG_PATH.exists():
+        d = json.loads(CONFIG_PATH.read_text(encoding="utf-8")).get("data_dir")
+    p = Path(d).expanduser() if d else ROOT / "data"
+    return p if p.is_absolute() else (ROOT / p).resolve()
+
+
+DATA = _resolve_data_dir()
 
 
 # ---------- 配置 / IO ----------
@@ -33,17 +47,20 @@ def read_jsonl(path):
 
 
 def write_jsonl(path, rows):
+    """先写临时文件再替换，避免写到一半中断导致数据损坏。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as f:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
+    os.replace(tmp, path)
 
 
 def append_jsonl(path, row):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
+    with path.open("a", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
@@ -84,18 +101,65 @@ def parse_json_reply(text):
     return json.loads(m.group(0))
 
 
-# ---------- 提示词模板 ----------
+# ---------- 提示词模板（prompts/ 目录下的 .md 文件） ----------
+# 文件格式：用 “### system” 和 “### user” 两个标题分段；占位符写成 {context} 这种形式。
+# 写作提示词 prompts/write/*.md   可用占位符：{context} {beats} {target_chars} {banned_words}
+# 润色提示词 prompts/polish/*.md  可用占位符：{context} {draft} {banned_words}
 
-WRITE_SYSTEM = "你是一名网络小说作者。根据前文和本章要点续写下一章正文。只输出正文，不要标题、不要解释。"
+DEFAULT_WRITE_PROMPT = "v1_baseline"
 
 
-def build_write_messages(context, beats, target_chars):
-    user = (
-        f"【前文（节选）】\n{context}\n\n"
-        f"【本章要点】\n{beats}\n\n"
-        f"【要求】续写下一章正文，约 {target_chars} 字。"
-    )
-    return [{"role": "system", "content": WRITE_SYSTEM}, {"role": "user", "content": user}]
+def load_prompt(kind, name):
+    path = PROMPTS / kind / f"{name}.md"
+    if not path.exists():
+        raise SystemExit(f"找不到提示词文件 {path}")
+    text = path.read_text(encoding="utf-8")
+    parts = re.split(r"^###\s*(system|user)\s*$", text, flags=re.M | re.I)
+    sections = {parts[i].lower(): parts[i + 1].strip() for i in range(1, len(parts) - 1, 2)}
+    if "user" not in sections:
+        raise SystemExit(f"{path} 缺少 “### user” 段")
+    return sections
+
+
+def fill(template, **values):
+    for k, v in values.items():
+        template = template.replace("{" + k + "}", str(v))
+    return template
+
+
+def render_prompt(kind, name, **values):
+    sec = load_prompt(kind, name)
+    msgs = []
+    if sec.get("system"):
+        msgs.append({"role": "system", "content": fill(sec["system"], **values)})
+    msgs.append({"role": "user", "content": fill(sec["user"], **values)})
+    return msgs
+
+
+def load_banned_words():
+    path = PROMPTS / "banned_words.txt"
+    if not path.exists():
+        return []
+    words = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            words.append(line)
+    return words
+
+
+def banned_hits(text, words):
+    return {w: text.count(w) for w in words if w in text}
+
+
+def build_write_messages(context, beats, target_chars, prompt=DEFAULT_WRITE_PROMPT):
+    return render_prompt("write", prompt, context=context, beats=beats, target_chars=target_chars,
+                         banned_words="、".join(load_banned_words()))
+
+
+def build_polish_messages(context, draft, prompt):
+    return render_prompt("polish", prompt, context=context, draft=draft,
+                         banned_words="、".join(load_banned_words()))
 
 
 BEATS_PROMPT = """下面是一部小说的某一章。请用 3-5 条简短要点概括本章发生了什么（谁、做了什么、结果），

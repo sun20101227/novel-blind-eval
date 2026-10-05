@@ -1,11 +1,14 @@
-"""盲评服务器（纯标准库）。群友用浏览器打开即可评，结果写入 data/eval/judgments.jsonl。
+"""盲评服务器（纯标准库，Windows / Linux 通用）。结果写入 <数据目录>/eval/judgments.jsonl。
 
-  python scripts/serve_eval.py --port 8765
-  本机打开 http://localhost:8765 ；局域网内其他人用 http://<本机IP>:8765
-  外网的群友需要用内网穿透工具把端口映射出去。
+  python nbe.py serve --port 8765 --token 口令
+  本机打开 http://localhost:8765 ；其他人用 http://<服务器IP>:8765
+  设置了 --token（或 config 的 "eval_token"）时，评审人第一次打开要输入口令。
 
-配对策略：每个位置里抽两篇候选；约一半是“真人 vs AI”（测识破率），
-一半是“AI vs AI”（最有价值的 DPO 数据）。优先发评得少的配对，同一个人不会重复评同一对。
+配对策略（三类）：
+  human_vs_ai  真人 vs 某个生成器   → 测识破率
+  cross        生成器 A vs 生成器 B → 直接比较两版提示词谁好（提示词优化的主力数据）
+  same         同一生成器的两个版本  → 只有前两类发完才发
+优先发评得少的配对；同一个人不会重复评同一对。生成新数据后不用重启，服务器会自动重新加载。
 """
 import argparse
 import json
@@ -14,9 +17,9 @@ import threading
 from collections import Counter, defaultdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import combinations
-from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
-from common import DATA, ROOT, append_jsonl, read_jsonl
+from common import DATA, ROOT, append_jsonl, load_config, read_jsonl
 
 ITEMS_PATH = DATA / "gen" / "eval.jsonl"
 JUDG_PATH = DATA / "eval" / "judgments.jsonl"
@@ -24,23 +27,40 @@ PAGE = ROOT / "web" / "index.html"
 TARGET_PER_PAIR = 3  # 每对最多需要几个人评
 
 lock = threading.Lock()
-items = {}
-pairs = []          # (item_id, cid1, cid2, kind)
+state = {"mtime": None, "items": {}, "pairs": []}  # pairs: (item_id, cid1, cid2, kind)
 pair_count = Counter()
 rater_seen = defaultdict(set)
+TOKEN = ""
 
 
 def pair_key(item_id, c1, c2):
     return (item_id, *sorted((c1, c2)))
 
 
-def load():
+def pair_kind(s1, s2):
+    if "human" in (s1, s2):
+        return "human_vs_ai"
+    return "same" if s1 == s2 else "cross"
+
+
+def reload_items():
+    """评测集文件变了就重新加载（生成新提示词版本后无需重启）。"""
+    if not ITEMS_PATH.exists():
+        return
+    mtime = ITEMS_PATH.stat().st_mtime
+    if mtime == state["mtime"]:
+        return
+    items, pairs = {}, []
     for it in read_jsonl(ITEMS_PATH):
         items[it["item_id"]] = it
-        by_cid = {c["cid"]: c for c in it["candidates"]}
-        for c1, c2 in combinations(by_cid, 2):
-            human = "human" in (by_cid[c1]["source"], by_cid[c2]["source"])
-            pairs.append((it["item_id"], c1, c2, "human_vs_ai" if human else "ai_vs_ai"))
+        src = {c["cid"]: c["source"] for c in it["candidates"]}
+        for c1, c2 in combinations(src, 2):
+            pairs.append((it["item_id"], c1, c2, pair_kind(src[c1], src[c2])))
+    state.update(mtime=mtime, items=items, pairs=pairs)
+    print(f"加载评测集: {len(items)} 个位置, {len(pairs)} 个配对")
+
+
+def load_judgments():
     for j in read_jsonl(JUDG_PATH):
         k = pair_key(j["item_id"], j["a_cid"], j["b_cid"])
         pair_count[k] += 1
@@ -49,15 +69,21 @@ def load():
 
 def next_task(rater):
     with lock:
-        avail = [p for p in pairs
+        reload_items()
+        avail = [p for p in state["pairs"]
                  if pair_key(*p[:3]) not in rater_seen[rater] and pair_count[pair_key(*p[:3])] < TARGET_PER_PAIR]
         if not avail:
             return None
-        kind = random.choice(["human_vs_ai", "ai_vs_ai"])
-        pool = [p for p in avail if p[3] == kind] or avail
+        main = [p for p in avail if p[3] != "same"]
+        if main:
+            kinds = sorted({p[3] for p in main})
+            kind = random.choice(kinds)
+            pool = [p for p in main if p[3] == kind]
+        else:
+            pool = avail
         low = min(pair_count[pair_key(*p[:3])] for p in pool)
         item_id, c1, c2, _ = random.choice([p for p in pool if pair_count[pair_key(*p[:3])] == low])
-    it = items[item_id]
+        it = state["items"][item_id]
     a, b = random.sample([c1, c2], 2)
     text = {c["cid"]: c["text"] for c in it["candidates"]}
     return {"item_id": item_id, "context": it["context"],
@@ -65,25 +91,33 @@ def next_task(rater):
 
 
 def record(j):
-    it = items[j["item_id"]]
-    src = {c["cid"]: c["source"] for c in it["candidates"]}
-    j["a_source"], j["b_source"] = src[j["a_cid"]], src[j["b_cid"]]
-    k = pair_key(j["item_id"], j["a_cid"], j["b_cid"])
     with lock:
+        it = state["items"].get(j["item_id"])
+        if not it:
+            return False
+        src = {c["cid"]: c["source"] for c in it["candidates"]}
+        if j["a_cid"] not in src or j["b_cid"] not in src:
+            return False
+        j["a_source"], j["b_source"] = src[j["a_cid"]], src[j["b_cid"]]
+        j["kind"] = pair_kind(j["a_source"], j["b_source"])
+        k = pair_key(j["item_id"], j["a_cid"], j["b_cid"])
         if k in rater_seen[j["rater"]]:
-            return
+            return True
         rater_seen[j["rater"]].add(k)
         pair_count[k] += 1
         append_jsonl(JUDG_PATH, j)
+        return True
 
 
 def stats():
     js = read_jsonl(JUDG_PATH)
     hva = [j for j in js if "human" in (j["a_source"], j["b_source"])]
-    caught = sum(1 for j in hva
-                 if j["ai_guess"] in ("A", "B") and j[f"{j['ai_guess'].lower()}_source"] != "human")
-    prefer_human = sum(1 for j in hva
-                       if j["prefer"] in ("A", "B") and j[f"{j['prefer'].lower()}_source"] == "human")
+    side = lambda j, f: j[f] in ("A", "B") and j[f"{j[f].lower()}_source"]
+    caught = sum(1 for j in hva if side(j, "ai_guess") not in (False, "human"))
+    prefer_human = sum(1 for j in hva if side(j, "prefer") == "human")
+    with lock:
+        reload_items()
+        pairs = state["pairs"]
     return {
         "judgments": len(js),
         "raters": dict(Counter(j["rater"] for j in js)),
@@ -105,18 +139,24 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _authed(self):
+        if TOKEN and self.headers.get("X-Token", "") != TOKEN:
+            self._send(401, {"error": "口令错误"})
+            return False
+        return True
+
     def do_GET(self):
-        path, _, query = self.path.partition("?")
-        params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
-        if path == "/":
-            self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-        elif path == "/api/task":
-            from urllib.parse import unquote
-            rater = unquote(params.get("rater", "")).strip()
+        url = urlparse(self.path)
+        if url.path == "/":
+            return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+        if not self._authed():
+            return
+        if url.path == "/api/task":
+            rater = parse_qs(url.query).get("rater", [""])[0].strip()
             if not rater:
                 return self._send(400, {"error": "缺少评审人"})
             self._send(200, next_task(rater) or {"done": True})
-        elif path == "/api/stats":
+        elif url.path == "/api/stats":
             self._send(200, stats())
         else:
             self._send(404, {"error": "not found"})
@@ -124,11 +164,15 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/api/judge":
             return self._send(404, {"error": "not found"})
-        j = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
+        if not self._authed():
+            return
+        try:
+            j = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return self._send(400, {"error": "请求格式错误"})
         required = {"rater", "item_id", "a_cid", "b_cid", "ai_guess", "prefer"}
-        if not required <= j.keys() or j["item_id"] not in items:
-            return self._send(400, {"error": "字段不全"})
-        record(j)
+        if not required <= j.keys() or not record(j):
+            return self._send(400, {"error": "字段不全或配对不存在"})
         self._send(200, {"ok": True})
 
     def log_message(self, *a):
@@ -136,14 +180,21 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    global TOKEN
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--token", default=None, help="访问口令；不填则读 config 的 eval_token，都没有就不设口令")
     args = ap.parse_args()
+    TOKEN = args.token if args.token is not None else (
+        load_config().get("eval_token", "") if (ROOT / "config.json").exists() else "")
+    print(f"数据目录: {DATA}")
     if not ITEMS_PATH.exists():
-        raise SystemExit("没有评测集，先跑 02_generate.py --split eval")
-    load()
-    print(f"{len(items)} 个位置, {len(pairs)} 个配对 → http://localhost:{args.port}")
+        raise SystemExit(f"没有评测集 {ITEMS_PATH}，先跑 generate --split eval")
+    reload_items()
+    load_judgments()
+    print(f"口令: {'已设置' if TOKEN else '未设置（任何能访问的人都能评）'}")
+    print(f"http://localhost:{args.port}")
     ThreadingHTTPServer((args.host, args.port), H).serve_forever()
 
 

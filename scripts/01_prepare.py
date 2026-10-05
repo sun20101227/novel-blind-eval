@@ -1,12 +1,12 @@
 """清洗 + 切章 + 划分训练/评测书目。
 
-输入：data/raw/*.txt（一本书一个文件，文件名即书名，UTF-8 或 GBK 均可）
-输出：data/books/<书名>.jsonl   每行一章 {book, idx, title, text, chars}
-      data/books/index.json      {书名: {split, chapters, chars}}
+输入：<数据目录>/raw/*.txt（一本书一个文件，文件名即书名，UTF-8 或 GBK 均可）
+输出：<数据目录>/books/<书名>.jsonl   每行一章 {book, idx, title, text, chars}
+      <数据目录>/books/index.json      {书名: {split, chapters, chars}}
 
 划分规则：整本书为单位划分，评测书绝不进训练集（防止模型背原文导致识破率虚低）。
-  python scripts/01_prepare.py --eval-books 书A 书B
-  python scripts/01_prepare.py --eval-ratio 0.2
+  python nbe.py prepare --eval-books 书A 书B
+  python nbe.py prepare --eval-ratio 0.2
 """
 import argparse
 import json

@@ -1,22 +1,23 @@
 {
+  "data_dir": "data",
+  "eval_token": "",
+
   "endpoints": {
     "deepseek": {
       "base_url": "https://api.deepseek.com/v1",
       "api_key_env": "DEEPSEEK_API_KEY",
       "model": "deepseek-chat"
-    },
-    "qwen_rented": {
-      "base_url": "http://租用机器的IP:8000/v1",
-      "api_key_env": "VLLM_API_KEY",
-      "model": "qwen3.8-27b-novel",
-      "extra": {"chat_template_kwargs": {"reasoning_effort": "none"}}
     }
   },
   "beats_model": "deepseek",
   "judge_model": "deepseek",
+
   "generators": [
-    {"name": "deepseek-baseline", "endpoint": "deepseek", "temperature": 0.9, "versions": 2}
+    {"name": "ds-v1", "endpoint": "deepseek", "prompt": "v1_baseline", "versions": 1},
+    {"name": "ds-v2", "endpoint": "deepseek", "prompt": "v2_continuation", "max_banned": 3, "versions": 1},
+    {"name": "ds-v2-polish", "endpoint": "deepseek", "prompt": "v2_continuation", "polish_prompt": "p1_deai", "versions": 1}
   ],
+
   "context_chars": 3000,
   "chapter_max_chars": 3000
 }

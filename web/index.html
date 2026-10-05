@@ -58,6 +58,22 @@ const $ = s => document.querySelector(s);
 let task = null, tells = [], t0 = 0;
 try { $("#rater").value = localStorage.getItem("rater") || ""; } catch (e) {}
 
+let token = "";
+try { token = localStorage.getItem("token") || ""; } catch (e) {}
+
+// 带口令的请求；服务器返回 401 时让用户输入口令并重试
+async function api(url, opts = {}) {
+  for (let i = 0; i < 3; i++) {
+    const r = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), "X-Token": token } });
+    if (r.status !== 401) return r;
+    const t = prompt("请输入评审口令（找群主要）");
+    if (t === null) break;
+    token = t.trim();
+    try { localStorage.setItem("token", token); } catch (e) {}
+  }
+  throw new Error("口令错误");
+}
+
 function esc(s) { return s.replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c])); }
 
 function renderText(side) {
@@ -91,7 +107,7 @@ function markSelection(side) {
 }
 
 async function loadStats() {
-  const s = await (await fetch("/api/stats")).json();
+  const s = await (await api("/api/stats")).json();
   const pct = v => v == null ? "-" : Math.round(v * 100) + "%";
   $("#stat").textContent = `已评 ${s.judgments} · 识破率 ${pct(s.detect_rate)} · 更爱真人 ${pct(s.prefer_human_rate)} · 完成配对 ${s.pairs_done}/${s.pairs_total}`;
 }
@@ -100,7 +116,7 @@ async function next() {
   const rater = $("#rater").value.trim();
   if (!rater) return alert("先填昵称");
   try { localStorage.setItem("rater", rater); } catch (e) {}
-  const r = await (await fetch("/api/task?rater=" + encodeURIComponent(rater))).json();
+  const r = await (await api("/api/task?rater=" + encodeURIComponent(rater))).json();
   if (r.done) { $("#app").innerHTML = '<div class="center">你能评的都评完了，辛苦！</div>'; return loadStats(); }
   task = r; tells = []; t0 = Date.now();
   $("#app").innerHTML = `
@@ -139,13 +155,13 @@ async function submit() {
     tells, comment: $("#comment").value.trim(),
     seconds: Math.round((Date.now() - t0) / 1000), ts: new Date().toISOString(),
   };
-  const r = await fetch("/api/judge", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
+  const r = await api("/api/judge", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
   if (!r.ok) return alert("提交失败：" + (await r.text()));
   next();
 }
 
 $("#start").onclick = next;
-loadStats().catch(() => {});
+
 </script>
 </body>
 </html>

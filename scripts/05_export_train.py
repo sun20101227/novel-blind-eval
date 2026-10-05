@@ -1,10 +1,10 @@
 """导出训练数据（TRL 对话格式，unsloth / LLaMA-Factory 都能直接用）。
 
-  python scripts/04_export.py
+  python nbe.py export   （训练暂缓，此步可跳过）
 
 产出：
-  data/train/sft.jsonl   训练书每一章：前文 + 要点 → 真人原文           （学文风）
-  data/train/dpo.jsonl   ① 训练书：真人原文(chosen) vs AI 版本(rejected)   （量大，免人工）
+  <数据目录>/train/sft.jsonl   训练书每一章：前文 + 要点 → 真人原文           （学文风）
+  <数据目录>/train/dpo.jsonl   ① 训练书：真人原文(chosen) vs AI 版本(rejected)   （量大，免人工）
                          ② 盲评：AI vs AI 中人工多数票胜出的一方(chosen)    （量小，最值钱）
 
 注意：评测书的真人原文永远不进训练集。②只取“AI vs AI”的配对；用过的评测位置在下一轮
@@ -15,11 +15,11 @@ import json
 import random
 from collections import Counter, defaultdict
 
-from common import DATA, build_write_messages, read_jsonl, tail_chars, trim_to_chars, write_jsonl
+from common import DATA, build_write_messages, load_config, read_jsonl, tail_chars, trim_to_chars, write_jsonl
 
 
 def load_cfg_numbers():
-    cfg = json.loads((DATA.parent / "config.json").read_text(encoding="utf-8"))
+    cfg = load_config()
     return cfg["context_chars"], cfg["chapter_max_chars"]
 
 
@@ -91,8 +91,8 @@ def main():
     write_jsonl(DATA / "train" / "sft.jsonl", sft)
     write_jsonl(DATA / "train" / "dpo.jsonl", dpo)
     chars = sum(len(r["completion"][0]["content"]) for r in sft)
-    print(f"SFT {len(sft)} 条（目标正文 {chars / 1e4:.0f} 万字）→ data/train/sft.jsonl")
-    print(f"DPO {len(dpo)} 条 {dict(Counter(r['origin'] for r in dpo))} → data/train/dpo.jsonl")
+    print(f"SFT {len(sft)} 条（目标正文 {chars / 1e4:.0f} 万字）→ {DATA / 'train' / 'sft.jsonl'}")
+    print(f"DPO {len(dpo)} 条 {dict(Counter(r['origin'] for r in dpo))} → {DATA / 'train' / 'dpo.jsonl'}")
 
 
 if __name__ == "__main__":
