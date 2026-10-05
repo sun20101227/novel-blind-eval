@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 人味擂台 Windows 版启动器：管着网站进程（嵌入式 Python 跑 run.py），本身不含网站逻辑。打包见 ../package.py -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Renwei</AssemblyName>
+    <RootNamespace>Renwei.Launcher</RootNamespace>
+    <Product>人味擂台</Product>
+    <AssemblyTitle>人味擂台</AssemblyTitle>
+    <Version>1.0.0</Version>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <!-- 在 Linux 上（比如 GitHub Actions）也能打出 Windows 版 -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+
+</Project>
