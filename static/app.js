@@ -19,7 +19,7 @@ async function api(path, opts = {}){
       try{ localStorage.setItem("rw_access", t.trim()); }catch(e){}
       continue;
     }
-    if(!r.ok) throw new Error(data.error || ("请求失败：" + r.status));
+    if(!r.ok){ const e = new Error(data.error || ("请求失败：" + r.status)); e.status = r.status; throw e; }
     return data;
   }
 }
