@@ -563,6 +563,66 @@ class FlowTest(unittest.TestCase):
             with db.write(), db.connect() as conn:
                 conn.execute("UPDATE variants SET screening=0 WHERE id=?", (vid,))
 
+    def test_9bc_skip(self):
+        """第 8 项：跳过的这一对不再出现，两篇没揭晓、还能和别的文章配对；“情境看不懂”整个情境不再发；
+        跳过不算对战；撤下情境 = 停用 + 下线它的文章。"""
+        c = Client(self.base)
+        with db.write(), db.connect() as conn:          # 一个只有三篇的情境：跳过 (x, y) 以后，它能发的对战一定含 x 或 y
+            pid = conn.execute("INSERT INTO premises(text,genre,created_at) VALUES('跳过测试','测试',?)", (db.now(),)).lastrowid
+            vids = [db.human_variant_id(conn)] + [r["id"] for r in conn.execute(
+                "SELECT id FROM variants WHERE kind='prompt' AND status='approved' ORDER BY id LIMIT 2")]
+            x, y, z = [conn.execute("INSERT INTO texts(premise_id,variant_id,content,created_at) VALUES(?,?,?,?)",
+                                    (pid, v, chapter(400), db.now())).lastrowid for v in vids]
+            before = conn.execute("SELECT COUNT(*) FROM battles").fetchone()[0]
+        c.call("GET", "/api/me")                                               # 先拿到读者 Cookie
+        s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "乱写"})
+        self.assertEqual(s, 400)
+        s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完"})
+        self.assertEqual(s, 410)                                               # 和投票一样，只认发给这位读者的题
+        with db.write(), db.connect() as conn:                                 # 假装 (x, y) 发给过这位读者
+            db.issue(conn, c.cookie.split("=", 1)[1], "battle", x, y)
+        s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完", "seconds": "abc"})
+        self.assertEqual((s, e["whole_premise"]), (200, False))
+        s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完"})
+        self.assertEqual(s, 409)                                               # 这道题用掉了
+        s, e = c.call("POST", "/api/battle", {"a": x, "b": y, "winner": "a", "seconds": 60})
+        self.assertEqual(s, 409)                                               # 跳过的一对不能再投票计分
+        dropped, again, votes = None, False, 0
+        while True:
+            s, r = c.call("GET", "/api/battle")
+            self.assertEqual(s, 200, r)
+            if r.get("done"):
+                break
+            bt = r["battle"]
+            ids = {bt["a"]["id"], bt["b"]["id"]}
+            self.assertNotEqual(ids, {x, y})                                   # 跳过的这一对不再出现
+            self.assertNotEqual(bt["premise_id"], dropped)                     # 看不懂的情境整个不再出现
+            again |= bool(ids & {x, y})
+            if dropped is None and bt["premise_id"] != pid:
+                s, e = c.call("POST", "/api/battle/skip", {"a": bt["a"]["id"], "b": bt["b"]["id"], "reason": "情境看不懂"})
+                self.assertTrue(e["whole_premise"])
+                dropped = bt["premise_id"]
+                continue
+            s, v = c.call("POST", "/api/battle", {"a": bt["a"]["id"], "b": bt["b"]["id"], "winner": "tie", "seconds": 40})
+            self.assertEqual(s, 200, v)
+            votes += 1
+        self.assertTrue(again)                                                 # 跳过的文章没揭晓，还能和别的文章比
+        self.assertIsNotNone(dropped)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM battles").fetchone()[0], before + votes)   # 跳过不算对战
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM skips").fetchone()[0], 2)
+        s, ov = c.call("GET", "/api/admin/overview", admin=True)
+        p = next(p for p in ov["premises"] if p["id"] == dropped)
+        self.assertEqual(p["skips"], {"情境看不懂": 1})
+        s, full = c.call("GET", "/api/admin/export", admin=True)
+        self.assertEqual(len(full["skips"]), 2)
+        # 撤下：停用，并把在测的文章下线
+        s, w = c.call("POST", f"/api/admin/premises/{pid}/withdraw", admin=True)
+        self.assertEqual((s, w["texts"]), (200, 3))
+        with db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT active FROM premises WHERE id=?", (pid,)).fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT SUM(active) FROM texts WHERE premise_id=?", (pid,)).fetchone()[0], 0)
+
     def test_9c_bradley_terry(self):
         from renwei import arena
         games = [("A", "B", 1.0)] * 80 + [("A", "B", 0.0)] * 20 + [("B", "H", 0.5)] * 50

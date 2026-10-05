@@ -18,6 +18,9 @@ from . import config, db
 
 BASE = 1000.0
 BOOT_ROUNDS = 200
+# 跳过一场的原因。后两种说明读者不想要这个情境本身，以后整个情境都不再发给他；前两种只是这一对不再发
+SKIP_REASONS = ("没读完", "其他", "不喜欢这个题材", "情境看不懂")
+SKIP_WHOLE_PREMISE = ("不喜欢这个题材", "情境看不懂")
 _cache = {}
 _cache_lock = threading.Lock()
 _compute_lock = threading.Lock()
@@ -300,12 +303,15 @@ def pick(c, pid, last_premise=None, rng=random):
         "SELECT t.id, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
         "WHERE t.active=1 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
     mine = c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)).fetchall()
-    seen = {x for r in mine for x in (r["text_a"], r["text_b"])}
-    voted = {_key(r["text_a"], r["text_b"]) for r in mine}
+    skipped = c.execute("SELECT text_a, text_b, premise_id, reason FROM skips WHERE participant_id=?", (pid,)).fetchall()
+    # 跳过的这一对不再发；跳过的文章没揭晓，还能和别的文章配对，只是尽量先发新的
+    seen = {x for r in [*mine, *skipped] for x in (r["text_a"], r["text_b"])}
+    voted = {_key(r["text_a"], r["text_b"]) for r in [*mine, *skipped]}
+    avoid = {r["premise_id"] for r in skipped if r["reason"] in SKIP_WHOLE_PREMISE}
     revealed = db.revealed_texts(c, pid)                       # 擂台和单篇打分里揭晓过的，都不再给他看
     by_prem = defaultdict(list)
     for t in texts:
-        if t["id"] not in revealed:
+        if t["id"] not in revealed and t["premise_id"] not in avoid:
             by_prem[t["premise_id"]].append((t["id"], t["variant_id"]))
 
     # 这两篇、这两种写法各比过几场（计分的）。在 SQL 里汇总，不用把每一场都读出来

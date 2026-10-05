@@ -186,6 +186,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.admin(c, method, parts[1:], q)
         if key == ("GET", "variants") and len(parts) == 3 and parts[2] == "highlights":
             return self.api_variant_highlights(c, int(parts[1]))
+        if key == ("POST", "battle") and parts[1:] == ["skip"]:
+            return self.api_battle_skip(c, parts, q)
         need(key in pub, "没有这个接口", 404)
         return pub[key](c, parts, q)
 
@@ -193,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
     def api_config(self, c, parts, q):
         return dict(site_name=config.SITE_NAME, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE,
-                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS)
+                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS,
+                    skip_reasons=list(arena.SKIP_REASONS), skip_whole_premise=list(arena.SKIP_WHOLE_PREMISE))
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -330,15 +333,21 @@ class Handler(BaseHTTPRequestHandler):
         bs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, premise_id, text_a, text_b, winner, ai_guess, seconds, fast, seq, comment, created_at "
             "FROM battles").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
+        sk = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
+            "SELECT id, participant_id, premise_id, text_a, text_b, reason, seconds, created_at FROM skips").fetchall())
+            if r["text_a"] in ids and r["text_b"] in ids]
         return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars FROM premises").fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
-                    texts=texts, judgments=js, highlights=hs, battles=bs)
+                    texts=texts, judgments=js, highlights=hs, battles=bs, skips=sk)
 
     # ------------------------------------------------------------ 擂台
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
-        last = c.execute("SELECT premise_id FROM battles WHERE participant_id=? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
+        # 上一场（投过票的或跳过的）用的情境，下一场尽量换一个
+        last = c.execute("SELECT premise_id FROM (SELECT premise_id, created_at FROM battles WHERE participant_id=:p "
+                         "UNION ALL SELECT premise_id, created_at FROM skips WHERE participant_id=:p) "
+                         "ORDER BY created_at DESC LIMIT 1", {"p": pid}).fetchone()
         played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
         got = arena.pick(c, pid, last["premise_id"] if last else None)
         if not got:
@@ -372,6 +381,7 @@ class Handler(BaseHTTPRequestHandler):
             # 只认发给这位读者的这一对（左右也要一致），并且提交时文章还在池里、没在别处揭晓过
             iss = db.issued(c, pid, "battle", ta, tb)
             need(iss, "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
+            need(not iss["used_at"], "这一场已经跳过了，换一场吧", 409)            # 题用掉了却没有票：是跳过的
             rows = {r["id"]: r for r in c.execute(
                 "SELECT t.id, t.content, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
                 "WHERE t.id IN (?,?) AND t.active=1 AND t.archived=0 AND " + db.pool(c), (ta, tb))}
@@ -417,6 +427,25 @@ class Handler(BaseHTTPRequestHandler):
                 out["reveal"]["ai_right"] = want == (truth["a"], truth["b"])
         return out
 
+    def api_battle_skip(self, c, parts, q):
+        """跳过这一场：不计分、不揭晓，这一对不再发给这位读者；原因是“不喜欢这个题材 / 情境看不懂”时，整个情境都不再发。"""
+        pid = self.participant(c)
+        b = self.body()
+        ta, tb = to_int(b.get("a")), to_int(b.get("b"))
+        reason = b.get("reason")
+        need(reason in arena.SKIP_REASONS, "请选一个跳过的原因")
+        with db.tx(c):
+            # 和投票一样只认发给这位读者的这一对；跳过也用掉这道题，之后这一对就不能再投票计分
+            iss = db.issued(c, pid, "battle", ta, tb)
+            need(iss, "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
+            need(not iss["used_at"], "这一场已经投过票或跳过了", 409)
+            prem = c.execute("SELECT premise_id FROM texts WHERE id=?", (ta,)).fetchone()
+            c.execute("INSERT INTO skips(participant_id,premise_id,text_a,text_b,reason,seconds,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (pid, prem["premise_id"] if prem else None, ta, tb, reason, read_seconds(b, iss), db.now()))
+            c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), iss["id"]))
+            c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
+        return {"ok": True, "whole_premise": reason in arena.SKIP_WHOLE_PREMISE}
+
     def api_arena(self, c, parts, q):
         return arena.standings(c, clip((q.get("genre") or [""])[0], 20))
 
@@ -441,8 +470,12 @@ class Handler(BaseHTTPRequestHandler):
                 v.update(h["variants"].get(v["id"], {}))
                 if v["kind"] == "prompt" and v["status"] == "approved":
                     v["generation"] = llm.plan_brief(llm.generation_plan(c, v["id"], specs=h["specs"]))
+            skips, n_battles = defaultdict(dict), dict(c.execute("SELECT premise_id, COUNT(*) FROM battles GROUP BY premise_id").fetchall())
+            for r in c.execute("SELECT premise_id, reason, COUNT(*) n FROM skips GROUP BY premise_id, reason"):
+                skips[r["premise_id"]][r["reason"]] = r["n"]
             for p in prem:
                 p["n_stale"] = h["premises"].get(p["id"], 0)
+                p.update(n_battles=n_battles.get(p["id"], 0), skips=skips.get(p["id"], {}))
             return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL)
         if method == "GET" and parts == ["jobs"]:
             return dict(jobs=llm.job_rows(c))
@@ -528,6 +561,12 @@ class Handler(BaseHTTPRequestHandler):
             with db.tx(c):
                 pid = c.execute("INSERT INTO premises(text,genre,created_at) VALUES(?,?,?)", (text, clip(b.get("genre"), 20), db.now())).lastrowid
             return {"ok": True, "id": pid}
+        if method == "POST" and len(parts) == 3 and parts[0] == "premises" and parts[2] == "withdraw":
+            # 撤下情境：停用（不再生成），并把它在测的文章下线（不再发给读者，结果公开）。“停用”本身只管生成
+            with db.tx(c):
+                c.execute("UPDATE premises SET active=0 WHERE id=?", (int(parts[1]),))
+                n = c.execute("UPDATE texts SET active=0 WHERE premise_id=? AND active=1 AND archived=0", (int(parts[1]),)).rowcount
+            return {"ok": True, "texts": n}
         if method == "POST" and len(parts) == 3 and parts[0] in ("premises", "texts") and parts[2] == "active":
             with db.tx(c):
                 c.execute(f"UPDATE {parts[0]} SET active=? WHERE id=?", (1 if b.get("active") else 0, int(parts[1])))

@@ -339,19 +339,45 @@ function rAdd(){
       <button class="solid" id="addBtn">添加</button>
     </div>`;
 }
+const PF = {q: "", only: "all"};            // 情境列表的筛选
+// 跳过次数和跳过率：擂台上发出去的场次里有多少被跳过；至少发过 5 场、跳过三成以上算“常被跳过”
+function skipInfo(p){
+  const n = Object.values(p.skips || {}).reduce((a, b) => a + b, 0), shown = n + p.n_battles;
+  return {n, rate: shown ? n / shown : 0, hot: shown >= 5 && n / shown >= .3};
+}
 function rPremises(){
+  const n = k => OV.premises.filter(p => premiseIn(p, k)).length;
   $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
       <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
       <button class="solid" id="addP">添加</button></div>` +
-    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>` +
-    OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
-      ${p.context ? '<span class="pill human">续写</span>' : ""}
-      <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""}</span>
-      ${p.n_stale ? `<span class="pill pending" title="这个情境改过（或出题规则变了），有 AI 文章是按旧题目写的">过期 ${p.n_stale}</span>` : ""}<span class="grow"></span>
-      <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}">${p.active ? "停用（以后不再用它生成）" : "启用"}</button></div>
+    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>
+    <div class="filters" role="toolbar" aria-label="筛选情境">
+      ${[["all", "全部"], ["active", "启用"], ["off", "停用"], ["cont", "续写"], ["skipped", "常被跳过"], ["stale", "有过期文章"]].map(([k, l]) =>
+        `<button class="chip" data-pf="${k}" aria-pressed="${PF.only === k}">${l} ${n(k)}</button>`).join("")}
+      <input type="search" id="pq" placeholder="搜情境、题材、来源" value="${esc(PF.q)}" aria-label="搜索情境"></div>
+    <div id="plist"></div>`;
+  paintPremises();
+}
+function premiseIn(p, k){
+  return {all: true, active: !!p.active, off: !p.active, cont: !!p.context, skipped: skipInfo(p).hot, stale: p.n_stale > 0}[k];
+}
+function paintPremises(){
+  const q = PF.q.trim().toLowerCase();
+  const ps = OV.premises.filter(p => premiseIn(p, PF.only) && (!q || [p.text, p.genre, p.source, "#" + p.id].join(" ").toLowerCase().includes(q)));
+  $("#plist").innerHTML = ps.map(p => {
+    const sk = skipInfo(p), why = Object.entries(p.skips || {}).map(([r, k]) => `${r} ${k}`).join("、");
+    return `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
+      ${p.context ? '<span class="pill human">续写</span>' : ""}${p.active ? "" : '<span class="pill">已停用</span>'}
+      <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""} · 擂台 ${p.n_battles} 场${sk.n ? ` · 跳过 ${sk.n} 次（${esc(why)}）` : ""}</span>
+      ${p.n_stale ? `<span class="pill pending" title="这个情境改过（或出题规则变了），有 AI 文章是按旧题目写的">过期 ${p.n_stale}</span>` : ""}
+      ${sk.hot ? `<span class="pill bad" title="擂台上发出去的场次里，被跳过的占 ${Math.round(sk.rate * 100)}%。多半是情境本身有问题，可以撤下">常被跳过 ${Math.round(sk.rate * 100)}%</span>` : ""}
+      <span class="grow"></span>
+      <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}" title="停用后不再用它生成文章；已有文章照常发给读者">${p.active ? "停用" : "启用"}</button>
+      <button class="link danger" data-withdraw="${p.id}" title="停用，并把它在测的文章下线：不再发给读者，结果公开">撤下</button></div>
       <p style="margin:.4rem 0 0">${esc(p.text)}</p>
       ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
-        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
+        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`;
+  }).join("") || '<p class="meta">没有符合条件的情境。</p>';
 }
 function rJobs(){
   const st = {running: ["进行中", "pending"], finished: ["已完成", "good"], interrupted: ["已中断", "pending"]};
@@ -397,6 +423,12 @@ document.addEventListener("click", async e => {
         toast(r.total ? `已开始生成 ${r.total} 篇（任务 #${r.job_id}），进度就显示在这里` : "过期文章已作废，没有缺的", 4000);
       }finally{ await refresh(); }
       return;
+    }
+    if(b.dataset.pf){ PF.only = b.dataset.pf; document.querySelectorAll("[data-pf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintPremises(); return; }
+    if(b.dataset.withdraw){
+      if(!confirm(`撤下情境 #${b.dataset.withdraw}：停用（不再生成），并把它在测的文章都下线（不再发给读者，下线文章的结果会公开）。确定？`)) return;
+      const r = await aapi(`/api/admin/premises/${b.dataset.withdraw}/withdraw`, {method:"POST"});
+      toast(`已撤下，下线了 ${r.texts} 篇文章`); await load(); return;
     }
     if(b.dataset.vf){ VF.status = b.dataset.vf; document.querySelectorAll("[data-vf]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); paintVariants(); return; }
     if(b.id === "genAll"){ openGenAll(); return; }
@@ -459,7 +491,10 @@ document.addEventListener("change", e => {
   document.querySelector(`[data-genrow="${v.id}"]`).outerHTML = genRow(v);
   document.querySelector(`[data-gensel="${v.id}"]`)?.focus();
 });
-document.addEventListener("input", e => { if(e.target.id === "vq"){ VF.q = e.target.value; paintVariants(); } });
+document.addEventListener("input", e => {
+  if(e.target.id === "vq"){ VF.q = e.target.value; paintVariants(); }
+  if(e.target.id === "pq"){ PF.q = e.target.value; paintPremises(); }
+});
 // 记住哪些写法的提示词是展开的，重画列表后保持原样（toggle 事件不冒泡，所以在捕获阶段听）
 document.addEventListener("toggle", e => {
   const id = e.target.dataset?.open; if(!id) return;

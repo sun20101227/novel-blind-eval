@@ -110,11 +110,23 @@ CREATE TABLE IF NOT EXISTS battles(
   comment TEXT DEFAULT '',
   created_at TEXT
 );
+-- 擂台里跳过的一场：两篇都不想读、情境看不懂等。不计分、不揭晓，这一对不再发给这位读者
+CREATE TABLE IF NOT EXISTS skips(
+  id INTEGER PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  premise_id INTEGER,
+  text_a INTEGER NOT NULL,
+  text_b INTEGER NOT NULL,
+  reason TEXT DEFAULT '',
+  seconds INTEGER DEFAULT 0,
+  created_at TEXT
+);
 CREATE TABLE IF NOT EXISTS meta(
   key TEXT PRIMARY KEY,
   value TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_b_part ON battles(participant_id);
+CREATE INDEX IF NOT EXISTS ix_s_part ON skips(participant_id);
 -- 读者偏好总结：每次“根据读者的选择总结写法”留一条，能看出每一轮发现了什么、生成了哪种新写法
 CREATE TABLE IF NOT EXISTS summaries(
   id INTEGER PRIMARY KEY,

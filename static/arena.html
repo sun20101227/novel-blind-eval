@@ -43,6 +43,11 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 .kinds button[data-k="human"][aria-pressed="true"]{background:var(--good); border-color:var(--good); color:var(--sheet)}
 .kinds button[data-k="ai"][aria-pressed="true"]{background:var(--bad); border-color:var(--bad); color:var(--sheet)}
 #popChips{display:flex; flex-wrap:wrap; gap:.3rem; margin:.5rem 0}
+.reasons{display:grid; gap:.45rem; margin:.4rem 0 .2rem}
+.reasons button{display:flex; gap:.6rem; align-items:baseline; text-align:left; border:1px solid var(--rule); background:var(--paper); border-radius:4px; padding:.55rem .8rem; cursor:pointer}
+.reasons button:hover, .reasons button:focus-visible{border-color:var(--pick)}
+.reasons kbd{font-family:var(--mono); font-size:.72rem; border:1px solid var(--rule); border-radius:3px; padding:0 .3rem; color:var(--muted)}
+.reasons small{color:var(--muted); margin-left:auto; font-size:.8rem}
 @media (max-width:860px){
   .duel{grid-template-columns:1fr}
   .text{padding:1rem 1.1rem}
@@ -95,6 +100,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
         <button class="chip" data-g="both">都像</button> <button class="chip" data-g="neither">都不像</button></span>
       <span class="grow"></span>
       <span class="keys meta"><kbd>Enter</kbd> 提交</span>
+      <button class="ghost" id="skipBtn" title="两篇都不想读、情境看不懂……跳过的不计分，这一对不会再出现">跳过 <kbd class="keys">K</kbd></button>
       <button class="ghost" id="commentBtn">写几句备注</button>
       <button class="solid" id="submit" disabled>提交</button>
     </div>
@@ -123,12 +129,19 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
   <p style="text-align:right;margin:.6rem 0 0"><button class="solid" id="commentOk">好了</button></p>
 </dialog>
 
+<dialog id="skipDlg">
+  <h2 style="margin-top:0">跳过这一场</h2>
+  <p class="meta" style="margin-top:0">跳过的不计分、不揭晓，这一对以后不会再发给你。为什么跳过？</p>
+  <div class="reasons" id="reasons"></div>
+  <p style="text-align:right;margin:.7rem 0 0"><button class="ghost" id="skipCancel">取消</button></p>
+</dialog>
+
 <dialog id="howDlg">
   <h2 style="margin-top:0">怎么判断</h2>
   <p>两篇写的是同一段剧情，比的是<b>谁写得更好、更想读下去</b>。不用管哪篇是人写的，凭读者的感觉选。</p>
   <p>“哪篇像 AI”是单独的问题，可以不猜。人也会写得很烂，AI 也可能写得很顺。</p>
   <p>选中一句话可以标“像AI”或“像人写的”，也可以只写评语。</p>
-  <p class="meta">请把两篇都读完再投。读得太快的票会被记下，但不计入排名。</p>
+  <p class="meta">请把两篇都读完再投。读得太快的票会被记下，但不计入排名。实在读不下去，或者情境看不懂，就点“跳过”。</p>
   <p style="text-align:right;margin:0"><button class="solid" id="howOk">知道了</button></p>
 </dialog>
 
@@ -165,6 +178,7 @@ function paint(){
   document.querySelectorAll("#votes button").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.w === winner)); b.disabled = sending; });
   document.querySelectorAll("#guess .chip").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.g === guess)); b.disabled = sending; });
   $("#submit").disabled = !winner || sending;
+  $("#skipBtn").disabled = sending;
   $("#commentBtn").textContent = comment ? "备注（已写）" : "写几句备注";
 }
 
@@ -309,8 +323,38 @@ document.addEventListener("keydown", e => {
   if(!cur || pop || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   if(e.key === "Enter"){ e.preventDefault(); revealed ? next().catch(err => toast(err.message)) : submit(); return; }
   if(revealed || sending) return;
+  if(e.key.toLowerCase() === "k"){ e.preventDefault(); openSkip(); return; }
   const w = {a: "a", ArrowLeft: "a", d: "b", ArrowRight: "b", s: "tie", x: "bad"}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if(w){ winner = w; paint(); }
+});
+/* ---------- 跳过 ---------- */
+const HINT = {"不喜欢这个题材": "以后不再给你这个情境", "情境看不懂": "以后不再给你这个情境"};
+function openSkip(){
+  if(!cur || revealed || sending) return;
+  $("#reasons").innerHTML = (CFG.skip_reasons || []).map((r, i) =>
+    `<button data-reason="${esc(r)}"><kbd>${i + 1}</kbd><span>${esc(r)}</span>${HINT[r] ? `<small>${HINT[r]}</small>` : ""}</button>`).join("");
+  $("#skipDlg").showModal();
+}
+async function skip(reason){
+  $("#skipDlg").close();
+  if(sending || revealed) return;
+  sending = true; paint();
+  try{
+    await api("/api/battle/skip", {method: "POST", body: {a: cur.a.id, b: cur.b.id, reason, seconds: Math.round((Date.now() - shownAt) / 1000)}});
+    toast(HINT[reason] ? "已跳过，这个情境以后不会再出现" : "已跳过，这一对以后不会再出现");
+  }catch(e){
+    // 409：这一场已经跳过或投过（比如点了两次）；410：这一场作废了。都直接换下一场，其他错误留在这一场
+    toast(e.message);
+    if(e.status !== 409 && e.status !== 410){ sending = false; paint(); return; }
+  }
+  next().catch(e => { sending = false; paint(); toast(e.message); });
+}
+$("#skipBtn").addEventListener("click", openSkip);
+$("#skipCancel").addEventListener("click", () => $("#skipDlg").close());
+$("#reasons").addEventListener("click", e => { const b = e.target.closest("[data-reason]"); if(b) skip(b.dataset.reason); });
+$("#skipDlg").addEventListener("keydown", e => {
+  const r = (CFG.skip_reasons || [])[+e.key - 1];
+  if(r){ e.preventDefault(); skip(r); }
 });
 $("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; $("#commentDlg").showModal(); });
 $("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); $("#commentDlg").close(); paint(); });
