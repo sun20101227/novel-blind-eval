@@ -106,6 +106,11 @@ class CloudTest(unittest.TestCase):
     def attach(self):
         self.store.attach(FakeDrive(self.remote))
 
+    def assert_no_business_files(self):
+        # Host credentials are intentionally allowed; business data stays in Drive.
+        local = [p for p in self.root.rglob("*") if "secrets" not in p.relative_to(self.root).parts]
+        self.assertEqual(local, [])
+
     def test_round_trip_without_business_files(self):
         self.attach()
         with db.connect() as c:
@@ -116,7 +121,7 @@ class CloudTest(unittest.TestCase):
         self.attach()
         with db.connect() as c:
             self.assertEqual(db.get_meta(c, "business-marker"), "persist on Drive")
-        self.assertEqual(list(self.root.rglob("*")), [])
+        self.assert_no_business_files()
 
     def test_read_only_requests_do_not_upload(self):
         self.attach()
@@ -192,7 +197,7 @@ class CloudTest(unittest.TestCase):
         self.attach()
         self.assertEqual(config.SITE_NAME, "cloud site")
         self.assertTrue(config.PRIVATE)
-        self.assertEqual(list(self.root.rglob("*")), [])
+        self.assert_no_business_files()
 
     def test_restore_validates_before_overwriting(self):
         self.attach()
@@ -218,7 +223,7 @@ class CloudTest(unittest.TestCase):
         self.store.restore(good)
         self.assertTrue(self.store.status()["ready"])
         self.assertTrue(self.remote.data.startswith(b"SQLite format 3"))
-        self.assertEqual(list(self.root.rglob("*")), [])
+        self.assert_no_business_files()
 
     def test_reconnect_and_restore_wait_for_active_workers_even_after_failure(self):
         self.attach()

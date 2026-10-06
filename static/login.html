@@ -16,7 +16,8 @@
       <button type="submit" class="solid wide" id="submitBtn">登录</button>
     </form>
     <button type="button" class="link" id="resendBtn" hidden>重新发送验证码</button>
-    <p class="meta" id="formNote">首次使用请注册账号并验证邮箱。</p>
+     <p class="meta" id="formNote">首次使用请注册账号并验证邮箱。云盘故障时，管理员账号仍可进入维护模式。</p>
+     <p class="note warn" id="maintenanceLink" hidden>云盘当前不可用，管理员可以先进入维护页面重新连接或更新网站：<a href="/settings">进入管理员维护</a></p>
     <details><summary>忘记密码</summary><form id="resetForm"><label class="f"><span>已绑定的邮箱</span><input type="email" id="resetEmail" required></label><button type="button" class="ghost" id="sendReset">发送找回验证码</button><label class="f"><span>验证码</span><input type="text" id="resetCode" inputmode="numeric" maxlength="6"></label><label class="f"><span>新密码</span><input type="password" id="resetPassword" autocomplete="new-password" minlength="8" maxlength="128"></label><button class="solid">重设密码</button><p id="resetStatus" role="status"></p></form></details>
   </section>
 </main>
@@ -59,7 +60,7 @@ $('#authForm').addEventListener('submit', async e=>{
     }
     else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
     else{sessionState=data; if(data.user?.must_change_password){location.replace('/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
-  }catch(err){message(err.message,true);}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
+  }catch(err){message(err.message,true);if(err.status===503&&/云盘|Drive|恢复|管理员/.test(err.message))$('#maintenanceLink').hidden=false;}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
 });
 $('#resendBtn').onclick=async()=>{const b=$('#resendBtn');b.disabled=true;try{if(!$('#email').reportValidity()||!$('#email').value)return;const r=await api('/api/auth/resend',{method:'POST',body:{email:$('#email').value.trim()}});message(r.message);}catch(e){message(e.message,true);}finally{b.disabled=false;}};
 

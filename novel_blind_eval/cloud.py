@@ -108,6 +108,9 @@ class Store:
                 downloads.recover()
                 settings.apply()
                 clear_caches()
+                from . import maintenance
+                admins = maintenance.snapshot(self.memory)
+                maintenance.confirmed(self.memory, admins)
             except Exception as exc:
                 self.error = str(exc) if isinstance(exc, (drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
                 raise Unavailable(self.error) from None
@@ -127,6 +130,13 @@ class Store:
         data = self.memory.serialize()
         if data == self.durable:
             return
+        from . import maintenance
+        admins = maintenance.snapshot(self.memory)
+        try:
+            maintenance.prepare(admins)
+        except (OSError, ValueError):
+            self.restore_memory()
+            raise Unavailable('管理员恢复凭据无法安全更新，请检查服务器凭据目录的写入权限') from None
         started = time.monotonic()
         try:
             self.client.save_primary(data)
@@ -140,6 +150,7 @@ class Store:
             raise Unavailable(self.error) from None
         self.durable = data
         self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        maintenance.confirmed(self.memory, admins)
 
     def restore_memory(self):
         self.memory.rollback()
@@ -233,6 +244,10 @@ class Store:
                 self.commit()
                 settings.apply()
                 clear_caches()
+                from . import maintenance
+                admins = maintenance.snapshot(self.memory)
+                maintenance.prepare(admins)
+                maintenance.confirmed(self.memory, admins)
             except Exception:
                 self.restore_memory()
                 raise

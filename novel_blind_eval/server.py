@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
 
     def _dispatch(self, method):
-        from . import cloud, drive, system, experiments, automation
+        from . import cloud, drive, system, experiments, automation, maintenance
         self._set_cookie = None
         self._user = None
         url = urlparse(self.path)
@@ -301,6 +301,23 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
+            # Drive outages must not lock the administrator out of the repair door.
+            # The maintenance session is authenticated with a host-side verifier,
+            # while every business request below still requires the Drive store.
+            if config.STORAGE_BACKEND == "drive" and path == "/api/auth/login" and method == "POST" and not cloud.store.ready():
+                out, cookie = maintenance.login(self.body(), self.client_ip())
+                if cookie is not None:
+                    self.session_cookie(cookie)
+                return self.send_json(out, extra_headers=[("Set-Cookie", self._set_cookie)] if self._set_cookie else [])
+            if config.STORAGE_BACKEND == "drive" and path == "/api/auth/me" and method == "GET" and not cloud.store.ready():
+                user = maintenance.session(self.read_session_token())
+                return self.send_json({"user": user, "csrf": user.get("csrf", "") if user else ""})
+            if config.STORAGE_BACKEND == "drive" and path == "/api/auth/logout" and method == "POST" and not cloud.store.ready():
+                user = maintenance.session(self.read_session_token())
+                if user:
+                    maintenance.logout(self.read_session_token())
+                    self.session_cookie("")
+                    return self.send_json({"ok": True}, extra_headers=[("Set-Cookie", self._set_cookie)])
             if path.startswith(('/api/automation/v1/', '/api/admin/automation/')):
                 need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
                 external = path.startswith('/api/automation/v1/')
@@ -320,9 +337,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/system" or path.startswith("/api/admin/system/"):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
-                    need(self.read_session_token(), "需要管理员账号或管理口令", 401)
-                    with db.connect() as c:
-                        self._user = auth.session(c, self.read_session_token())
+                    self._user = maintenance.session(self.read_session_token())
+                    if not self._user:
+                        need(self.read_session_token(), "需要管理员账号或管理口令", 401)
+                        with db.connect() as c:
+                            self._user = auth.session(c, self.read_session_token())
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
                 self.require_password_change(path)
                 self.validate_write(method, path)
@@ -331,7 +350,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(out, extra_headers=[("Set-Cookie", self._set_cookie)] if self._set_cookie else [])
             with db.connect() as c:
                 token = self.read_session_token()
-                self._user = auth.session(c, token)
+                self._user = auth.session(c, token) or maintenance.session(token)
                 self.require_password_change(path)
                 if method == "GET" and (path in PAGES or path.startswith("/static/")):
                     # Protect direct /static/foo.html access too; scripts/styles stay public.
