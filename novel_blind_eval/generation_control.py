@@ -45,12 +45,12 @@ def check(c, *, quota=True):
         schedules.check_window(c, wid, quota=quota)
 
 
-def guard():
+def guard(*, confirmed=False):
     from .updater import draining
     if draining.is_set():
         raise Paused("正在更新程序，暂停启动新的模型请求")
     if getattr(local, "job_id", None):
-        with db.connect() as c:
+        with (db.read() if confirmed else db.connect()) as c:
             check(c)
 
 
