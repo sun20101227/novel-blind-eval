@@ -21,14 +21,21 @@ jobs:
         run: python -m unittest discover tests
       - name: 打包 Linux 服务器版
         run: python deploy/package-server.py --ref "${{ github.ref_name }}" --label "${{ github.ref_name }}"
+      - name: 校验发布包并检查未授权启动
+        run: python deploy/verify-server.py dist/novel-blind-eval-server-*.tar.gz --sha "$GITHUB_SHA"
       - name: 生成校验文件
         run: cd dist && sha256sum novel-blind-eval-server-*.tar.gz > SHA256SUMS.txt
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "${{ github.ref_name }}"
-          dist/novel-blind-eval-server-*.tar.gz dist/SHA256SUMS.txt
-          --title "${{ github.ref_name }}"
-          --generate-notes
-          --notes "Linux 服务器版。此仓库为私有仓库，下载资产需要有仓库读取权限的 GitHub 账号或 Contents: Read-only token。按 docs/INSTALL.md 的 Release 安装步骤部署；Windows 客户端不属于本次发布。"
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          notes="docs/releases/$RELEASE_TAG.md"
+          if [ -f "$notes" ]; then
+            gh release create "$RELEASE_TAG" dist/novel-blind-eval-server-*.tar.gz dist/SHA256SUMS.txt \
+              --verify-tag --latest --title "$RELEASE_TAG" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" dist/novel-blind-eval-server-*.tar.gz dist/SHA256SUMS.txt \
+              --verify-tag --latest --title "$RELEASE_TAG" --generate-notes \
+              --notes "Linux 服务器版。私有仓库资产需认证下载，部署方式见 docs/INSTALL.md。"
+          fi
