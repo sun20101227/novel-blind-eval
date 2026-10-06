@@ -39,7 +39,7 @@ button,input,textarea,select{font:inherit; color:inherit}
 .solid:disabled{opacity:.35; cursor:default}
 .link{background:none; border:0; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:.85rem}
 .danger{color:var(--bad)}
-input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:8px; padding:.65rem .8rem; font-size:.9rem}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],input[type=search],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:8px; padding:.65rem .8rem; font-size:.9rem}
 textarea{resize:vertical; line-height:1.6}
 .mono{font-family:var(--mono); font-size:.85rem}
 
