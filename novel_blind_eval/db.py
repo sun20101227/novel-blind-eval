@@ -255,6 +255,9 @@ MIGRATIONS = [
     ("texts", "spec", "TEXT DEFAULT ''"),
     ("texts", "archived", "INTEGER DEFAULT 0"),
     ("variants", "internal", "INTEGER DEFAULT 0"),
+    ("plot_logic_runs", "protocol", "TEXT DEFAULT 'public-blind-v1'"),
+    ("plot_logic_runs", "context_version", "TEXT DEFAULT ''"),
+    ("plot_logic_runs", "source_hash", "TEXT DEFAULT ''"),
 ]
 
 _write_lock = threading.RLock()
@@ -315,6 +318,10 @@ def init():
         c.executescript(DOWNLOAD_SCHEMA)
         from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA
         c.executescript(SELF_EVOLUTION_SCHEMA)
+        from .blind_protocol import SCHEMA as BLIND_SCHEMA
+        c.executescript(BLIND_SCHEMA)
+        from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
+        c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")

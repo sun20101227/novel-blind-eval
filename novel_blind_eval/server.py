@@ -1202,6 +1202,26 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 5 and parts[1] == "runs" and parts[3] in ("approve", "rollback") and method == "POST":
                 return self_evolution.transition(c, parts[2], parts[4], parts[3], actor=actor)
             raise ApiError(404, "离线策略评测接口不存在")
+        if parts and parts[0] == "plot-logic":
+            from . import blind_protocol, plot_logic
+            if parts == ["plot-logic"] and method == "GET":
+                return plot_logic.leaderboard(c, (q.get("candidate", [""])[0] or "").strip())
+            if parts == ["plot-logic", "runs"] and method == "POST":
+                need(isinstance(b, dict), "剧情逻辑评测参数不正确")
+                forbidden = {"context", "source", "source_id", "source_hash", "hidden_prompt", "fragment"}
+                need(not forbidden & set(b), "剧情逻辑评测不接受来源文本或隐藏提示")
+                pid = self.participant(c)
+                key = str(b.get("request_key") or uuid.uuid4().hex)
+                need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
+                snapshot = b.get("model_snapshot") or blind_protocol.snapshot(llm.endpoint())
+                case = blind_protocol.choose(c, pid, key, snapshot)
+                created = plot_logic.create_public(c, dict(b, model_snapshot=snapshot), case)
+                return Deferred(lambda: plot_logic.run(created["id"]))
+            if len(parts) == 3 and parts[1] == "runs" and method == "GET":
+                return plot_logic.get(int(parts[2]), expose_context=False)
+            if len(parts) == 6 and parts[1] == "runs" and parts[3] == "samples" and parts[5] == "score" and method == "POST":
+                return plot_logic.score(c, int(parts[2]), int(parts[4]), b, scorer="admin")
+            raise ApiError(404, "剧情逻辑榜单接口不存在")
         if parts and parts[0] == "batches":
             if len(parts) == 1 and method == "GET":
                 return {"batches": db.rows(c.execute("SELECT * FROM batches ORDER BY id DESC"))}
