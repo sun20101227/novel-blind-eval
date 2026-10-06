@@ -51,6 +51,10 @@ def connect(*, creating=False):
             c.execute('PRAGMA foreign_keys=ON')
             c.execute('PRAGMA journal_mode=DELETE')
             c.execute('PRAGMA synchronous=FULL')
+            # Keep the host identity store on the normalized-key schema as
+            # well, including upgrades from older account databases.
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+                auth.ensure_identity_schema(c)
             if not creating and not db.get_meta(c, 'identity_initialized'):
                 raise auth.AuthError('账户迁移未完成，请管理员重新连接云盘', 503)
             yield c
@@ -132,6 +136,7 @@ def initialize(source):
                 if table == 'users':
                     participant(c, row)
                 upsert(c, table, row)
+        auth.ensure_identity_schema(c)
         c.executemany('INSERT INTO auth_limits VALUES(?,?)',
                       [tuple(r) for r in source.execute('SELECT key,stamp FROM auth_limits')
                        if r['key'].startswith(IDENTITY_LIMITS)])
