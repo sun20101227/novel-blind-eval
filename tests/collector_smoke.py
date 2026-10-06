@@ -57,7 +57,8 @@ try:
         rule = dict(url='http://books.example/', name='Synthetic test',
                     book=dict(bookName='#title', author='#author', intro='#intro'),
                     toc=dict(item='#toc a'), chapter=dict(title='h1', content='.content',
-                                                         paragraphTag='p', paragraphTagClosed=True))
+                                                         paragraphTag='p', paragraphTagClosed=True,
+                                                         filterTxt='', filterTag='script'))
         (home / 'rules' / 'main.json').write_text(json.dumps([rule]), encoding='utf-8')
         actual_run = service.subprocess.run
         def run_with_diagnostics(cmd, **kwargs):

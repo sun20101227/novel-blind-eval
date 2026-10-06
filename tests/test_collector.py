@@ -1,4 +1,5 @@
 """Adapter isolation, validation, bounded output and deterministic cleanup."""
+import json
 import os
 from pathlib import Path
 import socket
@@ -17,6 +18,7 @@ class CollectorTest(unittest.TestCase):
         self.root = Path(tmp.name)
         home = self.root / 'engine'
         home.mkdir(); (home / 'rules').mkdir()
+        (home / 'rules' / 'main.json').write_text(json.dumps([dict(url='https://books.example/', needProxy=False, crawl={'concurrency': 100})]))
         (home / 'config.ini').write_text('[global]\nauto-update=1\n', encoding='utf-8')
         work = self.root / 'work'; work.mkdir()
         self.work = work
@@ -35,6 +37,9 @@ class CollectorTest(unittest.TestCase):
         cfg = (work / 'config.ini').read_text()
         self.assertIn('auto-update = 0', cfg)
         self.assertIn('concurrency = 3', cfg)
+        rule = json.loads((work / 'rules' / 'main.json').read_text())[0]
+        self.assertTrue(rule['needProxy'])
+        self.assertEqual(rule['crawl']['concurrency'], 3)
         (work / 'downloads').mkdir()
         (work / 'downloads' / 'book.txt').write_text('书名：测试\n合成测试小说文本', encoding='utf-8')
         return subprocess.CompletedProcess(cmd, 0)
