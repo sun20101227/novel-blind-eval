@@ -65,6 +65,14 @@ def _handle(c, method, parts, body):
     identifier = parts[1] if len(parts) > 1 else None
     action = parts[2] if len(parts) > 2 else None
     if root in ('model-groups', 'model-profiles', 'model-routing'):
+        if method == 'GET' and not db.get_meta(c, 'models_migrated_v1'):
+            # First-time migration is a write; leave the read-only HTTP view
+            # before performing it. Subsequent catalogue polls stay read-only.
+            def migrate_and_read():
+                with db.connect() as target:
+                    models.migrate(target)
+                    return _handle(target, method, parts, body)
+            return Deferred(migrate_and_read)
         models.migrate(c)
     if root in ('model-groups', 'model-profiles') and identifier:
         kind = 'group' if root == 'model-groups' else 'profile'
@@ -120,8 +128,10 @@ def _handle(c, method, parts, body):
             return schedules.save(c, body, identifier)
     if root == 'jobs':
         if method == 'GET':
-            snapshot = jobs_snapshot(c)
-            return Deferred(lambda: jobs_response(snapshot))
+            # jobs_snapshot already copies all rows needed for rendering. Keep
+            # this read-only poll synchronous so it never enters the Drive
+            # active-task gate while a checkpoint is uploading.
+            return jobs_response(jobs_snapshot(c))
         if action == 'resume' and method == 'POST':
             need(body.get('confirm_retry') is True, '请明确确认重试；上游未确认的请求可能再次计费')
             return Deferred(lambda: {'job_id': control.retry(int(identifier))})

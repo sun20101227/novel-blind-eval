@@ -270,6 +270,16 @@ def connect():
     return conn
 
 
+def read():
+    """Read confirmed data without waiting for a Drive upload. No writes allowed."""
+    if config.STORAGE_BACKEND == "drive":
+        from .cloud import store
+        return store.read()
+    conn = connect()
+    conn.execute("PRAGMA query_only=ON")
+    return conn
+
+
 def init():
     with connect() as c:
         c.executescript(SCHEMA)

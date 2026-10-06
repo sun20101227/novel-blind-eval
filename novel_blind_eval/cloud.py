@@ -20,6 +20,13 @@ class Unavailable(Exception):
 class Store:
     def __init__(self):
         self.lock = threading.RLock()
+        # Readers use only the last Drive-confirmed image. Never wait for a
+        # writer's network request or expose its unconfirmed working copy.
+        self.read_lock = threading.RLock()
+        self.read_local = threading.local()
+        self.read_memory = None
+        self.read_data = None
+        self.read_available = False
         self.client = None
         self.memory = None
         self.durable = b""
@@ -76,6 +83,7 @@ class Store:
             if self.memory is not None and not self.error:
                 if self.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
                     raise Unavailable("请等生成或导入任务结束再重新连接")
+            self.read_available = False
             try:
                 data = client.open()
             except drive.DriveError as exc:
@@ -108,17 +116,50 @@ class Store:
                 downloads.recover()
                 settings.apply()
                 clear_caches()
+                self.read_available = True
             except Exception as exc:
                 self.error = str(exc) if isinstance(exc, (drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
                 raise Unavailable(self.error) from None
 
     def connect(self):
+        if getattr(self.read_local, "depth", 0):
+            return self.read()
         self.lock.acquire()
         try:
             self.require()
             return Connection(self)
         except Exception:
             self.lock.release()
+            raise
+
+    def read(self):
+        self.read_lock.acquire()
+        try:
+            self.require()
+            if not self.read_available or not self.durable:
+                raise Unavailable("正在加载云盘数据，请稍后再试")
+            depth = getattr(self.read_local, "depth", 0)
+            data = self.durable
+            if not depth and self.read_data is not data:
+                # This image was validated/created locally and confirmed by
+                # Drive. Cache one separate SQLite copy, not one per HTTP poll.
+                candidate = sqlite3.connect(":memory:", check_same_thread=False)
+                try:
+                    candidate.row_factory = sqlite3.Row
+                    candidate.execute("PRAGMA temp_store=MEMORY")
+                    candidate.execute("PRAGMA trusted_schema=OFF")
+                    candidate.deserialize(data[:18] + b"\x01\x01" + data[20:])
+                    candidate.execute("PRAGMA query_only=ON")
+                except BaseException:
+                    candidate.close()
+                    raise
+                if self.read_memory is not None:
+                    self.read_memory.close()
+                self.read_memory, self.read_data = candidate, data
+            self.read_local.depth = depth + 1
+            return ReadConnection(self)
+        except BaseException:
+            self.read_lock.release()
             raise
 
     def commit(self):
@@ -150,13 +191,14 @@ class Store:
             self.memory = self.database()
 
     def status(self):
-        with self.lock:
-            return dict(backend="drive", ready=not self.error and self.memory is not None and not self.maintenance,
-                        error=self.error, saved_at=self.saved_at, bytes=len(self.durable),
-                        backup_error=self.backup_error, last_backup=self.last_backup,
-                        recovery_available=bool(self.client and self.client.folder), active_tasks=self.active_tasks,
-                        folder_url=(f"https://drive.google.com/drive/folders/{self.client.folder}" if self.client else ""),
-                        authorized=bool(credentials.get("google_refresh_token")))
+        # Status must remain reachable while save_primary holds the writer lock.
+        client, error, data = self.client, self.error, self.durable
+        return dict(backend="drive", ready=not error and self.read_available and not self.maintenance,
+                    error=error, saved_at=self.saved_at, bytes=len(data),
+                    backup_error=self.backup_error, last_backup=self.last_backup,
+                    recovery_available=bool(client and client.folder), active_tasks=self.active_tasks,
+                    folder_url=(f"https://drive.google.com/drive/folders/{client.folder}" if client else ""),
+                    authorized=bool(credentials.get("google_refresh_token")))
 
     def ready(self):
         """Health checks never wait for a slow Drive upload or a business request."""
@@ -199,6 +241,9 @@ class Store:
                 raise Unavailable("请等后台任务结束再恢复数据")
             if not self.client or not self.client.folder:
                 raise Unavailable("请先授权 Google Drive 并连接工作目录")
+            # Do not serve the old snapshot while a restore is inspecting
+            # backups or replacing the primary file.
+            self.read_available = False
             if self.error:
                 previous = self.client.open()
                 if previous:
@@ -233,6 +278,7 @@ class Store:
                 self.commit()
                 settings.apply()
                 clear_caches()
+                self.read_available = True
             except Exception:
                 self.restore_memory()
                 raise
@@ -270,6 +316,34 @@ class Connection:
             self.owner.lock.release()
 
 
+class ReadConnection:
+    """A scoped, SQL-enforced read-only view shared by nested read helpers."""
+    def __init__(self, owner):
+        self.owner = owner
+        self.closed = False
+
+    def __getattr__(self, name):
+        return getattr(self.owner.read_memory, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        try:
+            if kind is None:
+                self.owner.require()
+                if not self.owner.read_available:
+                    raise Unavailable("正在加载云盘数据，请稍后再试")
+        finally:
+            self.close()
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.owner.read_local.depth -= 1
+            self.owner.read_lock.release()
+
+
 store = Store()
 
 
@@ -282,13 +356,13 @@ class Settings:
               "ARENA_MIN_SECONDS": int, "SUBMIT_LIMIT_PER_DAY": int, "RATE_LIMIT_PER_MIN": int,
               "ARENA_REVEAL": bool, "REVEAL_DETAIL": str, "GITHUB_REPOSITORY": str, "GITHUB_REF": str}
 
-    def read(self):
+    def read(self, *, confirmed=False):
         from . import db
-        with db.connect() as c:
+        with (db.read() if confirmed else db.connect()) as c:
             return json.loads(db.get_meta(c, "web_settings") or "{}")
 
     def public(self):
-        saved = self.read()
+        saved = self.read(confirmed=True)
         values = {key: saved.get(key, getattr(config, key, "main" if key == "GITHUB_REF" else "")) for key in self.fields}
         values.pop("ACCESS_TOKEN", None)
         return dict(values=values, reader_password_set=bool(config.ACCESS_TOKEN), llm_key_set=bool(config.LLM_API_KEY),

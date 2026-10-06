@@ -97,6 +97,8 @@ class CloudTest(unittest.TestCase):
             p.start()
 
     def tearDown(self):
+        if self.store.read_memory:
+            self.store.read_memory.close()
         if self.store.memory:
             self.store.memory.close()
         for p in reversed(self.patches):

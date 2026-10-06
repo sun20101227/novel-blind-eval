@@ -53,9 +53,10 @@ class ApiError(Exception):
 
 class Deferred:
     """Run network work after the request's database connection has released its lock."""
-    def __init__(self, action):
+    def __init__(self, action, *, track=True):
         self.action = action
-        if config.STORAGE_BACKEND == "drive":
+        self.track = track and config.STORAGE_BACKEND == "drive"
+        if self.track:
             from .cloud import store
             store.begin_task()
 
@@ -63,7 +64,7 @@ class Deferred:
         try:
             return self.action()
         finally:
-            if config.STORAGE_BACKEND == "drive":
+            if self.track:
                 from .cloud import store
                 store.end_task()
 
@@ -308,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
                 else:
                     if not self.token_admin():
-                        with db.connect() as c:
+                        with db.read() as c:
                             self._user = auth.session(c, self.read_session_token())
                     need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
                     self.require_password_change(path)
@@ -321,7 +322,7 @@ class Handler(BaseHTTPRequestHandler):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
                     need(self.read_session_token(), "需要管理员账号或管理口令", 401)
-                    with db.connect() as c:
+                    with db.read() as c:
                         self._user = auth.session(c, self.read_session_token())
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
                 self.require_password_change(path)
@@ -329,7 +330,18 @@ class Handler(BaseHTTPRequestHandler):
                 # OAuth, reconnect, restore and update must run outside the database lock.
                 out = system.handle(self, method, path)
                 return self.send_json(out, extra_headers=[("Set-Cookie", self._set_cookie)] if self._set_cookie else [])
-            with db.connect() as c:
+            # Only explicitly read-only routes may use the last confirmed
+            # snapshot. GET /next, /battle and report creation still write.
+            readonly = method == "GET" and (
+                path in PAGES or path.startswith("/static/") or path in {
+                    "/api/auth/me", "/api/batches", "/api/admin/jobs",
+                    "/api/admin/generation-schedules", "/api/admin/workspace",
+                    "/api/admin/overview", "/api/admin/texts", "/api/admin/settings",
+                    "/api/admin/settings/model-test", "/api/admin/logs",
+                    "/api/admin/users", "/api/admin/strategies", "/api/admin/batches",
+                    "/api/admin/model-groups", "/api/admin/model-profiles", "/api/admin/model-routing",
+                })
+            with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
                 self.require_password_change(path)
@@ -683,7 +695,10 @@ class Handler(BaseHTTPRequestHandler):
                 return action(snap, *args)
             finally:
                 snap.close()
-        return Deferred(calculate)
+        # The snapshot is detached from the primary database. CPU-only
+        # statistics must remain available while a Drive checkpoint uploads;
+        # they do not need to reserve an active cloud task slot.
+        return Deferred(calculate, track=False)
 
     def api_results(self, c, parts, q):
         if parts == ['results', 'catalog']:

@@ -197,10 +197,14 @@ document.addEventListener("click",async e=>{
   finally{b.disabled=false;}
 });
 $("#adminToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click();});
+let statusLoading=false;
 setInterval(async()=>{
+  if(statusLoading)return;
   if((!token && sessionState.user?.role !== "admin") || document.hidden || $("#panel").hidden)return;
+  statusLoading=true;
   try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else{renderStorage(next.storage);current.updates=next.updates;renderUpdates(next.updates);}}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
+  finally{statusLoading=false;}
 },20000);
-sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403){$('#login').hidden=false;$('#panel').hidden=true;}else{$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
+sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403||err.status===503){$('#login').hidden=false;$('#panel').hidden=true;}if(err.status===503){$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message+'。请输入安装时的管理口令，进入云盘恢复设置。';}else if(err.status!==401&&err.status!==403){$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
 
 });
