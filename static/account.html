@@ -7,7 +7,15 @@
 <section class="card"><h2>修改密码</h2><p class="meta">修改后所有设备都会退出登录。新管理员使用首次安装的管理口令；迁入的旧默认密码必须在这里更换。</p>
 <form id="passwordForm"><label class="f"><span>当前密码</span><input type="password" id="current" autocomplete="current-password" required maxlength="128"></label><label class="f"><span>新密码</span><input type="password" id="newPassword" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="solid">保存新密码</button><p role="status" id="status"></p></form></section>
 <section class="card"><h2>绑定或修改邮箱</h2><p class="meta">管理员也请绑定邮箱，之后忘记密码可直接从登录页找回。先在服务设置配好 SMTP。</p><form id="emailForm"><label class="f"><span>当前密码</span><input type="password" id="emailPassword" autocomplete="current-password" required></label><label class="f"><span>新邮箱</span><input type="email" id="bindEmail" required></label><button type="button" class="ghost" id="sendBind">发送验证码</button><label class="f"><span>邮件中的 6 位验证码</span><input type="text" id="bindCode" inputmode="numeric" maxlength="6" pattern="[0-9]{6}"></label><button class="solid">确认绑定</button><p id="bindStatus" role="status"></p></form></section>
-<section class="card" id="usersCard" hidden><h2>读者账户</h2><p class="meta">停用会立即撤销登录权限，历史投票仍然保留。</p><div class="scroll" id="users"></div></section></main>
+<section class="card" id="usersCard" hidden aria-labelledby="usersTitle">
+<div class="section-heading"><h2 id="usersTitle">账户管理</h2><button class="ghost" type="button" id="adminUsersRetry">刷新账户</button></div>
+<p class="meta">停用或变更角色会撤销目标账户的登录会话，历史投票保留。这里不显示密码或密钥。</p>
+<p class="note" id="adminRoleHint" hidden></p><p id="adminUsersStatus" role="status" aria-live="polite"></p>
+<div class="scroll" id="users" tabindex="0" role="region" aria-label="账户列表，可横向滚动"></div>
+<dialog id="userActionDialog" aria-labelledby="userActionTitle" aria-describedby="userActionNote">
+<h2 id="userActionTitle"></h2><p id="userActionNote"></p>
+<div class="actions"><button class="ghost" type="button" id="userActionCancel" autofocus>取消</button><button class="solid" type="button" id="userActionConfirm">确认变更</button></div>
+</dialog></section></main>
 <script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header('/account');
@@ -15,7 +23,44 @@ api('/api/config').then(c=>{$('#storageNotice').hidden=c.storage_ready!==false;}
 async function emailAction(action){if(!$('#emailForm').reportValidity())return;const buttons=$('#emailForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#bindEmail').value,current:$('#emailPassword').value,code:$('#bindCode').value}});$('#bindStatus').textContent=r.message||'邮箱已绑定。';}catch(e){$('#bindStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
 $('#sendBind').onclick=()=>emailAction('email-start');
 $('#emailForm').onsubmit=e=>{e.preventDefault();emailAction('email-confirm');};
-async function users(){const r=await api('/api/admin/users');$('#usersCard').hidden=false;$('#users').innerHTML='<table><thead><tr><th>账户</th><th>邮箱</th><th>状态</th><th>操作</th></tr></thead><tbody>'+r.users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.email||'—')}</td><td>${u.disabled?'已停用':u.verified?'已验证':'待验证'}</td><td>${u.role==='admin'?'管理员':`<button class="ghost" data-id="${u.id}" data-disabled="${!u.disabled}">${u.disabled?'启用':'停用'}</button>`}</td></tr>`).join('')+'</tbody></table>';}
+let adminUsers=null, loadingUsers=false, savingUser=false, pendingUserAction=null;
+const roleNames={admin:'管理员',reader:'读者'};
+const canManageRoles=()=>adminUsers?.can_manage_roles===true && adminUsers?.is_primary_admin===true;
+function availableActions(u){
+  if(!Number.isSafeInteger(u.id)||u.id<1||u.is_primary_admin===true)return [];
+  const actions=[];
+  if(canManageRoles()&&u.is_primary_admin===false&&['admin','reader'].includes(u.role)){
+    const role=u.role==='admin'?'reader':'admin';
+    actions.push({kind:'role',label:role==='admin'?'授权为管理员':'撤销管理员',body:{role}});
+  }
+  if(u.role==='reader')actions.push({kind:'status',label:u.disabled?'启用':'停用',body:{disabled:!u.disabled}});
+  return actions;
+}
+function renderUsers(){
+  $('#adminRoleHint').hidden=false;
+  $('#adminRoleHint').textContent=(canManageRoles()?'你可以授权或撤销其他账户的管理员角色。':'当前会话不能管理角色，请使用主 admin 账号登录。')+' 主 admin 账号受保护，不能停用、降权、删除或改名。';
+  $('#users').innerHTML=adminUsers.users.length?'<table><caption class="meta">账户及权限（最多显示最近 500 个账户）</caption><thead><tr><th scope="col">账户</th><th scope="col">邮箱</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead><tbody>'+adminUsers.users.map(u=>{
+    const actions=availableActions(u).map(a=>`<button class="ghost" type="button" data-user-id="${u.id}" data-user-action="${a.kind}" aria-label="${esc(a.label+'：'+(u.username||'待设置用户名'))}">${a.label}</button>`).join('');
+    return `<tr><th scope="row">${esc(u.username||'待设置用户名')}${u.is_primary_admin===true?' <span class="pill human">主账号</span>':''}</th><td>${esc(u.email||'未绑定')}</td><td>${roleNames[u.role]||'未知'}</td><td>${u.disabled?'已停用':u.verified?'已验证':'待验证'}</td><td><div class="admin-user-actions">${actions||(u.is_primary_admin===true?'主账号受保护':'无可用操作')}</div></td></tr>`;
+  }).join('')+'</tbody></table>':'<p class="meta">暂无账户记录。</p>';
+}
+async function users(notice=''){
+  if(loadingUsers)return;
+  loadingUsers=true;adminUsers=null;pendingUserAction=null;
+  $('#userActionDialog').close();$('#usersCard').hidden=false;$('#adminUsersRetry').disabled=true;
+  $('#users').setAttribute('aria-busy','true');$('#users').innerHTML='';$('#adminRoleHint').hidden=true;
+  $('#adminUsersStatus').textContent=notice||'正在加载账户…';
+  try{
+    const data=await api('/api/admin/users');
+    if(!Array.isArray(data?.users))throw new Error('服务器返回的账户列表格式不正确');
+    adminUsers=data;renderUsers();$('#adminUsersRetry').textContent='刷新账户';
+    $('#adminUsersStatus').textContent=notice||`已加载 ${data.users.length} 个账户。`;
+    return true;
+  }catch(e){
+    if(e.name!=='AbortError')$('#adminUsersStatus').textContent=(notice?notice+' ':'')+`账户列表加载失败：${e.message}。请重新加载核对后再操作。`;
+    $('#adminUsersRetry').textContent='重新加载';return false;
+  }finally{loadingUsers=false;$('#adminUsersRetry').disabled=false;$('#users').setAttribute('aria-busy','false');}
+}
 function showIdentity(user){
   $('#identity').textContent=(user.needs_username?'待设置用户名':user.username)+' · '+(user.role==='admin'?'管理员':user.email);
   $('#usernameValue').textContent=user.needs_username?'':user.username;
@@ -25,7 +70,8 @@ function showIdentity(user){
   $('#usernameForm').querySelector('button').disabled=!!user.must_change_password;
   if(user.needs_username&&user.must_change_password)$('#usernameStatus').textContent='请先修改初始密码，重新登录后补设用户名。';
 }
-sessionReady.then(({user})=>{if(!user)return;showIdentity(user);if(user.must_change_password)toast('请先修改初始密码',10000);if(user.role==='admin'&&!user.must_change_password)users().catch(e=>toast(e.message));});
+sessionReady.then(({user})=>{if(!user)return;showIdentity(user);if(user.must_change_password)toast('请先修改初始密码',10000);if(user.role==='admin'&&!user.must_change_password)users().catch(()=>{});});
+$('#adminUsersRetry').onclick=()=>{if(!savingUser)return users();};
 $('#usernameForm').onsubmit=async e=>{
   e.preventDefault(); const button=e.target.querySelector('button'); if(button.disabled)return; button.disabled=true;
   try{
@@ -34,7 +80,34 @@ $('#usernameForm').onsubmit=async e=>{
     $('#usernameStatus').textContent='用户名已保存，历史投票和登录状态保持不变。'; $('#usernameContinue').hidden=false;
   }catch(err){$('#usernameStatus').textContent=err.message;button.disabled=false;}
 };
-$('#users').onclick=async e=>{const b=e.target.closest('button[data-id]');if(!b)return;b.disabled=true;try{await api('/api/admin/users/'+b.dataset.id,{method:'PUT',body:{disabled:b.dataset.disabled==='true'}});await users();}catch(err){toast(err.message);b.disabled=false;}};
+$('#users').onclick=async e=>{
+  const button=e.target.closest('button[data-user-action]');
+  if(!button||button.disabled||loadingUsers||savingUser||!adminUsers)return;
+  const target=adminUsers.users.find(u=>String(u.id)===button.dataset.userId);
+  const action=target&&availableActions(target).find(a=>a.kind===button.dataset.userAction);
+  if(!action)return;
+  pendingUserAction={target,action};
+  $('#userActionTitle').textContent=action.label+'：'+(target.username||'待设置用户名');
+  $('#userActionNote').textContent=action.kind==='role'
+    ? `账户角色将从${roleNames[target.role]}改为${roleNames[action.body.role]}。目标账户的现有登录会话将撤销，需要重新登录；历史投票和账户编号保留。`
+    : action.body.disabled?'停用后该账户不能继续登录，现有会话会被撤销；历史投票保留。':'启用后允许该账户重新登录；原会话不会恢复。';
+  $('#userActionDialog').showModal();$('#userActionCancel').focus();
+};
+$('#userActionCancel').onclick=()=>{pendingUserAction=null;$('#userActionDialog').close();};
+$('#userActionDialog').oncancel=()=>{pendingUserAction=null;};
+$('#userActionConfirm').onclick=async()=>{
+  if(!pendingUserAction||savingUser||loadingUsers)return;
+  const {target,action}=pendingUserAction;pendingUserAction=null;savingUser=true;
+  $('#userActionDialog').close();$('#adminUsersRetry').disabled=true;
+  $('#users').querySelectorAll('button').forEach(b=>b.disabled=true);
+  $('#adminUsersStatus').textContent='正在提交账户变更，请勿重复操作…';
+  let notice;
+  try{
+    await api('/api/admin/users/'+target.id,{method:'PUT',body:action.body});
+    notice=action.kind==='role'?'角色变更已保存，目标账户现有会话已撤销，需要重新登录。':(action.body.disabled?'账户已停用，现有会话已撤销。':'账户已启用，请重新登录。');
+  }catch(err){notice=`变更未确认：${err.message}。已重新读取账户状态，请核对后再操作。`;}
+  try{await users(notice);}finally{savingUser=false;$('#adminUsersRetry').focus();}
+};
 $('#passwordForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{await api('/api/auth/password',{method:'POST',body:{current:$('#current').value,password:$('#newPassword').value}});location.replace('/login');}catch(err){$('#status').textContent=err.message;b.disabled=false;}};
 
 });</script></body></html>
