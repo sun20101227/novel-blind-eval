@@ -162,6 +162,17 @@ def download(url):
         with tempfile.TemporaryDirectory(prefix='book-', dir=root) as tmp:
             work = Path(tmp)
             shutil.copytree(source / 'rules', work / 'rules')
+            # All sources use the guarded proxy. This also tells BookParser not
+            # to search unrelated third-party sites for a replacement cover.
+            for rule_file in (work / 'rules').glob('*.json'):
+                rules = json.loads(rule_file.read_text(encoding='utf-8-sig'))
+                if not isinstance(rules, list):
+                    continue
+                for rule in rules:
+                    rule['needProxy'] = True
+                    rule['crawl'] = dict(concurrency=3, minInterval=500, maxInterval=1000, maxAttempts=2,
+                                         retryMinInterval=2000, retryMaxInterval=4000)
+                rule_file.write_text(json.dumps(rules, ensure_ascii=False), encoding='utf-8')
             cfg = configparser.ConfigParser(interpolation=None)
             cfg.read(source / 'config.ini', encoding='utf-8-sig')
             overrides = {'global': {'auto-update': '0', 'cf-bypass': '', 'gh-proxy': ''},

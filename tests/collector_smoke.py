@@ -43,7 +43,8 @@ service.PROXY_PORT = proxy.server_port
 
 
 def local_addresses(host, port):
-    assert host == 'books.example' and port == 80, (host, port)
+    if host != 'books.example' or port != 80:
+        raise service.Error(403, 'Fixture rejects non-fixture destinations')
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', site.server_port))]
 
 
@@ -58,7 +59,13 @@ try:
                     toc=dict(item='#toc a'), chapter=dict(title='h1', content='.content',
                                                          paragraphTag='p', paragraphTagClosed=True))
         (home / 'rules' / 'main.json').write_text(json.dumps([rule]), encoding='utf-8')
-        with patch.dict(os.environ, SONOVEL_HOME=str(home), COLLECTOR_ALLOWED_HOSTS='books.example'), patch.object(service, 'addresses', side_effect=local_addresses):
+        actual_run = service.subprocess.run
+        def run_with_diagnostics(cmd, **kwargs):
+            kwargs.update(stdout=service.subprocess.PIPE, stderr=service.subprocess.STDOUT)
+            result = actual_run(cmd, **kwargs)
+            print(result.stdout.decode('utf-8', errors='replace')[-12000:])
+            return result
+        with patch.dict(os.environ, SONOVEL_HOME=str(home), COLLECTOR_ALLOWED_HOSTS='books.example'), patch.object(service, 'addresses', side_effect=local_addresses), patch.object(service.subprocess, 'run', side_effect=run_with_diagnostics):
             raw = service.download('http://books.example/book/1')
         text = raw.decode('utf-8-sig')
         assert '合成测试作品' in text, text[:300]
