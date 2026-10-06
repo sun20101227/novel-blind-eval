@@ -281,6 +281,7 @@ def init():
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
         c.execute('CREATE INDEX IF NOT EXISTS ix_generation_job ON generation_runs(last_job_id)')
+        c.execute("UPDATE generation_runs SET blocked_window='',error='' WHERE status='finished' AND (blocked_window!='' OR error!='')")
         if not c.execute("SELECT 1 FROM variants WHERE kind='human'").fetchone():
             c.execute("INSERT INTO variants(kind,name,description,status,created_at) VALUES('human','真人作者',"
                       "'真人写的小说片段，作为对照。',"

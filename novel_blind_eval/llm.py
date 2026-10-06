@@ -473,7 +473,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             p['_target_chars'] = target_chars(p)
             p['_excerpt_chars'] = config.EXCERPT_CHARS
             fingerprint = hashlib.sha256(json.dumps(generation_record(v, p), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-            resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='pending' ORDER BY created_at,id",
+            resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status IN ('pending','paused','failed') ORDER BY created_at,id",
                                     (variant_id, p['id'], fingerprint))) if mode == 'fill' else []
             if c.execute("SELECT 1 FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='uncertain'", (variant_id, p['id'], fingerprint)).fetchone():
                 raise ConfigurationChanged('上次请求结果未确认，请在任务页明确重试')
@@ -536,22 +536,19 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 if outdated:
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 if run_id:
-                    c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid() WHERE id=?", (run_id,))
+                    c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid(),blocked_window='',error='' WHERE id=?", (run_id,))
                 c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
         except Exception as e:
             from .writing import Rejected
             error_id = logs.event("generation_article", error=e)
             with db.write(), db.connect() as c:
-                if run_id and isinstance(e, Rejected):
-                    c.execute("UPDATE generation_runs SET status='rejected' WHERE id=?", (run_id,))
                 if run_id:
                     uncertain = getattr(e, 'uncertain', False) or '未确认' in str(e)
-                    if uncertain:
-                        c.execute("UPDATE generation_runs SET status='uncertain' WHERE id=?", (run_id,))
+                    status = 'rejected' if isinstance(e, Rejected) else 'uncertain' if uncertain else 'paused' if isinstance(e, control.Paused) else 'failed'
                     blocked = schedule_run_id or ''
                     if isinstance(e, control.Paused) and '取消' not in str(e):
                         blocked = ''
-                    c.execute("UPDATE generation_runs SET error=?,blocked_window=? WHERE id=?", (str(e)[:600] if isinstance(e, (ValueError, LLMError)) else '步骤未完成', blocked, run_id))
+                    c.execute("UPDATE generation_runs SET status=?,error=?,blocked_window=? WHERE id=?", (status, str(e)[:600] if isinstance(e, (ValueError, LLMError)) else '步骤未完成', blocked, run_id))
                 c.execute("UPDATE jobs SET failed=failed+1,calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
                           (_usage.calls, _usage.tokens, f"{str(e) if isinstance(e, (Rejected, control.Paused, LLMError)) else '模型未返回正文' if isinstance(e, Blocked) else '生成失败，可补缺重试'}（错误编号 {error_id}）", db.now(), job_id))
         finally:
