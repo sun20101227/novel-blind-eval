@@ -518,7 +518,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                     run_id = resume[k]['id'] if k < len(resume) else uuid.uuid4().hex
                     c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,?,?,?)',
                               (run_id, variant_id, p['id'], fingerprint, db.now()))
-                    safe_v = {**v, '_endpoint': {key:value for key,value in ep.items() if key != 'key'}}
+                    safe_v = {**v, '_endpoint': {key:value for key, value in ep.items() if key != 'key'}, '_orchestration_versions': orchestration_versions(v)}
                     c.execute("UPDATE generation_runs SET snapshot=? WHERE id=? AND snapshot='{}'", (json.dumps(dict(variant=safe_v,premise=p), ensure_ascii=False), run_id))
                 jobs.append((p, run_id))
         for p in plan["premises"]:

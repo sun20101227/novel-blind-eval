@@ -28,9 +28,9 @@ class OrchestrationLimits(unittest.TestCase):
                 "base_url": "https://model.example.test", "parameters": {"temperature": 0.4},
             }),
         }
-        record = llm.generation_record(variant, {"text": "情境"})
-        self.assertRegex(record["prompt_version"], r"^[0-9a-f]{16}$")
-        self.assertEqual(record["model_version"], "g1:p1:3:2")
+        versions = llm.orchestration_versions(variant)
+        self.assertRegex(versions["prompt_version"], r"^[0-9a-f]{16}$")
+        self.assertEqual(versions["model_version"], "g1:p1:3:2")
 
 
 if __name__ == "__main__":
