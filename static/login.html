@@ -23,7 +23,7 @@
 </main>
 <script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
-let mode = 'login', verificationRequired = true, storageReady = true;
+let mode = 'login', verificationRequired = true, storageReady = true, submitting = false;
 api('/api/config').then(c=>{verificationRequired=c.email_verification_required!==false;storageReady=c.storage_ready!==false;setMode(mode);}).catch(()=>{});
 async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const body={email:$('#resetEmail').value};if(action==='reset'){body.code=$('#resetCode').value;body.password=$('#resetPassword').value;}const r=await api('/api/auth/'+action,{method:'POST',body});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
 $('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();return resetAction('reset');};
@@ -47,21 +47,44 @@ function setMode(next){
   if(!storageReady)$('#formNote').textContent+=' 云盘暂不可用，仍可登录和注册；阅读与投票等待恢复。';
   if(changed)App.motion?.enter($('#authForm'));
 }
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(!submitting)setMode(b.dataset.mode);});
+async function submitAuth(action, body){
+  if(action!=='login')return api('/api/auth/'+action,{method:'POST',body});
+  // Tabs share cookies. Bind each login attempt to a freshly read session,
+  // without replaying a password attempt after a network error or bad password.
+  for(let attempt=0;attempt<2;attempt++){
+    let csrf=sessionState.csrf;
+    try{
+      const fresh=await api('/api/auth/me',{cache:'no-store'});
+      sessionState=fresh; csrf=fresh.csrf;
+    }catch(err){
+      // First-install recovery may have no readable ordinary account store.
+      // The server still validates any available session before accepting login.
+      if(err.status!==503)throw err;
+    }
+    try{return await api('/api/auth/login',{method:'POST',body,headers:{'X-CSRF-Token':csrf}});}
+    catch(err){
+      // This exact response is emitted only by pre-handler CSRF validation.
+      // A second tab may have rotated the cookie between GET and POST.
+      if(attempt||err.status!==403||err.message!=='页面已过期，请刷新后重试')throw err;
+    }
+  }
+}
 $('#authForm').addEventListener('submit', async e=>{
-  e.preventDefault(); const btn=$('#submitBtn'); btn.disabled=true; $('#message').hidden=true;
+  e.preventDefault(); if(submitting)return; submitting=true;
+  const action=mode, btn=$('#submitBtn'); btn.disabled=true; $('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
   try{
-    const body=mode==='verify'?{email:$('#email').value.trim(),code:$('#code').value.trim()}:{username:$('#username').value.trim(),password:$('#password').value};
-    if(mode==='register')body.email=$('#email').value.trim();
-    const data=await api('/api/auth/'+mode,{method:'POST',body});
-    if(mode==='register'){
+    const body=action==='verify'?{email:$('#email').value.trim(),code:$('#code').value.trim()}:{username:$('#username').value.trim(),password:$('#password').value};
+    if(action==='register')body.email=$('#email').value.trim();
+    const data=await submitAuth(action,body);
+    if(action==='register'){
       if(data.verification_required===false){setMode('login');message('账户已创建，可以直接登录。');$('#password').focus();}
       else{setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
     }
-    else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
-    else{sessionState=data; if(data.maintenance){location.replace('/settings');return;} if(data.user?.must_change_password){location.replace('/account');return;} if(data.storage_ready===false){location.replace(data.user?.role==='admin'?'/settings':'/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
-  }catch(err){message(err.message,true);if(err.status===503&&/云盘|Drive|恢复|管理员/.test(err.message))$('#maintenanceLink').hidden=false;}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
+    else if(action==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
+    else{sessionState=data; $('#password').value=''; if(data.maintenance){location.replace('/settings');return;} if(data.user?.must_change_password){location.replace('/account');return;} if(data.storage_ready===false){location.replace(data.user?.role==='admin'?'/settings':'/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
+  }catch(err){message(err.message,true);if(err.status===503&&/云盘|Drive|恢复|管理员/.test(err.message))$('#maintenanceLink').hidden=false;}finally{submitting=false;btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
 });
 $('#resendBtn').onclick=async()=>{const b=$('#resendBtn');b.disabled=true;try{if(!$('#email').reportValidity()||!$('#email').value)return;const r=await api('/api/auth/resend',{method:'POST',body:{email:$('#email').value.trim()}});message(r.message);}catch(e){message(e.message,true);}finally{b.disabled=false;}};
 

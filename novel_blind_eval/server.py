@@ -253,6 +253,26 @@ class Handler(BaseHTTPRequestHandler):
         entry = jar.get("novel-blind-eval_session") or jar.get("rw_session")
         return entry.value if entry else ""
 
+    def authenticated_page(self, name, path, query):
+        """Authorize page shells using identity alone, without a business lock."""
+        self.require_password_change(path)
+        if not self._user:
+            return self.redirect('/login?next=' + quote(path + ('?' + query if query else ''), safe=''))
+        if name in ('admin.html', 'workspace.html', 'jobs.html', 'library.html', 'update.html',
+                    'settings.html', 'integrations.html', 'operations.html', 'experiments.html', 'automation.html'):
+            need(self.is_admin(), '只有管理员能打开此页面', 403)
+        target = ''
+        if config.STORAGE_BACKEND == 'drive' and name in ('update.html', 'operations.html'):
+            target = '/settings#' + ('updates' if name == 'update.html' else 'files')
+        if name == 'integrations.html':
+            target = '/settings#mail'
+        if target:
+            if self.headers.get('X-Page-Navigation') != '1':
+                return self.redirect(target)
+            self._page_target = target
+            name = 'settings.html'
+        return self.static(name)
+
     def validate_write(self, method, path):
         if method == "GET":
             return
@@ -377,11 +397,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.static(name)
                 if path == "/api/config":
                     return self.send_json(self.api_config(None, [], {}))
-                if path in ('/account', '/static/account.html') and config.STORAGE_BACKEND == 'drive' and accounts.ready():
+                if name.endswith('.html') and config.STORAGE_BACKEND == 'drive' and accounts.ready():
                     self._user = accounts.session(self.read_session_token())
-                    if not self._user:
-                        return self.redirect('/login?next=/account')
-                    return self.static('account.html')
+                    return self.authenticated_page(name, path, url.query)
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
@@ -465,21 +483,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Protect direct /static/foo.html access too; scripts/styles stay public.
                     name = PAGES.get(path) or path[len("/static/"):]
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
-                        if not self._user:
-                            return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html"):
-                            need(self.is_admin(), "只有管理员能打开此页面", 403)
-                    if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
-                        target = "/settings#" + ("updates" if name == "update.html" else "files")
-                        if self.headers.get('X-Page-Navigation') == '1':
-                            self._page_target = target
-                            return self.static('settings.html')
-                        return self.redirect(target)
-                    if name == 'integrations.html':
-                        if self.headers.get('X-Page-Navigation') == '1':
-                            self._page_target = '/settings#mail'
-                            return self.static('settings.html')
-                        return self.redirect('/settings#mail')
+                        return self.authenticated_page(name, path, url.query)
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)

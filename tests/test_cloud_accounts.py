@@ -1,5 +1,7 @@
 """Persistent identities under Drive failures; all services are isolated fakes."""
 import concurrent.futures
+import http.client
+import json
 import os
 import re
 import subprocess
@@ -8,6 +10,7 @@ import threading
 import time
 import unittest
 from collections import defaultdict
+from http.cookies import SimpleCookie
 from unittest.mock import patch
 
 import test_cloud
@@ -42,6 +45,18 @@ class AccountsOutage(unittest.TestCase):
     def register(self, name='newreader', client=None, **extra):
         return (client or self.client).call('POST', '/api/auth/register', {
             'username': name, 'email': name + '@example.test', 'password': 'reader-password', **extra}, self.access)
+
+    def raw(self, client, path, *, body=None, headers=None):
+        connection = http.client.HTTPConnection('127.0.0.1', self.http.server_port, timeout=3)
+        try:
+            connection.request('POST' if body is not None else 'GET', path,
+                               json.dumps(body) if body is not None else None,
+                               {'Cookie': client.cookie, 'X-CSRF-Token': client.csrf,
+                                'Content-Type': 'application/json', **(headers or {})})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
 
     def test_existing_readers_and_admins_can_login_but_business_is_paused(self):
         self.offline()
@@ -274,6 +289,197 @@ with accounts.connect() as c:
         self.assertIsNone(accounts.session(old_cookie))
         self.assertEqual(self.client.login('reader', 'changed-during-upload')[0], 200)
         self.assertEqual(self.client.login('newreader', 'reader-password')[0], 200)
+
+    def test_login_page_keeps_csrf_during_slow_drive_save_then_submits_after_release(self):
+        """Regression: old ready() mistook the save lock for lost authentication."""
+        for name, password in [('reader', 'reader-password'), ('admin', 'test-token')]:
+            with self.subTest(role=name):
+                client = test_auth.Client(self.base)
+                self.assertEqual(client.login(name, password)[0], 200)
+                csrf, cookie = client.csrf, client.cookie
+                entered, release = threading.Event(), threading.Event()
+                save = self.fx.store.client.save_primary
+                def slow(data):
+                    entered.set()
+                    if not release.wait(10):
+                        raise TimeoutError('test did not release Drive save')
+                    return save(data)
+                def write():
+                    with db.connect() as c:
+                        db.set_meta(c, 'login-expiry-regression', name)
+                with patch.object(self.fx.store.client, 'save_primary', slow), concurrent.futures.ThreadPoolExecutor(1) as pool:
+                    future = pool.submit(write)
+                    try:
+                        self.assertTrue(entered.wait(2))
+                        status, me = client.call('GET', '/api/auth/me')
+                        self.assertEqual(status, 200)
+                        self.assertEqual(me['user']['username'], name)
+                        self.assertTrue(me['storage_ready'])
+                        self.assertTrue(me['csrf'] == csrf and client.cookie == cookie)
+                        self.assertFalse(future.done())
+                    finally:
+                        release.set()
+                    future.result(3)
+                self.assertEqual(client.login(name, password)[0], 200)
+                self.assertIsNone(accounts.session(cookie.split('=', 1)[1]))
+
+    def test_page_age_five_thirty_three_hundred_seconds_does_not_expire_login(self):
+        for delay in (5, 30, 300):
+            for name, password in [('reader', 'reader-password'), ('admin', 'test-token')]:
+                with self.subTest(seconds=delay, role=name):
+                    client = test_auth.Client(self.base)
+                    self.assertEqual(client.login(name, password)[0], 200)
+                    csrf = client.csrf
+                    now = time.time()
+                    with patch.object(auth.time, 'time', return_value=now + delay):
+                        status, me = client.call('GET', '/api/auth/me')
+                        self.assertEqual(status, 200)
+                        self.assertTrue(me['csrf'] == csrf)
+                        self.assertEqual(client.login(name, password)[0], 200)
+
+    def test_outage_and_reconnect_preserve_normal_session_csrf_and_role(self):
+        for name, password in [('reader', 'reader-password'), ('admin', 'test-token')]:
+            with self.subTest(role=name):
+                client = test_auth.Client(self.base)
+                self.assertEqual(client.login(name, password)[0], 200)
+                csrf, cookie = client.csrf, client.cookie
+                self.offline()
+                status, me = client.call('GET', '/api/auth/me')
+                self.assertEqual(status, 200)
+                self.assertFalse(me['storage_ready'])
+                self.assertEqual(me['user']['role'], name)
+                self.assertTrue(me['csrf'] == csrf and client.cookie == cookie)
+                self.reconnect()
+                self.assertEqual(client.login(name, password)[0], 200)
+
+    def test_two_tabs_refresh_csrf_for_shared_cookie_without_accepting_stale_writes(self):
+        first, second = test_auth.Client(self.base), test_auth.Client(self.base)
+        self.assertEqual(first.login('reader', 'reader-password')[0], 200)
+        second.cookie, second.csrf = first.cookie, first.csrf
+        self.assertEqual(second.call('GET', '/api/auth/me')[0], 200)
+        self.assertEqual(first.login('reader', 'reader-password')[0], 200)
+        second.cookie = first.cookie  # Browser cookies, unlike page state, are shared.
+        with accounts.connect() as c:
+            before = c.execute('SELECT COUNT(*) FROM auth_limits WHERE key LIKE ?', ('login-%',)).fetchone()[0]
+        with patch.object(auth, 'check_password', side_effect=AssertionError('CSRF rejection must precede password work')):
+            status, result = second.login('reader', 'reader-password')
+        self.assertEqual(status, 403)
+        self.assertEqual(result['error'], '页面已过期，请刷新后重试')
+        with accounts.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM auth_limits WHERE key LIKE ?', ('login-%',)).fetchone()[0], before)
+        self.assertEqual(second.call('GET', '/api/auth/me')[0], 200)
+        self.assertEqual(second.login('reader', 'reader-password')[0], 200)
+        # Replaying the revoked first-tab session cannot mutate account data.
+        self.assertEqual(first.call('POST', '/api/auth/password', {
+            'current': 'reader-password', 'password': 'blocked-replay-password'})[0], 401)
+        self.assertEqual(second.call('GET', '/api/auth/me')[1]['user']['role'], 'reader')
+
+    def test_login_keeps_csrf_origin_password_validation_and_rate_limits(self):
+        self.assertEqual(self.client.login('reader', 'reader-password')[0], 200)
+        body = {'username': 'reader', 'password': 'reader-password'}
+        for headers in ({'X-CSRF-Token': ''}, {'X-CSRF-Token': 'wrong'}, {'Origin': 'https://elsewhere.example'}):
+            self.assertEqual(self.client.call('POST', '/api/auth/login', body, headers)[0], 403)
+        self.assertEqual(self.client.login('reader', 'wrong-password')[0], 401)
+        self.assertEqual(self.client.login('reader', 'reader-password')[0], 200)
+        for _ in range(7):
+            self.assertEqual(self.client.login('reader', 'wrong-password')[0], 401)
+        self.assertEqual(self.client.login('reader', 'reader-password')[0], 429)
+
+    def test_slow_drive_navigation_and_deep_links_keep_same_sitewide_session(self):
+        readers = ['/', '/read', '/results?genre=test', '/submit', '/account', '/participate', '/uploads',
+                   '/static/arena.html', '/static/account.html', '/static/results.html']
+        admins = ['/workspace', '/admin', '/jobs', '/experiments', '/settings', '/automation',
+                  '/static/jobs.html', '/static/admin.html', '/library']
+        for role, password in [('reader', 'reader-password'), ('admin', 'test-token')]:
+            client = test_auth.Client(self.base)
+            self.assertEqual(client.login(role, password)[0], 200)
+            csrf, cookie = client.csrf, client.cookie
+            for delay in (5, 30, 300):
+                now = time.time()
+                with self.subTest(role=role, seconds=delay), patch.object(auth.time, 'time', return_value=now + delay):
+                    # Requests execute in HTTP threads while this thread holds the writer lock.
+                    with self.fx.store.lock:
+                        for path in readers + (admins if role == 'admin' else []):
+                            for headers in ({}, {'X-Page-Navigation': '1'}):
+                                status, response_headers, content = self.raw(client, path, headers=headers)
+                                self.assertEqual(status, 200, path)
+                                self.assertNotIn('Set-Cookie', response_headers, path)
+                                self.assertNotIn('Location', response_headers, path)
+                                self.assertNotIn(b'id="authForm"', content, path)
+                        if role == 'reader':
+                            self.assertEqual(self.raw(client, '/workspace')[0], 403)
+                            self.assertEqual(self.raw(client, '/static/jobs.html')[0], 403)
+                        status, me = client.call('GET', '/api/auth/me')
+                        self.assertEqual(status, 200)
+                        self.assertEqual(me['user']['role'], role)
+                        self.assertTrue(client.cookie == cookie and client.csrf == csrf)
+            self.assertEqual(client.login(role, password)[0], 200)
+
+    def test_page_shells_work_during_outage_but_business_reads_stay_paused(self):
+        self.assertEqual(self.client.login('reader', 'reader-password')[0], 200)
+        self.offline()
+        for path in ('/', '/read', '/results', '/uploads', '/static/results.html'):
+            status, headers, content = self.raw(self.client, path)
+            self.assertEqual(status, 200, path)
+            self.assertNotIn('Set-Cookie', headers)
+            self.assertNotIn(b'id="authForm"', content)
+        self.assertEqual(self.client.call('GET', '/api/results', headers=self.access)[0], 503)
+        self.assertEqual(self.client.call('GET', '/api/auth/me')[1]['user']['role'], 'reader')
+        self.assertEqual(self.client.call('POST', '/api/auth/logout', {})[0], 200)
+        for path in ('/', '/static/results.html'):
+            status, headers, _ = self.raw(self.client, path)
+            self.assertEqual(status, 302)
+            self.assertTrue(headers['Location'].startswith('/login?next='))
+
+    def test_cookie_attributes_proxy_policy_and_no_page_cookie_rotation(self):
+        for trusted, forwarded, secure in [(True, 'https', True), (True, 'http', False), (False, 'https', False)]:
+            with self.subTest(trusted=trusted, forwarded=forwarded), patch.object(config, 'TRUST_PROXY', trusted):
+                client = test_auth.Client(self.base)
+                status, headers, content = self.raw(client, '/api/auth/login',
+                    body={'username': 'reader', 'password': 'reader-password'}, headers={'X-Forwarded-Proto': forwarded})
+                self.assertEqual(status, 200)
+                cookie = SimpleCookie(); cookie.load(headers['Set-Cookie'])
+                session = cookie['novel-blind-eval_session']
+                self.assertEqual(session['path'], '/')
+                self.assertEqual(session['domain'], '')  # Host-only; no cross-domain credential widening.
+                self.assertTrue(session['httponly'])
+                self.assertEqual(session['samesite'], 'Lax')
+                self.assertEqual(session['max-age'], '2592000')
+                self.assertEqual(bool(session['secure']), secure)
+                client.cookie = headers['Set-Cookie'].split(';')[0]
+                client.csrf = json.loads(content)['csrf']
+                for path in ('/', '/read', '/results', '/account', '/api/auth/me'):
+                    status, page_headers, _ = self.raw(client, path)
+                    self.assertEqual(status, 200)
+                    self.assertNotIn('Set-Cookie', page_headers)
+                status, logout_headers, _ = self.raw(client, '/api/auth/logout', body={})
+                self.assertEqual(status, 200)
+                expired = SimpleCookie(); expired.load(logout_headers['Set-Cookie'])
+                self.assertEqual(expired['novel-blind-eval_session']['max-age'], '0')
+
+    def test_revoked_sessions_cannot_reopen_deep_links_or_cached_page_routes(self):
+        admin = test_auth.Client(self.base)
+        self.assertEqual(admin.login('admin', 'test-token')[0], 200)
+        for reason in ('logout', 'password', 'disabled'):
+            with self.subTest(reason=reason):
+                client = test_auth.Client(self.base)
+                self.assertEqual(client.login('reader', 'changed-password' if reason == 'disabled' else 'reader-password')[0], 200)
+                stale = test_auth.Client(self.base)
+                stale.cookie, stale.csrf = client.cookie, client.csrf
+                if reason == 'logout':
+                    self.assertEqual(client.call('POST', '/api/auth/logout', {})[0], 200)
+                elif reason == 'password':
+                    self.assertEqual(client.call('POST', '/api/auth/password', {
+                        'current': 'reader-password', 'password': 'changed-password'})[0], 200)
+                else:
+                    uid = client.call('GET', '/api/auth/me')[1]['user']['id']
+                    self.assertEqual(admin.call('PUT', '/api/admin/users/' + str(uid), {'disabled': True})[0], 200)
+                for path in ('/', '/read', '/static/results.html', '/account'):
+                    for headers in ({}, {'X-Page-Navigation': '1'}):
+                        status, response_headers, _ = self.raw(stale, path, headers=headers)
+                        self.assertEqual(status, 302)
+                        self.assertTrue(response_headers['Location'].startswith('/login?next='))
+                self.assertIsNone(stale.call('GET', '/api/auth/me')[1]['user'])
 
     def test_disable_user_offline_revokes_session_and_api_key_and_checks_csrf(self):
         self.client.login('reader', 'reader-password')
