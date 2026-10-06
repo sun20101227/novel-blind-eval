@@ -8,7 +8,6 @@ import smtplib
 import ssl
 import time
 import uuid
-import unicodedata
 from email.message import EmailMessage
 
 from . import config, db
@@ -17,7 +16,6 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
  id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
  email TEXT UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
- username_key TEXT NOT NULL DEFAULT '', email_key TEXT NOT NULL DEFAULT '',
  role TEXT NOT NULL DEFAULT 'reader' CHECK(role IN ('reader','admin')),
  verified INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
  participant_id TEXT NOT NULL UNIQUE REFERENCES participants(id), created_at TEXT NOT NULL
@@ -34,6 +32,25 @@ CREATE TABLE IF NOT EXISTS email_codes(
 CREATE TABLE IF NOT EXISTS auth_limits(key TEXT NOT NULL, stamp REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_auth_limits ON auth_limits(key,stamp);
 CREATE TABLE IF NOT EXISTS integration_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+# This table belongs to the host-side identity store.  It intentionally contains
+# only role-change metadata; passwords, session tokens and API keys are never
+# copied into audit details or the Drive business database.
+AUDIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS account_audit(
+ id INTEGER PRIMARY KEY,
+ actor_user_id INTEGER,
+ actor_username TEXT NOT NULL,
+ target_user_id INTEGER NOT NULL,
+ target_username TEXT NOT NULL,
+ action TEXT NOT NULL,
+ previous_role TEXT,
+ new_role TEXT,
+ details TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_account_audit_created ON account_audit(created_at);
 """
 
 
@@ -57,18 +74,6 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def identity_key(value):
-    return unicodedata.normalize("NFKC", str(value or "")).strip().casefold()
-
-
-def normalize_email(value):
-    return identity_key(value)
-
-
-def normalize_username(value):
-    return unicodedata.normalize("NFKC", value).strip() if isinstance(value, str) else ""
-
-
 def password_hash(password):
     salt = secrets.token_hex(16)
     value = hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1).hex()
@@ -86,7 +91,7 @@ def check_password(password, stored):
 
 def init(c):
     c.executescript(SCHEMA)
-    ensure_identity_schema(c)
+    c.executescript(AUDIT_SCHEMA)
     if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
         c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
     from . import recovery
@@ -100,42 +105,43 @@ def init(c):
                 c.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row["id"],))
 
 
-def ensure_identity_schema(c):
-    cols = {r["name"] for r in c.execute("PRAGMA table_info(users)")}
-    if "username_key" not in cols:
-        c.execute("ALTER TABLE users ADD COLUMN username_key TEXT NOT NULL DEFAULT ''")
-    if "email_key" not in cols:
-        c.execute("ALTER TABLE users ADD COLUMN email_key TEXT NOT NULL DEFAULT ''")
-    for row in c.execute("SELECT id,username,email FROM users").fetchall():
-        c.execute("UPDATE users SET username_key=?,email_key=? WHERE id=?",
-                  (identity_key(row["username"]), normalize_email(row["email"]), row["id"]))
-    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username_key ON users(username_key) WHERE username_key!=''")
-    c.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email_key ON users(email_key) WHERE email_key!=''")
+def ensure_account_schema(c):
+    """Idempotently add host-only account structures to an existing DB.
+
+    ``accounts.connect`` is also used while Drive is unavailable, so it cannot
+    call ``init`` (which bootstraps accounts and recovery state).  This helper
+    is deliberately limited to additive schema migration.
+    """
+    c.executescript(AUDIT_SCHEMA)
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+        if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+            c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
 
 
 def create_user(c, username, email, password, *, role="reader", verified=False):
-    username = normalize_username(username)
-    email = normalize_email(email) if email else None
     pid = uuid.uuid4().hex
     c.execute("INSERT INTO participants(id,nickname,created_at,last_seen) VALUES(?,?,?,?)",
               (pid, username, db.now(), db.now()))
-    return c.execute("INSERT INTO users(username,email,username_key,email_key,password_hash,role,verified,participant_id,created_at) "
-                     "VALUES(?,?,?,?,?,?,?,?,?)", (username, email, identity_key(username), normalize_email(email), password_hash(password), role, int(verified), pid, db.now())).lastrowid
+    return c.execute("INSERT INTO users(username,email,password_hash,role,verified,participant_id,created_at) "
+                     "VALUES(?,?,?,?,?,?,?)", (username, email, password_hash(password), role, int(verified), pid, db.now())).lastrowid
 
 
 def user_info(user):
+    primary = (user["username"] == "admin" and user["role"] == "admin"
+               and not bool(user["disabled"]))
     return {**{k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")},
+            "is_primary_admin": primary,
+            "can_manage_roles": primary,
             "needs_username": not valid_username(user['username'], admin=user['role'] == 'admin')}
 
 
 def valid_username(name, *, admin=False):
-    name = normalize_username(name)
-    return (bool(re.fullmatch(r'[\w-]{2,32}', name))
-            and (admin or identity_key(name) != 'admin'))
+    return (isinstance(name, str) and bool(re.fullmatch(r'[\w-]{2,32}', name))
+            and (admin or name.casefold() != 'admin'))
 
 
 def username_input(value):
-    name = normalize_username(value)
+    name = value.strip() if isinstance(value, str) else ''
     if not valid_username(name):
         raise AuthError('请填写 2–32 位用户名（字母、数字、汉字、下划线或连字符）；admin 为保留账号')
     return name
@@ -236,14 +242,9 @@ def route(c, action, body, ip, user=None, token=""):
         from . import recovery
         return recovery.route(c, action, body, ip, user)
     if action == "register":
-        if set(body) - {"username", "email", "password", "invitation_code"}:
-            raise AuthError("注册字段不正确")
-        invitation = body.get("invitation_code")
-        if invitation is not None and (not isinstance(invitation, str) or len(invitation) > 4096):
-            raise AuthError("邀请口令格式不正确")
         limit(c, "register:" + ip, 8, 3600)
         name = username_input(body.get("username"))
-        email = normalize_email(body.get("email"))
+        email = str(body.get("email", "")).strip().lower()
         password = body.get("password", "")
         if len(email) > 254 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
             raise AuthError("请输入有效的邮箱地址")
@@ -253,28 +254,27 @@ def route(c, action, body, ip, user=None, token=""):
         if required and (not settings(c)["SMTP_HOST"] or not settings(c)["SMTP_FROM"]):
             raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
         with db.tx(c):
-            try:
-                uid = create_user(c, name, email, password)
-            except sqlite3.IntegrityError:
-                raise AuthError("注册信息不可用，请检查后重试", 409) from None
+            if c.execute("SELECT 1 FROM users WHERE username=? OR email=?", (name, email)).fetchone():
+                raise AuthError("用户名或邮箱已注册；尚未验证的邮箱可以重发验证码", 409)
+            uid = create_user(c, name, email, password)
         if not required:
             return {"ok": True, "email": email, "verification_required": False}, None
         delivery = send_code(c, c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
         return Pending(delivery, {"ok": True, "email": email, "verification_required": True}), None
     if action == "resend":
         limit(c, "email:" + ip, 8, 3600)
-        email = normalize_email(body.get("email"))[:254]
+        email = str(body.get("email", "")).strip().lower()[:254]
         pending = c.execute("SELECT * FROM users WHERE email=? AND verified=0 AND disabled=0", (email,)).fetchone()
         if pending:
             return Pending(send_code(c, pending), {"ok": True, "message": "如果邮箱尚未验证，验证码已发送"}), None
         return {"ok": True, "message": "如果邮箱尚未验证，验证码已发送"}, None
     if action == "verify":
         limit(c, "verify:" + ip, 30, 900)
-        email = normalize_email(body.get("email"))[:254]
+        email = str(body.get("email", "")).strip().lower()[:254]
         code = str(body.get("code", ""))[:10]
         valid = False
         with db.tx(c):
-            pending = c.execute("SELECT e.*,u.disabled FROM email_codes e JOIN users u ON u.id=e.user_id WHERE u.email_key=?", (email,)).fetchone()
+            pending = c.execute("SELECT e.*,u.disabled FROM email_codes e JOIN users u ON u.id=e.user_id WHERE u.email=?", (email,)).fetchone()
             if pending and not pending["disabled"] and pending["expires"] > time.time() and pending["attempts"] < 5:
                 c.execute("UPDATE email_codes SET attempts=attempts+1 WHERE user_id=?", (pending["user_id"],))
                 valid = hmac.compare_digest(pending["digest"], digest(f"{pending['user_id']}:{code}"))
@@ -285,11 +285,11 @@ def route(c, action, body, ip, user=None, token=""):
             raise AuthError("验证码不正确、已过期或尝试次数过多，请重新获取")
         return {"ok": True}, None
     if action == "login":
-        login = normalize_email(body.get("username"))[:254]
+        login = str(body.get("username", "")).strip()[:254]
         password = str(body.get("password", ""))[:129]
         limit(c, "login-ip:" + ip, 30, 900)
         limit(c, "login-user:" + digest(login.casefold()), 10, 900)
-        row = c.execute("SELECT * FROM users WHERE username_key=? OR email_key=? OR username=?", (login, login, login)).fetchone()
+        row = c.execute("SELECT * FROM users WHERE username=? OR email=?", (login, login)).fetchone()
         stored = row["password_hash"] if row else "scrypt$dummy$" + "0" * 128
         if not check_password(password, stored) or not row or row["disabled"]:
             raise AuthError("账号或密码不正确", 401)
@@ -320,10 +320,9 @@ def route(c, action, body, ip, user=None, token=""):
                     if current['username'] != name:
                         raise AuthError('账户已有有效用户名，无需重新设置', 409)
                 else:
-                    try:
-                        c.execute('UPDATE users SET username=?,username_key=? WHERE id=?', (name, identity_key(name), user['id']))
-                    except sqlite3.IntegrityError:
-                        raise AuthError('这个用户名已被使用，请换一个', 409) from None
+                    if c.execute('SELECT 1 FROM users WHERE username=? AND id!=?', (name, user['id'])).fetchone():
+                        raise AuthError('这个用户名已被使用，请换一个', 409)
+                    c.execute('UPDATE users SET username=? WHERE id=?', (name, user['id']))
                     c.execute('UPDATE participants SET nickname=? WHERE id=?', (name, current['participant_id']))
                 current = c.execute('SELECT * FROM users WHERE id=?', (user['id'],)).fetchone()
         except sqlite3.IntegrityError:
