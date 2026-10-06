@@ -19,9 +19,9 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
-try:
-    from collector import fanqie
-except ImportError:  # Running /opt/collector/service.py directly in the image.
+if __package__:
+    from . import fanqie
+else:  # Running /opt/collector/service.py directly in the image.
     import fanqie
 
 REVISION = '76150dbd2827b4de97cde83cffb3ee367bc9be3a'
@@ -158,16 +158,24 @@ def workspace_root():
 
 
 def download(url):
-    validate_url(url)
     if fanqie.is_book_url(url):
+        try:
+            fanqie.book_id_from_url(url)
+        except fanqie.Error as exc:
+            raise Error(exc.status, str(exc)) from None
+        if urlsplit(url).hostname not in allowed_hosts():
+            raise Error(403, 'Host is not allowlisted')
         if not fanqie.enabled():
             raise Error(403, 'Fanqie adapter is disabled')
         if not LOCK.acquire(blocking=False):
             raise Error(409, 'Collector busy')
         try:
-            return fanqie.Client().download(url)
+            return fanqie.Client(book_timeout=TIMEOUT, hosts=allowed_hosts()).download(url)
+        except fanqie.Error as exc:
+            raise Error(exc.status, str(exc)) from None
         finally:
             LOCK.release()
+    validate_url(url)
     if not LOCK.acquire(blocking=False):
         raise Error(409, 'Collector busy')
     try:
@@ -271,11 +279,12 @@ class Handler(BaseHTTPRequestHandler):
                 root = workspace_root()
                 source = Path(os.environ.get('SONOVEL_HOME', '/opt/sonovel'))
                 sonovel_ready = (source / 'app.jar').is_file() and (source / 'rules').is_dir() and bool(allowed_hosts())
-                fanqie_ready = fanqie.enabled() and fanqie.WEB_HOST in allowed_hosts()
+                fanqie_ready = fanqie.ready(allowed_hosts())
                 ready = root.is_dir() and (sonovel_ready or fanqie_ready)
                 return self.reply(200, json.dumps(dict(engine='so-novel', protocol=1, revision=REVISION,
-                                                       engines=['so-novel', 'fanqie'], fanqie_enabled=fanqie.enabled(),
+                                                       engines=['so-novel'] + (['fanqie'] if fanqie_ready else []), fanqie_enabled=fanqie.enabled(),
                                                        fanqie_ready=fanqie_ready,
+                                                       fanqie_verified=False,
                                                        allowed_hosts=sorted(allowed_hosts()), ready=ready)).encode())
             if self.path != '/download' or self.command != 'POST':
                 raise Error(404, 'Not found')

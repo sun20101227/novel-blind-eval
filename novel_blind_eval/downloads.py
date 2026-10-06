@@ -68,9 +68,11 @@ def request(path, body=None):
             require(response.headers.get_content_type() == expected, '采集服务返回了不支持的内容类型', 502)
             return raw
     except urllib.error.HTTPError as exc:
-        messages = {401: '采集服务令牌不匹配', 403: '书源未被采集服务允许',
+        messages = {401: '采集服务令牌不匹配', 403: '书源未获允许、适配器未开启或源站拒绝访问',
                     409: '采集服务忙，请稍后重试', 413: '小说超过 16 MiB 上限',
-                    422: '未得到完整 TXT，请检查书源和章节下载情况', 504: '单本采集超时，请稍后重试'}
+                    422: '未得到完整 TXT，请检查书源和章节下载情况', 429: '书源请求限流，请稍后明确重试',
+                    503: '采集器依赖或允许域名不完整，请检查配置并重建采集容器', 504: '单本采集超时，请稍后重试'}
+        exc.close()
         require(False, messages.get(exc.code, '采集服务请求失败，请检查服务配置'), 502)
     except (OSError, TimeoutError, ValueError):
         require(False, '无法连接采集服务，请检查部署、网络和令牌', 502)
@@ -87,7 +89,7 @@ def health():
     require(isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1,
             '采集服务协议不兼容', 502)
     return {k: r.get(k) for k in ('engine', 'engines', 'protocol', 'revision', 'allowed_hosts',
-                                  'fanqie_enabled', 'fanqie_ready', 'ready')}
+                                  'fanqie_enabled', 'fanqie_ready', 'fanqie_verified', 'ready')}
 
 
 def normalize_url(value):

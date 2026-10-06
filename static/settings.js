@@ -59,7 +59,7 @@ async function downloadClick(b){
       downloadChecked=true;
       $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
       const engines=(r.engines||[r.engine]).filter(Boolean).join('、');
-      $('#downloadConnection').textContent=`${engines||'采集服务'} · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}${r.fanqie_enabled ? ` · 番茄适配器${r.fanqie_ready?'已启用':'未就绪'}` : ''}`;
+      $('#downloadConnection').textContent=`${engines||'采集服务'} · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}${r.fanqie_enabled ? ` · 番茄实验适配器${r.fanqie_ready?'配置就绪':'未就绪'} · 真实下载尚未验收` : ''}`;
     }else if(b.id==='downloadSubmit'){
       const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');

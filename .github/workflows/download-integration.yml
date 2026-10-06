@@ -11,6 +11,8 @@ on:
       - 'static/motion.js'
       - 'tests/*download*'
       - 'tests/test_collector.py'
+      - 'tests/test_collector_net.py'
+      - 'tests/test_fanqie.py'
       - 'tests/collector_smoke.py'
       - 'docker-compose.downloads.yml'
       - '.github/workflows/download-integration.yml'
@@ -45,3 +47,6 @@ jobs:
           docker run --rm --read-only --tmpfs /work:uid=10002,gid=10002,mode=0700 --entrypoint python3 novel-collector:test -c 'import sys; sys.path.insert(0,"/opt/collector"); import service; assert str(service.workspace_root()) == "/work"'
       - name: Download synthetic chapters through the real Java engine
         run: docker run --rm --read-only --network none --tmpfs /work:uid=10002,gid=10002,mode=0700,exec,size=256m --tmpfs /tmp:uid=10002,gid=10002,mode=0700,size=32m --mount type=bind,src="$PWD/tests/collector_smoke.py",dst=/smoke.py,readonly --entrypoint python3 novel-collector:test /smoke.py
+      - name: Test encrypted synthetic books and transport with the image dependency
+        run: |
+          docker run --rm --read-only --network none --tmpfs /tmp:uid=10002,gid=10002,mode=0700,size=32m --mount type=bind,src="$PWD",dst=/repo,readonly --workdir /repo --entrypoint /bin/sh novel-collector:test -c 'python3 -B -c "from collector import fanqie; assert fanqie.Cipher is not None" && python3 -B -m unittest discover -s tests -p test_fanqie.py -v && python3 -B -m unittest discover -s tests -p test_collector_net.py -v'
