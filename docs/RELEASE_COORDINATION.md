@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/user-self-running-ui | 用户端生成任务页增强一次配置后的持续运行体验：运行/排队/重试概览、百分比进度、更新时间、按需读取最近日志、明确暂停/恢复与移动端按钮；未改后端任务协议 | Node 页面测试 60/60 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |
 | codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |
 | codex/human-ai-concurrency | 84ecee0：人工 AI 擂台在后台生成占用模型队列、慢速 Drive 保存、保存失败和模型失败时的并发回归测试；修复自动生成测试等待后台任务释放的竞态；仅测试改动 | Python 全量 321 项：320 通过、1 个 Windows 符号链接用例跳过；Node 34 通过；diff --check 通过；模型与 Drive 使用模拟数据 | Codex |
 | claude/sidebar-collapse-arena-bar | 桌面侧边栏可收起为图标栏（状态本地记住）；擂台底栏重排：投票等宽并与提交同行，猜 AI / 备注 / 跳过放第二行，跳过原因改为弹出菜单，底栏与正文对齐、正文底部留白随底栏高度变化，手机端更紧凑；仅前端 | Node 52 通过；diff --check 通过；本地演示服务器桌面 / 844px / 手机宽度人工检查 | Claude |
