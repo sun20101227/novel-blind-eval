@@ -21,6 +21,15 @@ def handle(handler, method, path):
     from .server import need
     from . import cloud_books
     b = handler.body() if method in ("POST", "PUT") else {}
+    if path == '/api/admin/system/admin-api-key' or path == '/api/admin/system/admin-api-key/regenerate':
+        from . import admin_keys
+        if method == 'GET' and path.endswith('/admin-api-key'):
+            return admin_keys.status()
+        if method == 'POST' and path.endswith('/regenerate'):
+            return admin_keys.regenerate()
+        if method == 'DELETE' and path.endswith('/admin-api-key'):
+            return admin_keys.revoke()
+        need(False, '此接口不支持该操作', 405)
     if method == "GET" and path == "/api/admin/system":
         from . import updater
         status = cloud.store.status() if config.STORAGE_BACKEND == "drive" else dict(backend="local", ready=True)

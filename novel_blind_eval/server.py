@@ -106,6 +106,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.client_address[0]
 
     def rate_ok(self):
+        if getattr(self, '_rate_result', None) is not None:
+            return self._rate_result
         ip, t = self.client_ip(), time.time()
         q = [x for x in _rate[ip] if t - x < 60]
         q.append(t)
@@ -113,7 +115,8 @@ class Handler(BaseHTTPRequestHandler):
         if len(_rate) > 5000:                      # 清掉一分钟没来过的 IP，免得越积越多
             for k in [k for k, v in _rate.items() if not v or t - v[-1] >= 60]:
                 _rate.pop(k, None)
-        return len(q) <= config.RATE_LIMIT_PER_MIN
+        self._rate_result = len(q) <= config.RATE_LIMIT_PER_MIN
+        return self._rate_result
 
     def send_json(self, obj, status=200, extra_headers=None):
         if getattr(self, "_collect_response", False):
@@ -200,6 +203,12 @@ class Handler(BaseHTTPRequestHandler):
         return self._user["participant_id"]
 
     def token_admin(self):
+        keys = self.headers.get_all('X-API-Key')
+        if keys is not None:
+            from . import admin_keys
+            need(urlparse(self.path).path.startswith('/api/admin/'), '管理员 API 密钥仅用于管理接口', 401)
+            need(len(keys) == 1 and admin_keys.authorized(keys[0]), '管理员 API 密钥无效', 401)
+            return True
         tok = self.headers.get("X-Admin-Token", "")
         return bool(tok) and hmac.compare_digest(tok.encode(), config.ADMIN_TOKEN.encode())
 
@@ -223,7 +232,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             return
         content_type = 'application/octet-stream' if path == '/api/admin/ops/upload' else 'application/json'
-        need(self.headers.get("Content-Type", "").split(";")[0].strip().lower() == content_type, "提交格式不正确", 415)
+        empty_revoke = (method == 'DELETE' and path == '/api/admin/system/admin-api-key'
+                        and self.headers.get('Content-Length', '0') == '0' and not self.headers.get('Transfer-Encoding'))
+        need(empty_revoke or self.headers.get("Content-Type", "").split(";")[0].strip().lower() == content_type, "提交格式不正确", 415)
         origin = self.headers.get("Origin")
         expected = config.PUBLIC_URL if config.STORAGE_BACKEND == "drive" else None
         need(not origin or (origin == expected if expected else urlparse(origin).netloc == self.headers.get("Host")), "请求来源不正确", 403)
@@ -247,10 +258,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self):
         self.dispatch("PUT")
 
+    def do_DELETE(self):
+        self.dispatch('DELETE')
+
     def dispatch(self, method):
         self._collect_response = True
         self._pending_response = None
         self._body = {}
+        self._rate_result = None
         self.connection.settimeout(15)
         try:
             self._dispatch(method)
@@ -269,6 +284,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
+            if self.headers.get_all('X-API-Key') is not None:
+                need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+                self.token_admin()
             if path == "/api/health" and method == "GET":
                 ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
                 return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID), "code_sha256": CODE_SHA256, "protocol": 1}, 200 if ready else 503)
