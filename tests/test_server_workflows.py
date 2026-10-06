@@ -4,6 +4,7 @@ import io
 import json
 import threading
 import time
+import urllib.request
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
@@ -167,6 +168,11 @@ class CloudBookTests(unittest.TestCase):
         client = test_auth.Client(base)
         self.assertEqual(client.login(password='test-token')[0], 200)
         self.assertEqual(client.call('GET','/api/admin/system')[0], 200)
+        for source,target in [('/update','/settings#updates'),('/operations','/settings#files')]:
+            req=urllib.request.Request(base+source,headers={'Cookie':client.cookie,'X-Page-Navigation':'1'})
+            with urllib.request.urlopen(req) as response:
+                self.assertEqual(response.headers['X-Page-Target'],target)
+                self.assertIn(b'id="settingsLoading"',response.read())
         with patch.multiple(config, LLM_BASE_URL='http://localhost:1/v1', LLM_API_KEY='test', LLM_MODEL='test', LLM_STREAM=True):
             self.assertEqual(client.call('PUT','/api/admin/settings', {'LLM_STREAM':'0'})[0], 200)
             self.assertFalse(config.LLM_STREAM)

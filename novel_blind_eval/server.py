@@ -300,7 +300,11 @@ class Handler(BaseHTTPRequestHandler):
                         if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
-                        return self.redirect("/settings#" + ("updates" if name == "update.html" else "files"))
+                        target = "/settings#" + ("updates" if name == "update.html" else "files")
+                        if self.headers.get('X-Page-Navigation') == '1':
+                            self._page_target = target
+                            return self.static('settings.html')
+                        return self.redirect(target)
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
@@ -463,6 +467,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store" if f.suffix == '.html' else "no-cache")
         self.send_header('X-App-Revision', ASSET_REVISION)
+        if getattr(self, '_page_target', ''):
+            self.send_header('X-Page-Target', self._page_target)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()

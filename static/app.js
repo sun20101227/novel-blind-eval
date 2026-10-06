@@ -151,7 +151,7 @@ const App = (()=>{
     if(new URL(response.url).pathname==='/login'){const error=new Error('请重新登录');error.login=true;throw error;}
     const nextRevision=doc.querySelector('meta[name="app-revision"]')?.content || '';
     if(nextRevision!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
-    const value={doc,url:new URL(response.url)};
+    const value={doc,url:new URL(response.headers.get('X-Page-Target') || response.url,location.href)};
     if(templates.size>=12)templates.delete(templates.keys().next().value);
     templates.set(key,value);return value;
   }
@@ -187,7 +187,7 @@ const App = (()=>{
       document.querySelectorAll('[data-page-style]').forEach(e=>e.remove());
       doc.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='LINK'&&new URL(e.getAttribute('href'),location.href).pathname==='/static/app.css')return;const copy=document.importNode(e,true);copy.dataset.pageStyle='';document.head.append(copy);});
       const view=document.createElement('div');view.id='pageView';view.append(...[...doc.body.childNodes].map(n=>document.importNode(n,true)));r.replaceWith(view);
-      if(!pop){if(!replace)index++;history[replace?'replaceState':'pushState']({appIndex:index},'',next.url.pathname+next.url.search+url.hash);}
+      if(!pop){if(!replace)index++;history[replace?'replaceState':'pushState']({appIndex:index},'',next.url.pathname+next.url.search+(url.hash||next.url.hash));}
       document.title=doc.title;dirty.clear();
       for(const code of controllers){
         if(!code)continue;
