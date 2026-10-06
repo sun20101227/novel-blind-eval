@@ -191,6 +191,8 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
         return previous[0]
     for attempt in range(min(3, max(1, attempts))):
         with models.slot():
+            if ep.get('group_id'):
+                ep = models.resolve({'model_snapshot': {k:v for k,v in ep.items() if k != 'key'}})
             cid = control.begin(digest)
             _usage.calls = getattr(_usage, "calls", 0) + 1
             try:

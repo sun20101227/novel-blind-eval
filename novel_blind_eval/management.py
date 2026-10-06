@@ -66,6 +66,12 @@ def _handle(c, method, parts, body):
     action = parts[2] if len(parts) > 2 else None
     if root in ('model-groups', 'model-profiles', 'model-routing'):
         models.migrate(c)
+    if root in ('model-groups', 'model-profiles') and identifier:
+        kind = 'group' if root == 'model-groups' else 'profile'
+        if method == 'GET' and action == 'deletion':
+            return models.deletion_preview(c, kind, identifier)
+        if method == 'DELETE' and not action:
+            return Deferred(lambda: models.remove(kind, identifier, body.get('confirmation')))
     if root == 'model-groups':
         if method == 'GET' and not identifier:
             return models.settings(c)
@@ -85,6 +91,7 @@ def _handle(c, method, parts, body):
             return Deferred(lambda: models.test_profile(identifier))
         if method in ('POST', 'PUT') and not action:
             if identifier and set(body) == {'enabled'} and body['enabled'] is False:
+                models.profile(c, identifier)
                 c.execute('UPDATE model_profiles SET enabled=0 WHERE id=?', (identifier,))
                 return {'ok': True}
             return models.bind(c, body, identifier)

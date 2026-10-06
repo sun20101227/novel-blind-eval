@@ -6,11 +6,13 @@ from unittest.mock import patch
 import test_auth
 import test_cloud
 import test_experiments
-from novel_blind_eval import auth, db, experiments, llm, models, model_transport, server
+from novel_blind_eval import auth, config, db, experiments, llm, models, model_transport, server
 
 
 class StudioAPI(unittest.TestCase):
     def setUp(self):
+        legacy = patch.multiple(config, LLM_BASE_URL='', LLM_API_KEY='', LLM_MODEL='')
+        legacy.start(); self.addCleanup(legacy.stop)
         self.fixture=test_cloud.CloudTest();self.fixture.setUp();self.addCleanup(self.fixture.tearDown);self.fixture.attach()
         self.http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
         threading.Thread(target=self.http.serve_forever,daemon=True).start()
@@ -46,6 +48,23 @@ class StudioAPI(unittest.TestCase):
             self.assertEqual(self.client.call('GET',page)[0],403)
         for root in ('model-groups','model-profiles','model-routing','jobs','generation-schedules','strategies'):
             self.assertEqual(self.client.call('GET','/api/admin/'+root)[0],403)
+
+    def test_deletion_requires_admin_csrf_and_current_confirmation(self):
+        with patch.object(models,'start_discovery'):
+            _,group=self.client.call('POST','/api/admin/model-groups',{'name':'remove test','api_key':'synthetic-key'})
+        root=f"/api/admin/model-groups/{group['id']}"
+        _,impact=self.client.call('GET',root+'/deletion')
+        body={'confirmation':impact['confirmation']}
+        self.assertEqual(self.client.call('DELETE',root,body,{'X-CSRF-Token':''})[0],403)
+        self.assertEqual(self.client.call('DELETE',root,{})[0],400)
+        self.assertEqual(self.client.call('DELETE',root,body)[0],200)
+        self.assertEqual(self.client.call('DELETE',root,body)[0],200)
+        self.assertEqual(self.client.call('PUT',root,{'enabled':True})[0],400)
+        self.assertEqual(self.client.call('GET','/api/admin/model-groups')[1]['groups'],[])
+        with db.connect() as c:auth.create_user(c,'reader','reader@example.invalid','reader-password',verified=True)
+        self.client.login('reader','reader-password')
+        self.assertEqual(self.client.call('DELETE',root,body)[0],403)
+        self.assertEqual(self.client.call('GET',root+'/deletion')[0],403)
 
 
 class ExperimentModes(unittest.TestCase):

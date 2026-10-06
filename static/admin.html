@@ -59,7 +59,7 @@ const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],
 async function load(){
   const my = ++VIEW;
   const [ov, registry] = await Promise.all([aapi("/api/admin/overview"),aapi("/api/admin/model-groups")]);
-  modelProfiles=registry.profiles.filter(p=>p.enabled);
+  modelProfiles=registry.profiles.filter(p=>p.available);
   if(my !== VIEW) return;
   OV = ov;
   $("#panel").hidden = false;
