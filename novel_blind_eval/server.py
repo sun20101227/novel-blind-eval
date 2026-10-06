@@ -1171,6 +1171,24 @@ class Handler(BaseHTTPRequestHandler):
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts and parts[0] == 'long-context':
+            from . import long_context_arena
+            if parts == ['long-context'] and method == 'GET':
+                return long_context_arena.listing(c)
+            if parts == ['long-context', 'runs'] and method == 'POST':
+                result = long_context_arena.create(c, b)
+                return Deferred(lambda: long_context_arena.run(result['id']))
+            if len(parts) == 3 and parts[1] == 'runs':
+                run_id = int(parts[2])
+                if method == 'GET':
+                    return long_context_arena.get(run_id)
+                if method == 'POST' and parts[2].endswith('/retry'):
+                    long_context_arena.retry(c, run_id)
+                    return Deferred(lambda: long_context_arena.run(run_id))
+            if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'retry' and method == 'POST':
+                run_id = int(parts[2]); long_context_arena.retry(c, run_id)
+                return Deferred(lambda: long_context_arena.run(run_id))
+            raise ApiError(404, '长上下文研究接口不存在')
         from . import experiments
         if parts and parts[0] == "self-evolution":
             from . import self_evolution
