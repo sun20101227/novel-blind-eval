@@ -4,10 +4,10 @@ const {join} = require('node:path');
 const {test} = require('node:test');
 const vm = require('node:vm');
 
-function form(verificationRequired = true) {
+function form(verificationRequired = true, loginResult = {ok: true}) {
   const html = readFileSync(join(__dirname, '../static/login.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
-  const elements = new Map(), calls = [];
+  const elements = new Map(), calls = [], redirects = [];
   const $ = selector => {
     if (!elements.has(selector)) elements.set(selector, {
       value: '', hidden: false, disabled: false, handlers: {},
@@ -19,19 +19,26 @@ function form(verificationRequired = true) {
   };
   const modes = ['login','register','verify'].map(mode => ({dataset:{mode},setAttribute(){}}));
   const context = vm.createContext({$, sessionState:{user:null,csrf:''}, document: {querySelectorAll: selector => selector==='[data-mode]' ? modes : []},
-    location: {search: '', replace() {}}, URLSearchParams,
+    location: {search: '?next=/', replace(path) {redirects.push(path);}}, URLSearchParams,
     api: async (path, options) => {
       if (path === '/api/config') return {email_verification_required: verificationRequired};
       calls.push({path, body: JSON.parse(JSON.stringify(options.body))});
+      if (path === '/api/auth/login') return loginResult;
       return {ok: true, verification_required: verificationRequired};
     },
   });
   context.App = {mount: controller => controller(context)};
   vm.runInContext(script, context);
-  return {$, calls, mode: value => modes.find(b=>b.dataset.mode===value).onclick(),
+  return {$, calls, redirects, mode: value => modes.find(b=>b.dataset.mode===value).onclick(),
     submit: () => $('#authForm').handlers.submit({preventDefault() {}}),
     reset: action => action==='forgot' ? $('#sendReset').onclick() : $('#resetForm').onsubmit({preventDefault(){}})};
 }
+
+test('outage administrator login opens settings even when the requested page is the home page', async () => {
+  const f = form(true, {maintenance: true, user: {role: 'admin'}});
+  await f.submit();
+  assert.deepEqual(f.redirects, ['/settings']);
+});
 
 test('registration sends the password once; verification omits it even if autofilled', async () => {
   const f = form();
