@@ -19,3 +19,13 @@ POST /api/admin/long-context/runs/<id>/steps/<turn>/score
 ```
 
 请求只接受 `causality`、`motivation`、`foreshadowing`、`timeline` 四个 0–5 整数。评分前必须先确认对应轮次已经成功落盘。
+
+## 固定种子校准
+
+发布前可以运行离线校准，使用临时 SQLite 和模拟模型覆盖三种策略。每种策略固定相同 seed，模拟模型在第二轮故障一次，然后通过已保存的第一轮检查点恢复；校准不会访问真实模型、Drive 或生产数据库：
+
+```bash
+python -B tools/calibrate_long_context.py --seed 17
+```
+
+输出包含每种策略的四维平均分、连续性、不重复率、模型调用次数、重试/恢复计数和可重复性 fingerprint。相同 seed 必须得到相同 fingerprint；seed 只能是 32 位有符号整数。校准失败或 fingerprint 改变时，先检查压缩策略和检查点恢复逻辑，再提交代码。

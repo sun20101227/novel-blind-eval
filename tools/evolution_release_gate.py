@@ -21,6 +21,7 @@ TEST_GATES = (
     ("plot logic leaderboard regression", "test_plot_logic.py"),
     ("long context regression", "test_long_context_arena.py"),
     ("long context score dashboard and redaction", "test_long_context_score_dashboard.py"),
+    ("deterministic long context calibration", "test_long_context_calibration.py"),
     ("offline evolution cost and rollback rehearsal", "test_self_evolution.py"),
     ("model evolution admin API contract", "test_model_evolution_integration.py"),
 )

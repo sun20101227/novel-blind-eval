@@ -29,6 +29,7 @@
 | codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 | codex/evolution-release-gates | 增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Node 全量和 `git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/long-context-score-dashboard | 展示三种长上下文压缩策略的剧情逻辑四维评分、前后文一致性和失败恢复对比；新增逐轮评分账本、脱敏管理员 API、管理仪表盘和操作说明 | 门禁通过；Python 长上下文专测 4 项通过；Node 全量 66 项通过；`py_compile`、`git diff --check` 通过；完整 Python 回归因环境长测中断，未作为通过依据 | Codex |
+| codex/long-context-experiment-calibration | 新增固定种子、模拟模型的三策略离线校准；验证四维评分、单次故障恢复计数、调用次数和 fingerprint 可重复，并补充非法 seed/请求边界测试 | 校准 CLI seed=17 两次 fingerprint 一致；校准与长上下文回归 7 项通过；`py_compile`、`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
 
 
