@@ -265,6 +265,7 @@ class Store:
                 raise Unavailable("请等后台任务结束再恢复数据")
             # Do not serve the old snapshot while a restore is inspecting
             # backups or replacing the primary file.
+            previous_readable, previous_durable = self.read_available, self.durable
             self.read_available = False
             self.read_epoch += 1
             if self.error:
@@ -283,7 +284,15 @@ class Store:
                             old.close()
                 self.durable = b""
             else:
-                self.backup("before-restore")
+                try:
+                    self.backup("before-restore")
+                except Exception:
+                    # A failed backup creation need not invalidate the primary.
+                    # backup() first commits: keep reads paused if that write was
+                    # uncertain or published a different confirmed image. Leave
+                    # the epoch advanced so previously opened reads still retry.
+                    self.read_available = previous_readable and not self.error and self.durable is previous_durable
+                    raise
             if self.memory:
                 self.memory.close()
             self.memory = self.database(data)

@@ -229,6 +229,78 @@ class CloudConcurrencyTest(unittest.TestCase):
         with db.read() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0], 1)
 
+    def test_restore_backup_failure_reopens_unchanged_confirmed_snapshot(self):
+        backup = self.store.durable
+        with db.connect() as c:
+            db.set_meta(c, 'restore-marker', 'current')
+        confirmed, version = self.store.durable, self.fixture.remote.version
+        old_reader = db.read()
+        old_epoch = self.store.read_epoch
+        create = self.store.client.create
+        def lost_backup_reply(*args, **kwargs):
+            create(*args, **kwargs)
+            raise drive.DriveError('backup reply lost')
+        try:
+            with patch.object(self.store.client, 'create', side_effect=lost_backup_reply), \
+                    patch.object(self.store.client, 'save_primary', wraps=self.store.client.save_primary) as save:
+                with self.assertRaises(drive.DriveError):
+                    self.store.restore(backup)
+                save.assert_not_called()
+            self.assertEqual(self.fixture.remote.version, version)
+            self.assertEqual(self.fixture.remote.data, confirmed)
+            self.assertIs(self.store.durable, confirmed)
+            self.assertFalse(self.store.error)
+            self.assertTrue(self.store.backup_error)
+            self.assertGreater(self.store.read_epoch, old_epoch)
+            # An already-open response must still be retried after a restore attempt.
+            with self.assertRaises(cloud.Unavailable):
+                old_reader.__exit__(None, None, None)
+        finally:
+            old_reader.close()
+        self.assertTrue(self.store.read_available)
+        with db.read() as c:
+            self.assertEqual(db.get_meta(c, 'restore-marker'), 'current')
+
+    def test_restore_backup_checkpoint_uncertainty_keeps_reads_paused(self):
+        confirmed = self.store.durable
+        db.set_meta(self.store.memory, 'restore-marker', 'pending')
+        self.fixture.remote.ambiguous = True
+        with self.assertRaises(cloud.Unavailable):
+            self.store.restore(confirmed)
+        self.assertIs(self.store.durable, confirmed)
+        self.assertNotEqual(self.fixture.remote.data, confirmed)
+        self.assertTrue(self.store.error)
+        self.assertFalse(self.store.read_available)
+        with self.assertRaises(cloud.Unavailable):
+            db.read()
+
+    def test_restore_backup_failure_after_checkpoint_keeps_reads_paused(self):
+        confirmed = self.store.durable
+        db.set_meta(self.store.memory, 'restore-marker', 'pending')
+        with patch.object(self.store.client, 'create', side_effect=drive.DriveError('backup failed')):
+            with self.assertRaises(drive.DriveError):
+                self.store.restore(confirmed)
+        self.assertNotEqual(self.store.durable, confirmed)
+        self.assertEqual(self.fixture.remote.data, self.store.durable)
+        self.assertFalse(self.store.error)
+        self.assertFalse(self.store.read_available)
+        with self.assertRaises(cloud.Unavailable):
+            db.read()
+
+    def test_restore_failure_after_primary_replacement_keeps_reads_paused(self):
+        backup = self.store.durable
+        with db.connect() as c:
+            db.set_meta(c, 'restore-marker', 'current')
+        confirmed = self.store.durable
+        with patch.object(cloud.settings, 'apply', side_effect=ValueError('post-restore settings failed')):
+            with self.assertRaises(ValueError):
+                self.store.restore(backup)
+        self.assertNotEqual(self.fixture.remote.data, confirmed)
+        self.assertEqual(self.fixture.remote.data, self.store.durable)
+        self.assertFalse(self.store.read_available)
+        with self.assertRaises(cloud.Unavailable):
+            db.read()
+
     def test_failure_invalidates_open_and_cached_readers(self):
         self.fixture.remote.fail = True
         failed = threading.Event()
