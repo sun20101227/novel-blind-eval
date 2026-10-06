@@ -19,6 +19,8 @@ jobs:
           python-version: "3.12"
       - name: 运行测试
         run: python -m unittest discover tests
+      - name: 检查账户页面发送的字段
+        run: node --test tests/auth-form.test.cjs
       - name: 打包 Linux 服务器版
         run: python deploy/package-server.py --ref "${{ github.ref_name }}" --label "${{ github.ref_name }}"
       - name: 校验发布包并检查未授权启动
