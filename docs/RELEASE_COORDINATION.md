@@ -37,3 +37,4 @@
 | 2.6.3 | d6c89e2 | 总控发布：云盘上传期间只读响应、并发队列与恢复边界；人工 AI 擂台及私有样本隔离；包含 2.6.2 管理员维护能力 | 2026-10-06 |
 | codex/web-loading-performance | d496941（含 e3945b7、f1217e6）：跨页会话暂时故障保留、初次 auth/me 503 不清空用户、资源缓存/压缩/轮询限流和浏览器测量 | Node 47 通过；Python 321 通过、1 跳过；探针 3 通过；Linux CI 通过 | Codex |
 | codex/novel-blind-eval-cloud-ui | 3a960bd：Drive 故障期间独立账户库、跨页会话/CSRF 保持、管理员救援和账户恢复 | Python 338 通过、1 Windows 跳过；账户救援 37 通过；Node 35 通过；敏感信息扫描和 diff-check 通过 | Codex |
+| codex/recovery-diagnostics | b9a9738：一键恢复、结构化详细错误、管理员运行日志筛选/分页/脱敏导出；恢复只处理可核验补缺并保留历史 | Python 全量 368 通过、1 跳过；Node 52 通过；恢复专项 12、页面专项 4、diff-check 通过 | Codex |
