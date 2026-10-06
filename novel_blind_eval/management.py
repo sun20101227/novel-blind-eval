@@ -77,6 +77,18 @@ def _handle(c, method, parts, body):
         if method == 'GET':
             rows = llm.job_rows(c, limit=100)
             for row in rows:
+                variant = c.execute('SELECT name,model_snapshot FROM variants WHERE id=?', (row['variant_id'],)).fetchone()
+                binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
+                row['scheme_name'] = variant['name'] if variant else '小说导入'
+                row['model'] = binding.get('model', '')
+                calls = [dict(r) for r in c.execute('SELECT status,metadata FROM model_calls WHERE job_id=?', (row['id'],))]
+                row['usage_unknown'] = any(r['status']=='succeeded' and 'total_tokens' not in json.loads(r['metadata']).get('usage', {}) for r in calls)
+                failures = {}
+                for call in calls:
+                    category = json.loads(call['metadata']).get('category')
+                    if category:
+                        failures[category] = failures.get(category, 0)+1
+                row['failures'] = failures
                 row['live'] = control.live(row['id'])
                 row['steps'] = db.rows(c.execute('SELECT s.stage,s.created_at,r.premise_id,r.status,r.error FROM generation_steps s JOIN generation_runs r ON r.id=s.run_id WHERE r.last_job_id=? ORDER BY s.created_at', (row['id'],)))
                 row['uncertain'] = bool(c.execute("SELECT 1 FROM model_calls WHERE job_id=? AND status IN ('sending','uncertain')", (row['id'],)).fetchone())

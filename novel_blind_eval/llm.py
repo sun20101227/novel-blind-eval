@@ -186,11 +186,11 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
             try:
                 result = model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
                 control.finish(cid, result)
-                _usage.tokens = getattr(_usage, "tokens", 0) + int(result.usage.get("total_tokens") or 0)
+                _usage.tokens = getattr(_usage, "tokens", 0) + int((result.usage or {}).get("total_tokens") or 0)
                 _usage.last_result = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id)
                 return result.text
             except model_transport.ModelError as exc:
-                control.finish(cid, uncertain=exc.uncertain)
+                control.finish(cid, uncertain=exc.uncertain, error=exc)
                 if not exc.retryable or attempt+1 >= min(3, attempts):
                     error = LLMError(str(exc))
                     error.uncertain = exc.uncertain

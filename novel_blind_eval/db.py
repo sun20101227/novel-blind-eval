@@ -1,4 +1,4 @@
-"""数据库：SQLite，一个文件就是全部数据。在线备份用 backup()，会写到数据目录的 backups/ 里。"""
+"""SQLite business database: authoritative Drive snapshots in cloud mode, legacy local mode for offline tools."""
 import json
 import os
 import sqlite3
@@ -190,6 +190,7 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("model_calls", "stage", "TEXT DEFAULT ''"),
     ("model_profiles", "test_elapsed", "REAL"),
     ("model_groups", "endpoint_revision", "INTEGER NOT NULL DEFAULT 1"),
     ("variants", "strategy_id", "TEXT"),

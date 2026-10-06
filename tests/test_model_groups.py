@@ -60,6 +60,16 @@ class Groups(unittest.TestCase):
         self.remote.fail = False; self.attach()
         self.assertEqual(models.resolve({'model_snapshot':snap})['key'], 'fake-A')
 
+    def test_disabling_binding_pauses_existing_snapshot(self):
+        self.attach(); gid = self.group(); self.discovered(gid); snap = self.bind(gid)
+        with db.connect() as c:
+            models.bind(c, {'enabled':False}, snap['profile_id'])
+        with self.assertRaisesRegex(ValueError, '停用'):
+            models.resolve({'model_snapshot':snap})
+        with db.connect() as c:
+            models.bind(c, {'enabled':True}, snap['profile_id'])
+        self.assertEqual(models.resolve({'model_snapshot':snap})['key'], 'fake-A')
+
     def test_address_change_never_sends_old_key_and_old_binding_pauses(self):
         self.attach(); gid = self.group(); self.discovered(gid); snap = self.bind(gid)
         with patch.object(models, 'start_discovery'):

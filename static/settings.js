@@ -3,7 +3,7 @@ header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
-const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi);
+const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
 const fields = [
   ["SITE_NAME","网站名称","text"],
   ["LLM_CONCURRENCY","全站模型请求并发（1–10）","number"],

@@ -10,6 +10,7 @@ from . import db, models
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS model_calls(
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+ stage TEXT DEFAULT '',
  job_id INTEGER, window_id TEXT, status TEXT NOT NULL, result TEXT DEFAULT '',
  metadata TEXT DEFAULT '{}', created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_call_replay ON model_calls(run_id,request_hash,status);
@@ -24,6 +25,7 @@ class Paused(ValueError):
 
 def context(job_id=None, run_id=None, window_id=None):
     local.job_id, local.run_id, local.window_id = job_id, run_id, window_id
+    local.stage = ''
 
 
 def check(c, *, quota=True):
@@ -52,7 +54,7 @@ def guard():
 
 
 def request_hash(ep, messages, max_tokens, temperature, stream):
-    return hashlib.sha256(models.encode([models_identity(ep), messages, max_tokens, temperature, stream]).encode()).hexdigest()
+    return hashlib.sha256(models.encode([getattr(local, 'stage', ''), models_identity(ep), messages, max_tokens, temperature, stream]).encode()).hexdigest()
 
 
 def models_identity(ep):
@@ -82,15 +84,19 @@ def begin(digest):
         if wid:
             c.execute("UPDATE schedule_runs SET calls=calls+1 WHERE id=?", (wid,))
         cid = uuid.uuid4().hex
-        c.execute("INSERT INTO model_calls(id,run_id,request_hash,job_id,window_id,status,created_at) VALUES(?,?,?,?,?,'sending',?)",
-                  (cid, rid, digest, local.job_id, wid, db.now()))
+        c.execute("INSERT INTO model_calls(id,run_id,request_hash,job_id,window_id,status,stage,created_at) VALUES(?,?,?,?,?,'sending',?,?)",
+                  (cid, rid, digest, local.job_id, wid, getattr(local, 'stage', ''), db.now()))
         return cid
 
 
-def finish(cid, result=None, *, uncertain=False):
+def finish(cid, result=None, *, uncertain=False, error=None):
     if not cid:
         return
     metadata = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id, elapsed=result.elapsed) if result else {}
+    if error:
+        message = str(error)
+        category = 'uncertain' if uncertain else 'truncated' if '上限' in message or '未完成' in message else 'blocked' if '拦截' in message else 'empty' if '未返回正文' in message else 'failed'
+        metadata = dict(category=category, error=message, code=error.code)
     with db.write(), db.connect() as c:
         c.execute("UPDATE model_calls SET status=?,result=?,metadata=? WHERE id=?",
                   ("succeeded" if result else "uncertain" if uncertain else "failed", result.text if result else "", models.encode(metadata), cid))
@@ -125,8 +131,19 @@ def step(v, stage, call, validate=lambda x: x):
     if getattr(local, "job_id", None):
         with _lock:
             _live[local.job_id] = {"text": "", "stage": stage, "updated_at": time.time()}
-    raw = call()
-    value = validate(raw)
+    old_stage = getattr(local, 'stage', '')
+    local.stage = stage
+    try:
+        raw = call()
+        try:
+            value = validate(raw)
+        except (ValueError, TypeError, KeyError):
+            if rid:
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE model_calls SET status='rejected' WHERE run_id=? AND stage=? AND status='succeeded'", (rid, stage))
+            raise
+    finally:
+        local.stage = old_stage
     if rid:
         from . import llm
         with db.write(), db.connect() as c:
@@ -146,13 +163,22 @@ def retry(job_id):
         models.require(job and job["status"] != "running", "任务正在执行或不存在")
         request = json.loads(job["request"] or "{}")
         models.require(request, "旧任务请从生成预览重新补缺")
+        defer_to_window = False
         if job['schedule_run_id']:
             from . import schedules
-            schedules.check_window(c, job['schedule_run_id'])
-            request['schedule_run_id'] = job['schedule_run_id']
+            window = c.execute('SELECT * FROM schedule_runs WHERE id=?', (job['schedule_run_id'],)).fetchone()
+            if window and not window['manual'] and window['window_end'] <= time.time():
+                defer_to_window = True
+            else:
+                schedules.check_window(c, job['schedule_run_id'])
+                request['schedule_run_id'] = job['schedule_run_id']
         c.execute("UPDATE model_calls SET status='acknowledged' WHERE job_id=? AND status IN ('sending','uncertain')", (job_id,))
         c.execute("UPDATE generation_runs SET status='pending',blocked_window='',error='' WHERE last_job_id=? AND status IN ('uncertain','paused','failed')", (job_id,))
         c.execute("UPDATE jobs SET cancelled=0 WHERE id=?", (job_id,))
+    if defer_to_window:
+        with db.connect() as c:
+            c.execute("UPDATE jobs SET message='已确认重试；在计划的下个有效窗口继续' WHERE id=?", (job_id,))
+        return job_id
     if request.get('kind') == 'import':
         from . import import_jobs
         return import_jobs.start(request['file_id'], request['count'], request['genre'], request)['job_id']

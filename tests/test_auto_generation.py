@@ -140,5 +140,77 @@ class Supply(unittest.TestCase):
             c.execute('UPDATE texts SET short=0,archived=1 WHERE id=?',(tid,))
             self.assertEqual(llm.generation_plan(c,self.vid,[self.pid])['total'],1)
 
+    def test_restart_inside_window_and_no_missed_window_catchup(self):
+        spec=dict(variant_ids=[self.vid], start='22:00', end='02:00', weekdays=[0], utc_offset=480)
+        with db.connect() as c:
+            schedules.save(c,dict(spec=spec,enabled=True))
+        inside=datetime.fromisoformat('2026-10-05T15:00:00+00:00')
+        with patch.object(schedules.time,'time',return_value=inside.timestamp()),patch.object(llm,'start_job',return_value=999) as start:
+            schedules.tick(inside);schedules.tick(inside)
+            with db.connect() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM schedule_runs').fetchone()[0],1)
+            self.assertTrue(start.called)
+        outside=datetime.fromisoformat('2026-10-06T12:00:00+00:00')
+        with patch.object(schedules.time,'time',return_value=outside.timestamp()),patch.object(llm,'start_job') as start:
+            schedules.tick(outside);start.assert_not_called()
+            with db.connect() as c:self.assertEqual(c.execute('SELECT COUNT(*) FROM schedule_runs').fetchone()[0],1)
+
+    def test_window_counts_each_retry_and_cancel_prevents_new_steps(self):
+        wid=self.window(10)
+        with patch.object(transport,'complete',side_effect=[transport.ModelError('429',retryable=True),transport.ModelError('503',retryable=True),self.reply(),self.reply(),self.reply()]) as requests,patch.object(llm.time,'sleep'):
+            jid=schedules.run_window(wid)[0];self.assertEqual(self.wait(jid)['done'],1)
+            self.assertEqual(requests.call_count,5)
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT calls FROM schedule_runs WHERE id=?',(wid,)).fetchone()[0],5)
+            c.execute("UPDATE schedule_runs SET status='cancelled' WHERE id=?",(wid,))
+        with self.assertRaisesRegex(ValueError,'取消'):schedules.run_window(wid)
+
+    def test_update_draining_pauses_new_requests(self):
+        from novel_blind_eval import updater
+        updater.draining.set()
+        try:
+            with patch.object(transport,'complete') as request:
+                with self.assertRaisesRegex(ValueError,'更新'):llm.start_job(self.vid,[self.pid])
+                schedules.tick();request.assert_not_called()
+        finally:updater.draining.clear()
+
+    def test_drain_after_step_resumes_in_same_window(self):
+        from novel_blind_eval import updater
+        wid=self.window()
+        def drain_after_reply(*args):
+            updater.draining.set()
+            return self.reply()
+        try:
+            with patch.object(transport,'complete',side_effect=drain_after_reply) as calls:
+                jid=schedules.run_window(wid)[0];self.wait(jid)
+                self.assertEqual(calls.call_count,1)
+        finally:updater.draining.clear()
+        with patch.object(transport,'complete',side_effect=self.reply) as calls:
+            jid=schedules.run_window(wid)[0]
+            self.assertEqual(self.wait(jid)['done'],1)
+            self.assertEqual(calls.call_count,2)
+
+    def test_fast_job_cannot_mark_partial_window_satisfied(self):
+        with db.connect() as c:c.execute("INSERT INTO premises(text) VALUES('another story')")
+        wid=self.window();start=llm.start_job
+        def finish_before_return(*args,**kwargs):
+            jid=start(*args,**kwargs);self.wait(jid);return jid
+        with patch.object(transport,'complete',side_effect=self.reply),patch.object(llm,'start_job',side_effect=finish_before_return):
+            schedules.run_window(wid)
+            with db.connect() as c:self.assertEqual(c.execute('SELECT status FROM schedule_runs WHERE id=?',(wid,)).fetchone()[0],'waiting')
+            schedules.run_window(wid)
+            with db.connect() as c:self.assertEqual(c.execute('SELECT status FROM schedule_runs WHERE id=?',(wid,)).fetchone()[0],'satisfied')
+
+    def test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate(self):
+        with db.connect() as c:c.execute("UPDATE variants SET workflow='reviewed',pre_steps='[]',post_steps='[]' WHERE id=?",(self.vid,))
+        def reply(text):return transport.Result(text,'synthetic',None,'stop')
+        with patch.object(config,'EXCERPT_CHARS',100):
+            with patch.object(transport,'complete',return_value=reply('not JSON')):
+                jid=llm.start_job(self.vid,[self.pid]);self.assertEqual(self.wait(jid)['failed'],1)
+            with db.connect() as c:self.assertEqual(c.execute('SELECT status FROM model_calls').fetchone()[0],'rejected')
+            answers=['{"scenes":["out","home"]}','她沿着街道慢慢走。'*40,'她终于慢慢走回家。'*40,'{"passed":true,"issues":[]}','{"passed":true,"issues":[]}']
+            with patch.object(transport,'complete',side_effect=[reply(x) for x in answers]) as calls:
+                self.assertEqual(self.wait(control.retry(jid))['done'],1)
+                self.assertEqual(calls.call_count,5)
+
 
 if __name__=='__main__':unittest.main()

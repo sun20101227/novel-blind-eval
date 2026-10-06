@@ -203,7 +203,8 @@ def run_window(wid):
             problems.append(str(exc))
     with db.write(), db.connect() as c:
         active = c.execute("SELECT 1 FROM jobs WHERE schedule_run_id=? AND status='running'", (wid,)).fetchone()
-        status, message = "running" if active else "waiting" if problems else "satisfied", "；".join(problems)[:600]
+        remaining = any(llm.generation_plan(c, vid, ids, spec['samples'])['total'] for vid in variants)
+        status, message = "running" if active else "waiting" if problems or remaining else "satisfied", "；".join(problems)[:600]
         c.execute("UPDATE schedule_runs SET status=?,message=? WHERE id=? AND status!='cancelled' AND (status!=? OR message!=?)", (status, message, wid, status, message))
     return launched
 
@@ -226,6 +227,7 @@ def tick(now=None):
                     c.execute("INSERT OR IGNORE INTO schedule_runs(id,schedule_id,revision,window_start,window_end,spec,created_at) VALUES(?,?,?,?,?,?,?)",
                               (uuid.uuid4().hex, schedule["id"], schedule["revision"], window[0].isoformat(), window[1].timestamp(), schedule["spec"], db.now()))
         with db.connect() as c:
+            c.execute("UPDATE schedule_runs SET status='paused',message='运行时段已结束，等待下个窗口' WHERE manual=0 AND window_end<=? AND status IN ('waiting','running')", (time.time(),))
             runs = [dict(r) for r in c.execute("SELECT * FROM schedule_runs WHERE status!='cancelled' AND (manual=1 OR window_end>?) ORDER BY created_at", (time.time(),))]
         for run in runs:
             if run["manual"] and run["status"] in ("satisfied", "paused"):

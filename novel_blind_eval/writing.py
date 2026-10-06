@@ -38,25 +38,12 @@ def generate(v, p):
         return cleaned
 
     def step(stage, prompt, validate=lambda s: s, temperature=None):
-        if run_id:
-            with db.write(), db.connect() as c:
-                row = c.execute('SELECT output FROM generation_steps WHERE run_id=? AND stage=?', (run_id, stage)).fetchone()
-            if row:
-                return validate(row['output'])
+        from .generation_control import step as checkpoint
         messages = ([dict(role='system', content=system)] if system else []) + [dict(role='user', content=prompt)]
         options = dict(opts)
         if temperature is not None:
             options['temperature'] = temperature
-        raw = llm.chat(messages, max_tokens=mt, **options)
-        result = validate(raw)  # Never persist an invalid stage as complete.
-        if run_id:
-            with db.write(), db.connect() as c:
-                c.execute('INSERT INTO generation_steps(run_id,stage,output,calls,tokens,created_at) VALUES(?,?,?,?,?,?)',
-                          (run_id, stage, raw, llm._usage.calls, llm._usage.tokens, db.now()))
-                c.execute('UPDATE jobs SET calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?',
-                          (llm._usage.calls, llm._usage.tokens, '已保存阶段：' + stage, db.now(), job_id))
-            llm._usage.calls = llm._usage.tokens = 0
-        return result
+        return checkpoint(v, stage, lambda: llm.chat(messages, max_tokens=mt, **options), validate)
 
     def outline(raw):
         data = _json(raw)
@@ -97,6 +84,7 @@ def generate(v, p):
         draft = step('revision', brief + '\n\n【原稿】\n' + draft + '\n\n【审稿问题】\n' + '\n'.join(checked['issues']) +
                      f'\n仅做一次完整修订，解决这些问题并保证约 {n} 字，不加入规划外剧情。只输出修订后的完整正文。', prose, .5)
     final = step('final-check', task + '\n\n【正文】\n' + draft + instruction, review, .2)
-    if not final['passed'] or textutil.nchars(draft) < max(n * llm.SHORT_RATIO, config.EXCERPT_CHARS):
+    excerpt_chars = p.get('_excerpt_chars', config.EXCERPT_CHARS)
+    if not final['passed'] or textutil.nchars(draft) < max(n * llm.SHORT_RATIO, excerpt_chars):
         raise Rejected('有限修订后仍有剧情问题或篇幅不足，结果未进入阅读池')
-    return textutil.excerpt(draft, config.EXCERPT_CHARS), draft, False
+    return textutil.excerpt(draft, excerpt_chars), draft, False

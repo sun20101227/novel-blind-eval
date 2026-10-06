@@ -17,7 +17,7 @@ class GenerationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        for name, value in {"DB_PATH": Path(self.tmp.name) / "test.db", "LLM_BASE_URL": "http://127.0.0.1:1/v1",
+        for name, value in {"STORAGE_BACKEND": "local", "DB_PATH": Path(self.tmp.name) / "test.db", "LLM_BASE_URL": "http://127.0.0.1:1/v1",
                             "LLM_API_KEY": "test-only", "LLM_MODEL": "mock"}.items():
             p = patch.object(config, name, value)
             p.start()

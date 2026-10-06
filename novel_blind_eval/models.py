@@ -208,6 +208,7 @@ def bind(c, data, pid=None):
     base = g["base_url"]
     # A group uses one explicit API root. Native clients never guess from model names.
     snap = dict(group_id=g["id"], base_url=base, protocol=protocol, model=model, parameters=opts, endpoint_revision=g["endpoint_revision"])
+    transport.request_body(snap, [], opts['max_tokens'], opts['temperature'], opts['stream'])
     pid = pid or uuid.uuid4().hex
     revision = old["revision"] + int(snap != {k:v for k,v in previous.items() if k not in ("profile_id", "revision")}) if old else 1
     snap.update(profile_id=pid, revision=revision)
@@ -235,6 +236,8 @@ def select_snapshot(c, pid):
 def validate_snapshot(c, snap):
     g = group(c, snap["group_id"])
     require(g["enabled"], "模型密钥分组已停用")
+    p = c.execute('SELECT enabled FROM model_profiles WHERE id=?', (snap.get('profile_id'),)).fetchone()
+    require(p and p['enabled'], "模型绑定已停用或不存在")
     require(g["endpoint_revision"] == snap.get("endpoint_revision", 1) and g["base_url"] == snap["base_url"], "分组接口已变更，请创建新的评测方案")
     require(g["revision"] == g["catalog_revision"], "分组凭据已更换，请等待重新获取目录")
     require(snap["model"] in json.loads(g["catalog"]), "该模型已不在分组目录中，请选择新的模型方案")

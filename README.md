@@ -4,7 +4,7 @@
 
 服务器 2.3.0 增加[自动文本上传与有限提示词迭代](docs/AUTOMATION.md)：外部程序提交原文到 Drive，经分析、初稿、提示词提炼和再生成后进入真人盲评。POf-L 下载器可通过 [TXT 导出目录桥接](docs/FANQIE-BRIDGE.md) 接入；不包含其私有下载核心或热门榜单抓取。
 
-**前期只做提示词优化；** 攒下的数据以后可以导出来训练模型，训练方法见 [docs/TRAINING.md](docs/TRAINING.md)。
+支持同模型比较写法、同写法比较模型。多个 API Key 分组自动获取模型目录，通过网页设定时间窗口，为盲测按目标篇数自动供稿。配置与恢复见 [分组模型与自动供稿](docs/MODEL-SERVICES.md)。攒下的数据以后可以导出来训练模型，训练方法见 [docs/TRAINING.md](docs/TRAINING.md)。
 
 本项目基于开源项目 renwei-arena（MIT 许可，原版权声明见 [LICENSE](LICENSE)）改进，在它的基础上加了[续写对照、数据目录、禁用词、AI 起草改进版等功能](#相比原版改进了什么)。
 

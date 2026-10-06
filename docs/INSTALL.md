@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.1.3**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
+当前服务器版为 **server-v2.4.0**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。模型分组、四协议与自动供稿见 [使用说明](MODEL-SERVICES.md)。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.1.3
+NOVEL_BLIND_EVAL_VERSION=server-v2.4.0
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
@@ -105,7 +105,7 @@ Drive 主文件每次修改后立即保存。定期 Drive 备份暂不开放；�
 
 ## 后续代码更新
 
-使用 2.0 配套启动器完成安装后，`/settings` 固定下载已确认的 GitHub 提交，验证更新协议、路径和 Python 语法。切换前等待任务结束并创建云盘恢复点；启动健康检查失败时自动恢复旧代码和更新前云盘快照。手动代码回滚保留当前数据，数据恢复另在“文件与恢复”中选择。
+使用 2.0 配套启动器完成安装后，`/settings` 固定下载已确认的 GitHub 提交，验证更新协议、路径和 Python 语法。切换前暂停新模型步骤，等待当前请求保存检查点并创建云盘恢复点；启动健康检查失败时自动恢复旧代码和更新前云盘快照。支持当前数据结构的代码可直接回滚；不支持时须先在“文件与恢复”选择对应升级前恢复点。
 
 升级 Python、基础系统、启动器协议、证书或 Docker 基础镜像属于部署层操作。Docker 默认方案同样由启动器支持兼容代码的网页更新，基础镜像仍从云平台部署面板更新。
 
@@ -126,10 +126,10 @@ GPU 环境需在首次部署时准备 CUDA、硬件和 `train/requirements.txt`�
 
 ## 模型测试、页面导航与小说原文件（2.2.0）
 
-在「邮件与服务」填写模型 API 根地址、服务返回的模型 ID 和密钥，点击「保存并测试模型」即可在当前页完成保存和后台测试。「读取可用模型」查询该服务的 `/models`；服务不支持此接口时可以手动填写模型 ID。默认流式接收，若上游只支持 JSON，可关闭「流式接收模型输出」。公网服务填写可从网站服务器访问的 HTTPS 地址，Docker 内的 `127.0.0.1` 仅指网站容器自身。
+在「系统设置 → 模型服务」添加分组 Key，系统自动获取目录，再勾选模型和设置调用协议。新模型不提供手填 ID；目录不可用时在原分组显示原因。默认流式接收，可在绑定参数中关闭。公网服务填写可从网站服务器访问的 HTTPS 地址，Docker 内的 `127.0.0.1` 仅指网站容器自身。
 
 已登录管理员进入系统设置不必再次输入管理口令；尚未配置云盘或没有管理员会话时保留口令入口。站内切换采用局部导航，更新后第一次刷新或检测到资源版本变化时会完整载入新版。
 
-「系统设置 → 导入小说」可单独保存 TXT（最大 16 MiB），并从云盘小说库预览及再次导入。上传后的原文件直接存于 Drive，解析读取也走 Drive；无需将小说放入 Docker 卷。部署层仍须按云盘部署说明关闭请求磁盘缓冲、swap 和 core dump，才能避免操作系统或代理写出内存副本。
+「内容管理 → 导入小说与云端素材」可单独保存 TXT（最大 16 MiB），并从云盘小说库预览及再次导入。上传后的原文件直接存于 Drive，解析读取也走 Drive；无需将小说放入 Docker 卷。部署层仍须按云盘部署说明关闭请求磁盘缓冲、swap 和 core dump，才能避免操作系统或代理写出内存副本。
 
 「内容管理 → 编辑/复制写法 → 写作流程」可启用分场景审稿流程。预览确认调用量后再开始，失败后选择补缺可复用成功阶段。旧写法仍使用原流程，不会静默混合新旧实验数据。详细迁移、验收限制及降级注意事项见 [2.2.0 发布说明](releases/server-v2.2.0.md)。
