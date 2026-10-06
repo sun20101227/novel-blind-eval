@@ -367,6 +367,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
+            if path == '/api/admin/users' or path.startswith('/api/admin/users/'):
+                # Keep identity administration on exactly one dispatch path.
+                # urlparse strips semicolon parameters, while int() accepts
+                # aliases such as +2; neither may fall through to Drive writes.
+                match = re.fullmatch(r'/api/admin/users(?:/([1-9][0-9]{0,18}))?', path)
+                need(not url.params and match and (not match[1] or int(match[1]) <= 9223372036854775807),
+                     '没有这个账户管理接口', 404)
             if self.headers.get_all('X-API-Key') is not None:
                 need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
                 keys = self.headers.get_all('X-API-Key')
