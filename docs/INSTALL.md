@@ -17,7 +17,7 @@ sudo apt-get install -y gh git python3 ca-certificates
 read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 export GITHUB_TOKEN
 RENWEI_REPO=sun20101227/novel-blind-eval
-RENWEI_VERSION=server-v1.1.0
+RENWEI_VERSION=server-v1.1.1
 RENWEI_STAGE=$(mktemp -d)
 gh release download "$RENWEI_VERSION" --repo "$RENWEI_REPO" \
   --pattern 'renwei-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$RENWEI_STAGE"

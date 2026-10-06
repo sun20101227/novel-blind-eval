@@ -128,6 +128,15 @@ class CloudAdminTest(unittest.TestCase):
         self.assertEqual(snapshot.read_bytes(),before)
         self.assertEqual(self.client.call('GET','/api/admin/overview')[0],200)
 
+    def test_restart_clears_stale_generation_that_would_block_web_admin(self):
+        with db.connect() as c:
+            c.execute("INSERT INTO jobs(status) VALUES('running')")
+        self.assertTrue(operations.busy())
+        with db.connect() as c:
+            operations.initialize(c)
+        self.assertFalse(operations.busy())
+        self.assertEqual(self.client.call('PUT','/api/admin/settings',{'SITE_NAME':'Recovered'})[0],200)
+
     def test_export_runs_in_subprocess_and_survives_page_reload(self):
         status, job=self.client.call('POST','/api/admin/ops/jobs',{'kind':'export-train','beats':False})
         self.assertEqual(status,200,job)

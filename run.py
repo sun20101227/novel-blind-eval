@@ -52,6 +52,8 @@ if a.cmd == 'serve':
 db.init()
 with db.connect() as c:
     integrations.apply_config(c)
+    if a.cmd == 'serve':
+        operations.initialize(c)
 
 if a.cmd == "import":
     from renwei import novel

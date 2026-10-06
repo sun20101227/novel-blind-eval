@@ -25,6 +25,11 @@ STARTED = time.time()
 MAX_UPLOAD = 100 * 1024 * 1024
 
 
+def initialize(c):
+    """One website process per data volume: previous generation threads no longer exist."""
+    c.execute("UPDATE jobs SET status='interrupted', message='服务已重启，原任务已中断，可重新发起', updated_at=? WHERE status='running'", (db.now(),))
+
+
 def root():
     p = config.DATA_DIR / 'operations'
     p.mkdir(parents=True, exist_ok=True, mode=0o700)
