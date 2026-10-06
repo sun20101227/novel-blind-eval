@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS premises(
   id INTEGER PRIMARY KEY,
   text TEXT NOT NULL,
   genre TEXT DEFAULT '',
+  mode TEXT DEFAULT 'standard',       -- standard 擂台 / human_ai 人工片段仿写
   bible TEXT DEFAULT '',
   context TEXT DEFAULT '',
   beats TEXT DEFAULT '',
@@ -41,6 +42,7 @@ CREATE TABLE IF NOT EXISTS variants(
   parent_id INTEGER,
   status TEXT DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
   participant_id TEXT,
+  internal INTEGER DEFAULT 0,          -- 系统内部写法，不在公开提交/排行榜中展示
   created_at TEXT
 );
 CREATE TABLE IF NOT EXISTS texts(
@@ -233,10 +235,12 @@ MIGRATIONS = [
     ("variants", "model", "TEXT DEFAULT ''"),
     ("variants", "base_url", "TEXT DEFAULT ''"),
     ("premises", "target_chars", "INTEGER DEFAULT 0"),
+    ("premises", "mode", "TEXT DEFAULT 'standard'"),
     ("texts", "chars", "INTEGER DEFAULT 0"),
     ("texts", "short", "INTEGER DEFAULT 0"),
     ("texts", "spec", "TEXT DEFAULT ''"),
     ("texts", "archived", "INTEGER DEFAULT 0"),
+    ("variants", "internal", "INTEGER DEFAULT 0"),
 ]
 
 _write_lock = threading.RLock()
@@ -380,6 +384,17 @@ def human_variant_id(c):
     return c.execute("SELECT id FROM variants WHERE kind='human' ORDER BY id LIMIT 1").fetchone()["id"]
 
 
+def human_ai_variant_id(c):
+    """Return the hidden AI writing group used by the on-demand human-vs-AI mode."""
+    row = c.execute("SELECT id FROM variants WHERE internal=1 AND kind='prompt' AND name='人工仿写 AI' ORDER BY id LIMIT 1").fetchone()
+    if row:
+        return row["id"]
+    from . import llm
+    return c.execute(
+        "INSERT INTO variants(kind,name,description,system_prompt,status,internal,created_at) VALUES('prompt',?,?,?,?,1,?)",
+        ("人工仿写 AI", "根据人工片段提炼情境后生成的 AI 对照文章。", llm.HUMAN_AI_PRESET, "approved", now())).lastrowid
+
+
 def row(r):
     if r is None:
         return None
@@ -459,7 +474,8 @@ def stale_ids(c):
     from . import llm
     specs = {r["id"]: llm.spec(dict(r)) for r in c.execute("SELECT * FROM premises")}
     return [r["id"] for r in c.execute("SELECT t.id,t.premise_id,t.spec FROM texts t JOIN variants v ON v.id=t.variant_id "
-                                      "WHERE t.archived=0 AND v.kind='prompt'")
+                                      "JOIN premises p ON p.id=t.premise_id "
+                                      "WHERE t.archived=0 AND v.kind='prompt' AND COALESCE(p.mode,'standard')='standard'")
             if r["premise_id"] in specs and r["spec"] != specs[r["premise_id"]]]
 
 
@@ -486,6 +502,11 @@ def snapshot(c):
 def prepare_snapshot(c, purpose="ranking", batch_id=None, split=None):
     from . import experiments
     archive_stale(c)
+    # On-demand reader samples are excluded from every analytical consumer,
+    # including feedback and training exporters that do not use the rankings.
+    c.execute("UPDATE texts SET archived=1 WHERE premise_id IN "
+              "(SELECT id FROM premises WHERE mode='human_ai') OR variant_id IN "
+              "(SELECT id FROM variants WHERE internal=1)")
     experiments.filter_snapshot(c, purpose, batch_id, split)
     c.commit()
     c.execute("PRAGMA query_only=ON")

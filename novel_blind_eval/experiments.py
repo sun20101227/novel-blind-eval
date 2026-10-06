@@ -82,7 +82,7 @@ def create(c, data):
     check((len(candidates) == 2 if kind == 'legacy' else 1 <= len(candidates) <= 2) and len({baseline, *candidates}) == len(candidates)+1, "请选择一个基线和一至两个不同候选")
     dev, hold = [int(x) for x in data["development"]], [int(x) for x in data["holdout"]]
     check(len(dev) == len(hold) == 10 and len(set(dev + hold)) == 20, "请选择 10 个开发情境与 10 个不重复的留出情境")
-    premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises WHERE active=1")}
+    premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises WHERE active=1 AND COALESCE(mode,'standard')='standard'")}
     check(set(dev + hold) <= premises.keys(), "情境不存在或未启用")
     genres = {premises[i]["genre"] for i in dev + hold}
     check(len(genres) == 1 and next(iter(genres)), "首轮情境须属于同一个非空题材")
@@ -97,7 +97,7 @@ def create(c, data):
         "OR EXISTS(SELECT 1 FROM issues i WHERE i.text_a=t.id OR i.text_b=t.id)")}
     check(not {books[i] for i in hold} & (used | exposed), "留出书籍曾被使用或已发给读者，须换新书")
     check(not {books[i] for i in dev} & heldout_books(c), "留出书籍不能转作开发集")
-    variants = {r["id"]: db.row(r) for r in c.execute("SELECT * FROM variants WHERE kind='prompt' AND status='approved'")}
+    variants = {r["id"]: db.row(r) for r in c.execute("SELECT * FROM variants WHERE kind='prompt' AND status='approved' AND COALESCE(internal,0)=0")}
     check({baseline, *candidates} <= variants.keys(), "只能选择已通过的提示词写法")
     endpoints = [llm.endpoint(variants[i]) for i in (baseline, *candidates)]
     check(all(llm.enabled(variants[i]) for i in (baseline, *candidates)), "请先配置本批模型服务")
@@ -332,11 +332,15 @@ def dual_report(c, batch_id, rounds=2000):
 
 
 def generation_request(c, batch_id, vids, premise_ids):
+    internal = {r[0] for r in c.execute("SELECT id FROM variants WHERE internal=1")}
+    private = {r[0] for r in c.execute("SELECT id FROM premises WHERE mode='human_ai'")}
+    check(not set(vids) & internal, "人工对战写法仅用于读者发起的对战")
+    check(premise_ids is None or not set(premise_ids) & private, "人工对战片段不能用于批量生成")
     if batch_id is None:
         blocked = excluded_premises(c, "issue")
         if premise_ids is not None:
             check(not set(premise_ids) & blocked, "实验书籍必须在对应批次内生成")
-        return vids, premise_ids if premise_ids is not None else [r[0] for r in c.execute("SELECT id FROM premises WHERE active=1") if r[0] not in blocked]
+        return vids, premise_ids if premise_ids is not None else [r[0] for r in c.execute("SELECT id FROM premises WHERE active=1 AND COALESCE(mode,'standard')='standard'") if r[0] not in blocked]
     b = get(c, batch_id)
     check(b["status"] != "revealed", "已揭晓批次不能继续生成")
     integrity(c, b)

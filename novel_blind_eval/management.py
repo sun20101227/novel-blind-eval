@@ -106,7 +106,7 @@ def _handle(c, method, parts, body):
             return models.bind(c, body, identifier)
     if root == 'strategies':
         if method == 'GET':
-            return {'strategies': db.rows(c.execute("SELECT * FROM variants WHERE kind='prompt' ORDER BY id DESC"))}
+            return {'strategies': db.rows(c.execute("SELECT * FROM variants WHERE kind='prompt' AND COALESCE(internal,0)=0 ORDER BY id DESC"))}
         if method == 'POST' and identifier == 'schemes':
             return {'variant_ids': models.ensure_schemes(c, body.get('variant_ids', []), body.get('profile_ids', []))}
         if method == 'POST' and not identifier:
