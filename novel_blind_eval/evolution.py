@@ -334,6 +334,10 @@ def publish(c, user, candidate_id):
     parent = db.row(c.execute("SELECT * FROM variants WHERE id=?", (cand["parent_variant_id"],)).fetchone()) if cand["parent_variant_id"] else {}
     fields = variant_fields({**(parent or {}), **strategy})
     fields["name"] = strategy.get("name") or cand["name"]
+    # Preserve the immutable model binding snapshot when the candidate inherited one.
+    for key in ("model_profile_id", "model_snapshot", "strategy_id", "strategy_version_id", "workflow"):
+        if strategy.get(key) not in (None, "", "{}"):
+            fields[key] = strategy[key]
     uid, _ = _actor(user)
     now = db.now()
     with db.tx(c):
