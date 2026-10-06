@@ -17,7 +17,8 @@ from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-from . import arena, auth, config, db, integrations, llm, stats, textutil, logs, static_assets`r`nfrom .runtime import BoundedHTTPServer, Busy
+from . import arena, auth, config, db, integrations, llm, stats, textutil, logs, static_assets
+from .runtime import BoundedHTTPServer, Busy
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
@@ -1645,5 +1646,6 @@ def serve():
     finally:
         monitor.close()
         httpd.server_close()
+
 
 
