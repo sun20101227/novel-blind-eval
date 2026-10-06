@@ -1,4 +1,4 @@
-App.mount(({ $, api, document, header, sessionReady, poll, pollStatus, setTimeout, toast, on }) => {
+App.mount(({ $, api, document, header, sessionReady, poll, pollStatus, setTimeout, toast, on, signal }) => {
 header('/operations');
 const bytes = n => n < 1e6 ? (n / 1024).toFixed(1) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB';
 const message = t => $('#message').textContent=t;
@@ -33,7 +33,34 @@ async function refresh(){
 }
 async function perform(button,fn){button.disabled=true;try{await fn();}catch(e){message(e.message);}finally{button.disabled=false;}}
 for(const [id,kind] of [['bookUpload','books'],['backupUpload','backups'],['trainUpload','train']]) $('#'+id).onsubmit=async e=>{e.preventDefault();const form=e.target,f=form.querySelector('input').files[0];if(!f)return;if(!f.size||f.size>100*1024*1024){message('文件大小需要在 1 字节至 100 MB 之间');return;}await perform(form.querySelector('button'),async()=>{await sessionReady;message('正在上传…');const upload_id=[...crypto.getRandomValues(new Uint8Array(16))].map(v=>v.toString(16).padStart(2,'0')).join('');for(let offset=0;offset<f.size;offset+=512*1024){const chunk=f.slice(offset,offset+512*1024);message(Math.round(100*offset/f.size)+'%');const r=await fetch('/api/admin/ops/upload?'+new URLSearchParams({kind,name:f.name,upload_id,offset,total:f.size}),{method:'POST',headers:{'Content-Type':'application/octet-stream','X-CSRF-Token':sessionState.csrf},credentials:'same-origin',body:chunk});const result=await r.json();if(!r.ok)throw new Error(result.error||'上传失败');}form.reset();await refresh();message('上传成功。');});};
-for(const id of ['bookTask','gpuTask','cloudTask','mergeTask']) $('#'+id).onsubmit=async e=>{e.preventDefault();const form=e.target;await perform(form.querySelector('button'),async()=>{const body=Object.fromEntries(new FormData(form));if(id==='bookTask'){body.books=[...document.querySelectorAll('[data-book]:checked')].map(x=>x.value);body.beats=form.elements.beats.checked;}if(id==='mergeTask')body.kind='merge';const r=await api('/api/admin/ops/jobs',{method:'POST',body});await status();message('任务已启动：'+r.id);});};
+const review=document.createElement('dialog');review.setAttribute('aria-labelledby','opsReviewTitle');
+review.innerHTML='<h2 id="opsReviewTitle">核对任务后启动</h2><p class="workflow-review" data-review-text></p><p class="meta">本页预览不会启动任务。确认后按服务器配置执行；模型调用或 GPU 运行可能产生费用。</p><div class="actions"><button class="ghost" data-review-cancel>返回修改</button><button class="solid" data-review-start>确认启动</button></div>';
+$('main').append(review);
+function taskBody(form,id){const body=Object.fromEntries(new FormData(form));if(id==='bookTask'){body.books=[...document.querySelectorAll('[data-book]:checked')].map(x=>x.value);body.beats=form.elements.beats.checked;}if(id==='mergeTask')body.kind='merge';return body;}
+async function reviewTask(body){
+  const kinds={import:'导入续写情境', 'export-train':'导出训练集',sft:'SFT 训练',dpo:'DPO 训练',upload:'上传成果',download:'取回成果',merge:'合并模型'};
+  review.querySelector('[data-review-text]').textContent =
+    `任务：${kinds[body.kind] || body.kind}\n`
+    + `${body.books ? '书籍范围：' + (body.books.join('、') || '服务端符合条件的训练数据') + '\n' : ''}`
+    + `${body.n ? '每本最多抽取 ' + body.n + ' 章\n' : ''}`
+    + `${body.model ? '模型：' + body.model + '\n' : ''}`
+    + `${body.data ? '训练集：' + body.data + '\n' : ''}`
+    + `${body.epochs ? '训练轮数：' + body.epochs + '\n' : ''}`
+    + `${body.kind === 'import' || body.beats
+      ? '将调用服务端已配置模型；有效章节与重试会影响实际调用数。'
+      : '按所选任务执行，不自动启动额外文本生成。'}`;
+  return new Promise(resolve=>{
+    let accepted=false;review.querySelector('[data-review-start]').onclick=()=>{accepted=true;App.motion.closeDialog(review);};
+    review.querySelector('[data-review-cancel]').onclick=()=>App.motion.closeDialog(review);
+    review.addEventListener('close',()=>resolve(accepted&&!signal.aborted),{once:true});App.motion.openDialog(review);
+  });
+}
+for(const id of ['bookTask','gpuTask','cloudTask','mergeTask']) $('#'+id).onsubmit=async e=>{e.preventDefault();const form=e.target;await perform(form.querySelector('button'),async()=>{
+  const body=taskBody(form,id),signature=JSON.stringify(body);if(!await reviewTask(body))return;
+  if(signature!==JSON.stringify(taskBody(form,id)))throw new Error('任务设置已变化，请重新预览');
+  const r=await api('/api/admin/ops/jobs',{method:'POST',body});await status();message('任务已启动：'+r.id);
+});};
+
 $('#backup').onclick=()=>perform($('#backup'),async()=>{await api('/api/admin/backup',{method:'POST',body:{}});await refresh();message('备份完成，可直接下载。');});
 $('#refresh').onclick=refresh;
 function confirmAction(kind,name){confirmTask={kind,name};$('#confirmTitle').textContent=kind==='restore'?'恢复数据库备份':'重启网站';$('#confirmNote').textContent=kind==='restore'?`将恢复 ${name}。当前数据库会先备份。此后的账号、设置和投票将被替换；完成后需使用备份中的账号密码重新登录。`:'正在运行的任务需要先结束。网站将短暂离线，随后自动恢复。';$('#confirmError').textContent='';$('#confirmPassword').value='';App.motion.openDialog($('#confirmDialog'));$('#confirmPassword').focus();}

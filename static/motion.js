@@ -177,12 +177,24 @@
     const watcher=new win.MutationObserver(records=>{
       const changed=new Set();
       for(const record of records){
+        if(record.type==='attributes'){
+          const el=record.target;
+          if(!el.hidden&&el.matches('[role=status],.form-message,.note,.auto-preview,[data-motion-reveal]'))changed.add(el);
+          continue;
+        }
         if(record.type==='childList')for(const node of record.addedNodes)if(node.nodeType===1){if(node.tagName==='DETAILS')wrapDetails(node.parentElement);else wrapDetails(node);}
         const el=record.target.nodeType===1?record.target:record.target.parentElement;
         const status=el?.closest(statusSelector);if(status)changed.add(status);
       }
-      changed.forEach(el=>{const text=el.textContent;if(text!==statusText.get(el)){statusText.set(el,text);if(text.trim())enter(el,'status',signal);}});
-    });watcher.observe(root,{childList:true,characterData:true,subtree:true});
+      let budget=4;
+      changed.forEach(el=>{const text=el.textContent;if(text!==statusText.get(el)){statusText.set(el,text);
+        // Poll timestamps and streamed output are frequent; only meaningful,
+        // visible state changes receive a short fade, with bounded effects.
+        if(text.trim()&&!el.hasAttribute('data-motion-quiet')&&!el.closest('[hidden],details:not([open])')&&budget>0){
+          const rect=el.getBoundingClientRect();if(rect.bottom>0&&rect.top<win.innerHeight){budget--;enter(el,'status',signal);}
+        }
+      }});
+    });watcher.observe(root,{childList:true,characterData:true,subtree:true,attributes:true,attributeFilter:['hidden']});
     listen(root,'click',e=>{
       const summary=e.target.closest('summary');if(!summary||e.target.closest('a,button,input,select,textarea'))return;
       const el=summary.parentElement;if(el.tagName!=='DETAILS')return;

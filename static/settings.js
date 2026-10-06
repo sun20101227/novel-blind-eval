@@ -5,6 +5,14 @@ const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Toke
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
 const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal);
+const panelLoads=new Map();
+function loadPanel(name,force=false){
+  const loaders={model:()=>modelEditor.load(false),mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
+  if(!loaders[name])return Promise.resolve();
+  if(force)panelLoads.delete(name);
+  if(!panelLoads.has(name)){const task=loaders[name]().catch(e=>{panelLoads.delete(name);throw e;});panelLoads.set(name,task);}
+  return panelLoads.get(name);
+}
 const fields = [
   ["SITE_NAME","网站名称","text"],
   ["LLM_CONCURRENCY","全站模型请求并发（1–10）","number"],
@@ -29,6 +37,7 @@ function showSection(name, updateUrl=false){
   if(previous!==name)App.motion.enter($('[data-panel="'+name+'"]'));
 
 
+  if(current)loadPanel(name).catch(e=>toast(e.message));
   if(name==='downloads')loadDownloads().catch(e=>$('#downloadNotice').textContent=e.message);
 }
 
@@ -108,7 +117,7 @@ async function load(){
   $(".connection-details").open=!s.ready;
   document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=!['storage','security'].includes(el.dataset.section) && (!(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
   showSection(location.hash.slice(1) || $('[data-section][aria-current]')?.dataset.section || 'storage');
-  await keyEditor.load();
+
   $("#driveLink").replaceChildren();
   if(s.folder_url){const a=document.createElement("a");a.href=s.folder_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="打开云盘工作目录";$("#driveLink").append(a);}
   $("#redirectUri").value=current.redirect_uri;
@@ -117,8 +126,7 @@ async function load(){
   document.querySelectorAll(".ready-only").forEach(el=>el.hidden=!s.ready);
   $("#backup").disabled=!s.ready; $("#export").disabled=!s.ready;
   if(current.settings && s.ready){
-    await mailEditor.load();
-    modelEditor.load().catch(e=>toast(e.message));
+
     const v=current.settings.values;
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
