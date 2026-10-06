@@ -8,14 +8,16 @@
     <p class="eyebrow">NOVEL BLIND EVAL</p><h2 id="title">欢迎回来</h2><p class="lead" id="subtitle">登录，继续你的阅读。</p>
     <div class="segmented" role="group" aria-label="账户操作"><button type="button" data-mode="login" aria-pressed="true">登录</button><button type="button" data-mode="register" aria-pressed="false">注册</button><button type="button" data-mode="verify" aria-pressed="false">验证邮箱</button></div>
     <form id="authForm">
-      <label class="f" id="nameField"><span id="nameLabel">用户名或邮箱</span><input type="text" id="username" autocomplete="username" maxlength="254" required></label>
+      <label class="f" id="nameField"><span id="nameLabel">用户名或邮箱</span><input type="text" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="nameHelp" maxlength="254" required><small class="meta" id="nameHelp">可使用注册时的用户名或完整邮箱地址登录。</small></label>
       <label class="f" id="emailField" hidden><span>邮箱地址</span><input type="email" id="email" autocomplete="email" maxlength="254" disabled></label>
       <label class="f" id="passwordField"><span>密码</span><input type="password" id="password" autocomplete="current-password" maxlength="128" required></label>
+      <label class="f" id="invitationField" hidden><span>邀请口令</span><input type="password" id="invitation" autocomplete="off" aria-describedby="invitationHelp" disabled><small class="meta" id="invitationHelp">请输入管理员提供的邀请口令，与账户密码不同。</small></label>
       <label class="f" id="codeField" hidden><span>邮件验证码</span><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 位数字" disabled></label>
       <p class="form-message" id="message" role="status" aria-live="polite" hidden></p>
       <button type="submit" class="solid wide" id="submitBtn">登录</button>
     </form>
     <button type="button" class="link" id="resendBtn" hidden>重新发送验证码</button>
+    <button type="button" class="link" id="configRetryBtn" hidden>重新读取注册设置</button>
      <p class="meta" id="formNote">首次使用请注册账号并验证邮箱。云盘故障期间仍可登录和注册。</p>
      <p class="note warn" id="maintenanceLink" hidden>云盘当前不可用，管理员可以先进入维护页面重新连接或更新网站：<a href="/settings">进入管理员维护</a></p>
     <details><summary>忘记密码</summary><form id="resetForm"><label class="f"><span>已绑定的邮箱</span><input type="email" id="resetEmail" required></label><button type="button" class="ghost" id="sendReset">发送找回验证码</button><label class="f"><span>验证码</span><input type="text" id="resetCode" inputmode="numeric" maxlength="6"></label><label class="f"><span>新密码</span><input type="password" id="resetPassword" autocomplete="new-password" minlength="8" maxlength="128"></label><button class="solid">重设密码</button><p id="resetStatus" role="status"></p></form></details>
@@ -23,15 +25,33 @@
 </main>
 <script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
-let mode = 'login', verificationRequired = true, storageReady = true;
-api('/api/config').then(c=>{verificationRequired=c.email_verification_required!==false;storageReady=c.storage_ready!==false;setMode(mode);}).catch(()=>{});
+let mode = 'login', verificationRequired = true, storageReady = true, invitationRequired = null, configReady = false, configError = '', submitting = false, configLoading = false;
 async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const body={email:$('#resetEmail').value};if(action==='reset'){body.code=$('#resetCode').value;body.password=$('#resetPassword').value;}const r=await api('/api/auth/'+action,{method:'POST',body});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
 $('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();return resetAction('reset');};
 function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
+function applyConfig(c){
+  if(typeof c?.private!=='boolean')throw new Error('注册设置不完整');
+  verificationRequired=c.email_verification_required!==false;
+  storageReady=c.storage_ready!==false;
+  invitationRequired=c.private===true;
+  configReady=true; configError=''; $('#configRetryBtn').hidden=true;
+  setMode(mode);
+}
+async function loadConfig(){
+  if(configLoading)return;
+  configLoading=true;
+  const retry=$('#configRetryBtn'); retry.disabled=true;
+  try{applyConfig(await api('/api/config'));}
+  catch(e){
+    configReady=false; invitationRequired=null; configError='暂时无法确认注册要求，请重试后再注册。';
+    setMode(mode); if(mode==='register')message(configError,true);
+  }
+  finally{configLoading=false;retry.disabled=false;}
+}
 function setMode(next){
   const changed=next!==mode;
   if(next!==mode)$('#password').value='';
-  mode=next; $('#message').hidden=true;
+  mode=next; if(changed)$('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mode===mode)));
   const registering=mode==='register', verifying=mode==='verify';
   $('#username').disabled=verifying; $('#email').disabled=mode==='login'; $('#password').disabled=verifying; $('#code').disabled=!verifying;
@@ -39,31 +59,54 @@ function setMode(next){
   $('#emailField').hidden=mode==='login'; $('#email').required=mode!=='login';
   $('#passwordField').hidden=verifying; $('#password').required=!verifying; $('#password').minLength=registering?8:1; $('#password').autocomplete=registering?'new-password':'current-password';
   $('#codeField').hidden=!verifying; $('#code').required=verifying; $('#resendBtn').hidden=!verifying;
+  const showInvitation=registering&&invitationRequired===true;
+  $('#invitationField').hidden=!showInvitation; $('#invitation').disabled=!showInvitation; $('#invitation').required=showInvitation;
   $('#nameLabel').textContent=registering?'用户名（也用于擂台显示）':'用户名或邮箱';
+  $('#nameHelp').textContent=registering?'2–32 位字母、数字、汉字、下划线或连字符；注册后可用用户名或邮箱登录。':'可使用注册时的用户名或完整邮箱地址登录。';
   $('#username').minLength=registering?2:1; $('#username').maxLength=registering?32:254;
   $('#title').textContent={login:'欢迎回来',register:'从一段好故事开始',verify:'验证你的邮箱'}[mode];
   $('#subtitle').textContent={login:'登录，继续你的阅读。',register:'建立账户，让每一次选择都有迹可循。',verify:'输入邮件中的 6 位验证码，10 分钟内有效。'}[mode];
   $('#submitBtn').textContent={login:'登录',register:verificationRequired?'创建账户并发送验证码':'创建账户',verify:'验证邮箱'}[mode];
-  $('#formNote').textContent=verificationRequired?(registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。'):'本站允许注册后直接登录。邮箱验证可用于日后找回密码；密码至少 8 位。';
+  $('#submitBtn').disabled=submitting||(registering&&!configReady);
+  $('#configRetryBtn').hidden=!configError;
+  $('#formNote').textContent=registering&&!configReady?(configError||'正在读取注册设置，请稍候。'):verificationRequired?(registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。'):'本站允许注册后直接登录。邮箱验证可用于日后找回密码；密码至少 8 位。';
   if(!storageReady)$('#formNote').textContent+=' 云盘暂不可用，仍可登录和注册；阅读与投票等待恢复。';
   if(changed)App.motion?.enter($('#authForm'));
 }
-document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{if(!submitting)setMode(b.dataset.mode);});
+$('#configRetryBtn').onclick=loadConfig;
+$('#invitation').addEventListener('invalid',()=>message('请输入邀请口令后再创建账户。',true));
 $('#authForm').addEventListener('submit', async e=>{
-  e.preventDefault(); const btn=$('#submitBtn'); btn.disabled=true; $('#message').hidden=true;
+  e.preventDefault();
+  if(submitting)return;
+  if(mode==='register'&&!configReady){message(configError||'暂时无法确认注册要求，请先重试注册设置。',true);return;}
+  if(mode==='register'&&invitationRequired===true&&!$('#invitation').value.trim()){
+    message('请输入邀请口令后再创建账户。',true); $('#invitation').focus(); return;
+  }
+  const btn=$('#submitBtn'); submitting=true; btn.disabled=true; $('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
   try{
     const body=mode==='verify'?{email:$('#email').value.trim(),code:$('#code').value.trim()}:{username:$('#username').value.trim(),password:$('#password').value};
+    const invitation=mode==='register'&&invitationRequired===true?$('#invitation').value.trim():'';
     if(mode==='register')body.email=$('#email').value.trim();
-    const data=await api('/api/auth/'+mode,{method:'POST',body});
+    const options={method:'POST',body};
+    if(mode==='register')options.headers={'X-Access-Token':invitation};
+    const data=await api('/api/auth/'+mode,options);
     if(mode==='register'){
+      if(invitation){try{localStorage.setItem('novel-blind-eval_access',invitation);}catch(e){}}
+      $('#invitation').value='';
       if(data.verification_required===false){setMode('login');message('账户已创建，可以直接登录。');$('#password').focus();}
       else{setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
     }
     else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
     else{sessionState=data; if(data.maintenance){location.replace('/settings');return;} if(data.user?.must_change_password||data.user?.needs_username){location.replace('/account');return;} if(data.storage_ready===false){location.replace(data.user?.role==='admin'?'/settings':'/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
-  }catch(err){message(err.message,true);if(err.status===503&&/云盘|Drive|恢复|管理员/.test(err.message))$('#maintenanceLink').hidden=false;}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
+  }catch(err){
+    const text=err.status===403&&/口令/.test(err.message)?'邀请口令不正确，请检查后重试。':err.message;
+    message(text,true);if(err.status===503&&/云盘|Drive|恢复/.test(err.message))$('#maintenanceLink').hidden=false;
+  }finally{submitting=false;btn.disabled=mode==='register'&&!configReady;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
 });
 $('#resendBtn').onclick=async()=>{const b=$('#resendBtn');b.disabled=true;try{if(!$('#email').reportValidity()||!$('#email').value)return;const r=await api('/api/auth/resend',{method:'POST',body:{email:$('#email').value.trim()}});message(r.message);}catch(e){message(e.message,true);}finally{b.disabled=false;}};
+
+setMode(mode); loadConfig();
 
 });</script></body></html>
