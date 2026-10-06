@@ -597,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "export"): self.api_export_public,
             ("GET", "battle"): self.api_battle_next,
             ("POST", "battle"): self.api_battle_vote,
+            ("POST", "human-ai"): self.api_human_ai,
             ("GET", "arena"): self.api_arena,
         }
         if parts and parts[0] == "admin":
@@ -621,7 +622,8 @@ class Handler(BaseHTTPRequestHandler):
                     llm=llm.enabled(), private=config.PRIVATE, storage_backend=config.STORAGE_BACKEND,
                     email_verification_required=config.EMAIL_VERIFICATION_REQUIRED,
                     preview=getattr(config, "PREVIEW_MODE", False),
-                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS)
+                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,
+                    human_ai_preset=llm.HUMAN_AI_PRESET)
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -649,7 +651,7 @@ class Handler(BaseHTTPRequestHandler):
         if config.ARENA_REVEAL:
             unseen += (" AND t.id NOT IN (SELECT text_a FROM battles WHERE participant_id=:pid)"
                        " AND t.id NOT IN (SELECT text_b FROM battles WHERE participant_id=:pid)")
-        where = "WHERE t.active=1 AND t.archived=0 AND t.id IN (" + ",".join(map(str, sorted(allowed))) + ") AND " + db.pool(c) + " AND " + unseen
+        where = "WHERE t.active=1 AND t.archived=0 AND COALESCE((SELECT mode FROM premises WHERE id=t.premise_id),'standard')='standard' AND t.id IN (" + ",".join(map(str, sorted(allowed))) + ") AND " + db.pool(c) + " AND " + unseen
         cands = c.execute(
             "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
             "FROM texts t JOIN variants v ON v.id=t.variant_id " + where +
@@ -739,7 +741,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_variants(self, c, parts, q):
         vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id,created_at "
-                               "FROM variants WHERE status='approved' AND kind='prompt' ORDER BY id").fetchall())
+                               "FROM variants WHERE status='approved' AND kind='prompt' AND COALESCE(internal,0)=0 ORDER BY id").fetchall())
         pending = c.execute("SELECT COUNT(*) n FROM variants WHERE status='pending'").fetchone()["n"]
         return dict(variants=vs, pending=pending)
 
@@ -784,7 +786,9 @@ class Handler(BaseHTTPRequestHandler):
         cond = " AND t.active=0 AND t.archived=0" if only_retired else ""
         texts = db.rows(c.execute(
             "SELECT t.id, t.premise_id, t.variant_id, v.name AS variant, v.kind, t.content, t.model, t.active, t.archived, "
-            "t.chars, t.short, t.created_at FROM texts t JOIN variants v ON v.id=t.variant_id WHERE 1=1" + cond).fetchall())
+            "t.chars, t.short, t.created_at FROM texts t JOIN variants v ON v.id=t.variant_id "
+            "LEFT JOIN premises p ON p.id=t.premise_id WHERE COALESCE(v.internal,0)=0 "
+            "AND COALESCE(p.mode,'standard')='standard'" + cond).fetchall())
         ids = {t["id"] for t in texts}
         salt = config.ADMIN_TOKEN.encode()
         anon = lambda p: hashlib.sha256(salt + p.encode()).hexdigest()[:12]  # noqa: E731
@@ -799,10 +803,55 @@ class Handler(BaseHTTPRequestHandler):
         premises = {t["premise_id"] for t in texts}
         return dict(premises=[p for p in db.rows(c.execute("SELECT id,text,genre,target_chars FROM premises")) if p["id"] in premises],
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
-                                               "FROM variants WHERE status='approved'").fetchall()),
+                                               "FROM variants WHERE status='approved' AND COALESCE(internal,0)=0").fetchall()),
                     texts=texts, judgments=js, highlights=hs, battles=bs)
 
     # ------------------------------------------------------------ 擂台
+    def api_human_ai(self, c, parts, q):
+        """Create one private, on-demand battle from a reader's own novel fragment."""
+        pid = self.participant(c)
+        b = self.body()
+        source = str(b.get("content") or "").strip()
+        need(source, "请先粘贴一段小说片段")
+        need(textutil.nchars(source) <= 12000, "片段太长了，请控制在 12000 字以内")
+        need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
+
+        def generate():
+            try:
+                prompt, excerpt, full, target, short = llm.generate_human_ai(source)
+            except llm.Blocked as e:
+                raise ApiError(422, str(e) or "这段文字被模型的内容审核拦下了，请换一段试试") from None
+            except llm.LLMError as e:
+                raise ApiError(502, str(e)) from None
+
+            with db.write(), db.connect() as target_db:
+                human_vid = db.human_variant_id(target_db)
+                ai_vid = db.human_ai_variant_id(target_db)
+                premise_id = target_db.execute(
+                    "INSERT INTO premises(text,genre,mode,source,target_chars,active,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (prompt[:1000], "", "human_ai", "reader", target, 1, db.now())).lastrowid
+                human_id = target_db.execute(
+                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
+                    (premise_id, human_vid, source, source, "人工仿写模式：读者提供", textutil.nchars(source), db.now())).lastrowid
+                ai_id = target_db.execute(
+                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,model,chars,short,generation,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (premise_id, ai_vid, excerpt, full, "人工仿写模式：模型根据情境提示生成",
+                     llm.endpoint().get("model", ""), textutil.nchars(full), int(short),
+                     json.dumps({"mode": "human_ai", "prompt": prompt, "preset": llm.HUMAN_AI_PRESET,
+                                 "target_chars": target}, ensure_ascii=False), db.now())).lastrowid
+                x, y = (human_id, ai_id) if random.random() < 0.5 else (ai_id, human_id)
+                db.issue(target_db, pid, "battle", x, y)
+                played = target_db.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
+                content = {r["id"]: r["content"] for r in target_db.execute(
+                    "SELECT id,content FROM texts WHERE id IN (?,?)", (x, y))}
+            return {"mode": "human_ai", "prompt": prompt,
+                    "battle": {"premise_id": premise_id, "intro": prompt, "continuation": False,
+                               "a": {"id": x, "content": content[x]}, "b": {"id": y, "content": content[y]}},
+                    "played": played}
+
+        return Deferred(generate)
+
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
         from . import experiments
