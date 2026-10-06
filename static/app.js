@@ -1,4 +1,12 @@
 // 各页面共用的小工具
+// Show the page with the existing fallback fonts, then load the same web fonts.
+// The persistent shell needs one link; it survives page-style replacement.
+window.requestAnimationFrame(()=>window.setTimeout(()=>{
+  if(document.querySelector('link[data-app-fonts]'))return;
+  const link=document.createElement('link');link.rel='stylesheet';link.dataset.appFonts='';
+  link.href=document.querySelector('meta[name="app-fonts"]')?.content || '/static/fonts/fonts.css';
+  document.head.append(link);
+},0));
 // Migrate existing browser credentials and onboarding flags once after the rename.
 for(const [storageName, keys] of [["sessionStorage", ["admin"]], ["localStorage", ["access", "intro", "arena_intro"]]]){
   try{
@@ -32,7 +40,26 @@ const sessionReady = fetch('/api/auth/me', {credentials:'same-origin'}).then(asy
   sessionState = await r.json(); return sessionState;
 });
 sessionReady.catch(() => {});
-async function api(path, opts = {}){
+let configFlight=null;
+function api(path, opts = {}){
+  const {signal,...options}=opts;
+  if(path!=='/api/config'||Object.keys(options).some(key=>key!=='method')||(opts.method&&opts.method!=='GET'))return requestApi(path,opts);
+  if(signal?.aborted)return Promise.reject(new DOMException('Page left','AbortError'));
+  // Public configuration only, shared while in flight. No response cache and no
+  // shared cancellation across page lifetimes; private API calls stay separate.
+  if(!configFlight){
+    const flight=requestApi(path,options);configFlight=flight;
+    const clear=()=>{if(configFlight===flight)configFlight=null;};flight.then(clear,clear);
+  }
+  if(!signal)return configFlight;
+  const flight=configFlight;
+  return new Promise((resolve,reject)=>{
+    const abort=()=>{signal.removeEventListener('abort',abort);reject(new DOMException('Page left','AbortError'));};
+    signal.addEventListener('abort',abort,{once:true});
+    flight.then(value=>{signal.removeEventListener('abort',abort);if(!signal.aborted)resolve(value);},error=>{signal.removeEventListener('abort',abort);reject(error);});
+  });
+}
+async function requestApi(path, opts = {}){
   await sessionReady;
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
@@ -156,7 +183,7 @@ const App = (()=>{
     on(r,'cancel',e=>guardDialog(e,e.target),{capture:true});
     on(r,'close',e=>{if(e.target.tagName==='DIALOG')dirty.forEach(el=>{if(e.target.contains(el))dirty.delete(el);});},{capture:true});
     activeMotion=Motion.scope(r,lifetime.signal);
-    document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css'))e.dataset.pageStyle='';});
+    document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(!e.hasAttribute('data-app-fonts')&&(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css')))e.dataset.pageStyle='';});
     const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
       setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),
       toast:(...args)=>{if(!lifetime.signal.aborted)toast(...args);},signal:lifetime.signal};
