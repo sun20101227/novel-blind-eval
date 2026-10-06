@@ -96,6 +96,9 @@ ADMIN_TOKEN, ADMIN_TOKEN_GENERATED = _admin_token()
 # 放了没有公开授权的真人文章时，一定要设置。
 ACCESS_TOKEN = env("ACCESS_TOKEN", "")
 PRIVATE = bool(ACCESS_TOKEN)
+# Registration invitation policy is persisted with web settings. A missing
+# legacy setting is resolved from ACCESS_TOKEN by integrations.settings().
+INVITE_REQUIRED = env("INVITE_REQUIRED", "1" if STORAGE_BACKEND == "drive" or PRIVATE else "0") != "0"
 
 REVEAL_AFTER = env_int("REVEAL_AFTER", 10)          # 每读几篇揭晓一次答案；0 = 不揭晓
 # 擂台：投票后揭晓两边是哪种写法（揭晓过的文章不会再发给这位读者，避免“认答案”）

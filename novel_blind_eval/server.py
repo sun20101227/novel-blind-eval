@@ -302,10 +302,11 @@ class Handler(BaseHTTPRequestHandler):
                 action = path[len('/api/auth/'):]
                 if action == 'register':
                     values = integrations.settings(c)
-                    invitation = values['ACCESS_TOKEN']
-                    need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
-                    provided = self.headers.get('X-Access-Token', '')
-                    need(self.is_admin() or (provided and hmac.compare_digest(provided.encode(), invitation.encode())), '需要读者口令', 403)
+                    if str(values.get('INVITE_REQUIRED', '0')) == '1':
+                        invitation = values['ACCESS_TOKEN']
+                        need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
+                        provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                        need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
                     user = self._user or maintenance.session(token)
                     info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
@@ -566,9 +567,15 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 if path.startswith("/api/auth/"):
                     action = path[len("/api/auth/"):]
-                    if action == "register" and config.STORAGE_BACKEND == "drive":
-                        need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放注册", 503)
-                        need(self.has_access(), "需要读者口令", 403)
+                    if action == "register":
+                        policy = integrations.settings(c)
+                        invite_required = str(policy.get('INVITE_REQUIRED', '0')) == '1'
+                        if invite_required:
+                            invitation = policy.get('ACCESS_TOKEN', '')
+                            need(invitation, "管理员尚未设置邀请口令，暂不开放注册", 503)
+                            provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                            need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()),
+                                 "邀请口令不正确", 403)
                     if method == "GET" and action == "me":
                         out = {"user": auth.user_info(self._user) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
@@ -764,6 +771,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import accounts, cloud
         verification = config.EMAIL_VERIFICATION_REQUIRED
         private = config.PRIVATE
+        invitation_required = config.INVITE_REQUIRED
         if config.STORAGE_BACKEND == 'drive':
             try:
                 # Login loads this endpoint too. Resolve model status against
@@ -778,9 +786,11 @@ class Handler(BaseHTTPRequestHandler):
             policy = accounts.policy()
             verification = policy['EMAIL_VERIFICATION_REQUIRED'] != '0'
             private = bool(policy['ACCESS_TOKEN'])
+            invitation_required = str(policy.get('INVITE_REQUIRED', '1' if private else '0')) == '1'
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=models_ready, private=private, storage_backend=config.STORAGE_BACKEND,
                     email_verification_required=verification,
+                    invitation_required=invitation_required,
                     storage_ready=config.STORAGE_BACKEND != 'drive' or cloud.store.ready(),
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,

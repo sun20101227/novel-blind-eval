@@ -128,6 +128,7 @@ async function load(){
   if(current.settings && s.ready){
 
     const v=current.settings.values;
+    $("#inviteRequired").checked=String(v.INVITE_REQUIRED)==="1" || v.INVITE_REQUIRED===true;
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>揭晓内容</span><select id="setting_REVEAL_DETAIL"><option value="kind">只说真人或 AI</option><option value="name">同时显示写法名称</option></select></label>`;
@@ -169,6 +170,7 @@ document.addEventListener("click",async e=>{
     }else if(b.id==="reconnect"){await adminApi("/api/admin/system/reconnect",{method:"POST"});await load();}
     else if(b.id==="saveSettings"){
       const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value]));
+      body.INVITE_REQUIRED=$("#inviteRequired").checked;
       for(const key of ["ARENA_REVEAL","REVEAL_DETAIL"])body[key]=$("#setting_"+key).value;
       if($("#clearReader").checked)body.ACCESS_TOKEN="";else if($("#readerToken").value)body.ACCESS_TOKEN=$("#readerToken").value;
       await adminApi("/api/admin/system/settings",{method:"PUT",body});

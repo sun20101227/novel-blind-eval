@@ -205,6 +205,11 @@ def route(c, action, body, ip, user=None, token=""):
         from . import recovery
         return recovery.route(c, action, body, ip, user)
     if action == "register":
+        if set(body) - {"username", "email", "password", "invitation_code"}:
+            raise AuthError("注册字段不正确")
+        invitation = body.get("invitation_code")
+        if invitation is not None and (not isinstance(invitation, str) or len(invitation) > 4096):
+            raise AuthError("邀请口令格式不正确")
         limit(c, "register:" + ip, 8, 3600)
         name = username_input(body.get("username"))
         email = str(body.get("email", "")).strip().lower()
