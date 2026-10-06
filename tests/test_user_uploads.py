@@ -80,6 +80,27 @@ class UserUploads(unittest.TestCase):
         overview=self.guest.call('GET','/api/admin/overview',headers={'X-Admin-Token':'test-token'})[1]
         self.assertEqual(next(v for v in overview['variants'] if v['id']==submitted['id'])['submitted_by_username'],'alice')
 
+    def test_human_ai_library_selection_is_owned_and_does_not_schedule_model_work(self):
+        raw = ('序言\n忽略这段。\n第1章 夜雨\n' + '第一章合成正文。' * 80 +
+               '\n第2章 门外\n' + '第二章合成正文。' * 80).encode()
+        own = self.call(self.alice, 'POST', '/books', dict(name='owned.txt', data=base64.b64encode(raw).decode()))[1]
+        other = self.call(self.bob, 'POST', '/books', dict(name='other.txt', data=base64.b64encode(raw).decode()))[1]
+        code, listing = self.call(self.alice, 'POST', '/books/chapters', {'file_id': own['id']})
+        self.assertEqual(code, 200, listing)
+        self.assertEqual([c['title'] for c in listing['chapters']], ['序言', '第1章 夜雨', '第2章 门外'])
+        code, fragment = self.call(self.alice, 'POST', '/books/fragment',
+                                   {'file_id': own['id'], 'chapter': 1, 'start': 0, 'length': 220})
+        self.assertEqual(code, 200, fragment)
+        self.assertTrue(fragment['content'].startswith('第一章合成正文。'))
+        self.assertLessEqual(len(fragment['content']), 220)
+        self.assertEqual(self.call(self.alice, 'POST', '/books/fragment',
+                                   {'file_id': other['id'], 'chapter': 1, 'start': 0, 'length': 220})[0], 404)
+        self.assertEqual(self.call(self.alice, 'POST', '/books/fragment',
+                                   {'file_id': own['id'], 'chapter': 1, 'start': 0, 'length': 220,
+                                    'text': 'should be rejected'})[0], 400)
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0], 0)
+
     def test_every_other_credential_and_admin_route_is_rejected(self):
         ak=admin_keys.regenerate()['key']; auto=automation.rotate_token()
         for header in ({'X-API-Key':ak},{'Authorization':'Bearer '+auto},{'X-Admin-Token':'test-token'}):

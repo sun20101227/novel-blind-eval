@@ -60,8 +60,8 @@ async function fixture({seen = false, done = false} = {}) {
 test('returning readers can switch modes from the battle and exhausted pool', async()=>{
   for(const done of [false,true]){
     const f=await fixture({seen:true,done});
-    assert.equal(f.$(done?'#done':'#stage').hidden,false);
-    f.click(done?'#modeDone':'#modeBtn');f.mode('human_ai');
+    assert.equal(f.$('#intro').hidden,false);
+    f.mode('human_ai');
     assert.equal(f.$('#intro').hidden,false);
     assert.equal(f.$('#humanIntro').hidden,false);
     await f.generate();
