@@ -24,6 +24,8 @@
 | codex/checkpoint-test-drain | 修复自动生成测试在任务终态早于 Drive 活动计数、后台池释放时的等待竞态；新增受控成功/失败清理边界回归，未修改运行时保护 | Python 全量 370 项：369 通过、1 个 Windows 符号链接跳过；Node 52 通过；自动生成专项 18 项通过；相关 3 用例重复 10 轮共 30 次通过；旧等待条件使新增 2 用例按预期失败；diff-check 通过 | Codex |
 | codex/admin-account-backend | e48f2a5：严格主管理员角色变更权限、角色审计、会话/CSRF 撤销、旧账户库幂等迁移与路径/字段校验；主账号保护和维护凭据边界 | 管理员专项 32/32 通过（本地与模拟 Drive）；账户云端专项 20/20；Node 60/60；Python 语法与 git diff --check 通过。Python 全量受共享 Drive/限流测试状态干扰，未作为通过依据 | Codex |
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/settings-site-eval-save | 修复云盘系统设置保存：布尔开关按服务端类型发送，兼容旧字符串回显；未修改值和合法修改可保存，错误类型明确拒绝 | Python `test_cloud.py` 30/30；Node `node --check static/settings.js`；`git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/fanqie-auto-download | 687c9e7：在现有合法 collector/bridge 队列上增加持久化启用/停用、dry-run 书单预览、URL 去重、后台限速、状态接口和脱敏管理员日志；保留人工重试、Drive 断点恢复与来源授权确认 | Python `test_downloads.py` 9/9；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
 
 
 ## 已合并功能记录
@@ -55,4 +57,3 @@
 | codex/web-loading-performance | d496941（含 e3945b7、f1217e6）：跨页会话暂时故障保留、初次 auth/me 503 不清空用户、资源缓存/压缩/轮询限流和浏览器测量 | Node 47 通过；Python 321 通过、1 跳过；探针 3 通过；Linux CI 通过 | Codex |
 | codex/novel-blind-eval-cloud-ui | 3a960bd：Drive 故障期间独立账户库、跨页会话/CSRF 保持、管理员救援和账户恢复 | Python 338 通过、1 Windows 跳过；账户救援 37 通过；Node 35 通过；敏感信息扫描和 diff-check 通过 | Codex |
 | codex/recovery-diagnostics | b9a9738：一键恢复、结构化详细错误、管理员运行日志筛选/分页/脱敏导出；恢复只处理可核验补缺并保留历史 | Python 全量 368 通过、1 跳过；Node 52 通过；恢复专项 12、页面专项 4、diff-check 通过 | Codex |
-
