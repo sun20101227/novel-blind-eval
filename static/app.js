@@ -66,9 +66,11 @@ function header(current){
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
-    <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="mainNav">菜单</button>
+    <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="sidebarNav">菜单</button>
+    <div class="sidebar-nav" id="sidebarNav">
     <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}</nav>
-    <div class="account-nav" id="accountNav"></div><div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
+    <nav class="account-nav" id="accountNav" aria-label="账户与管理"></nav></div>
+    <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch)){
     el.querySelectorAll('a[href="/"],a[href="/read"],a[href="/results"],a[href="/admin"]').forEach(a => a.href += '?batch_id=' + batch);
@@ -78,8 +80,8 @@ function header(current){
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
   const toggle=el.querySelector(".menu-toggle");
   toggle.addEventListener("click",()=>{const open=el.classList.toggle("menu-open");toggle.setAttribute("aria-expanded",String(open));});
-  el.addEventListener("keydown",e=>{if(e.key==="Escape"){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
-  api("/api/config").then(c => { $("#siteName").textContent = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
+  el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
+  api("/api/config").then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   sessionReady.then(({user}) => {
     $('#accountNav').innerHTML = user ? `${user.role === 'admin' ? '<a href="/admin">管理工作台</a><a href="/integrations">邮件与服务</a><a href="/operations">云端运维</a><a href="/update">版本更新</a>' : ''}<a href="/account">${esc(user.username)} · 账户</a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
