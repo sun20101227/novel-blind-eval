@@ -42,9 +42,161 @@ Windows 可以双击 `START.bat`，Linux 可以运行 `./start.sh`，Docker 可�
 
 详细安装、权限范围、授权有效期、迁移和更新限制见 [个人云盘部署说明](docs/云盘部署.md)。
 
-## 可选：平台内批量下载小说
+## 故障抢救：按还能访问的入口处理
 
-在 **系统设置 → 批量下载** 提交多本书籍链接，通过独立 So Novel 采集服务下载 TXT、校验并保存到 Drive；平台内可查看队列、取消排队、失败重试、预览和设置参数导入盲评。下载不会调用模型。需要额外部署采集容器并配置授权书源域名，详见 [批量下载部署与限制](docs/DOWNLOADS.md)。
+### 一级：网页还可用，云盘或模型报错
+
+1. 先记录失败时间、任务编号、错误编号和 HTTP 状态；不要连续点击提交、重试或恢复备份。`503` 可能是忙或存储暂停，按页面提示等待；模型 `401/403` 应先检查模型分组、授权和密钥。
+2. 管理员打开 `/settings` → **云盘与保存**，查看状态。Google 授权失效时用 **授权 / 重新授权 Google**；网络恢复后点 **重新连接云盘**，等状态确认再开始业务任务。提示仍有活动任务时，等待当前步骤保存或从任务页请求取消；不要另开第二个实例同时写同一个 Drive。
+3. 已完成账户迁移且凭据卷正常时，Drive 不可用仍能登录；普通读者进入账户页，管理员进入系统设置。账户库本身损坏时，可用部署时保管的**站点管理口令**进入设置页维护入口；它与管理员账号密码、API 密钥、独立救援令牌不同。此入口不能重建丢失的普通账户库。
+4. Drive 恢复后，到工作台或任务页使用 **检查并恢复安全任务**，查看逐项诊断和运行日志。被取消、结果未确认、绑定失效或需要人工决策的任务不会因此自动重放。自动导入、下载及定时任务仍从各自入口处理，详见 [恢复与任务诊断](docs/RECOVERY_DIAGNOSTICS.md)。
+5. 只有确认要替换业务数据时，才在 **文件与恢复** 选择备份。恢复会覆盖当前业务状态，需核对备份日期及恢复后的任务；Drive 备份不能替代账户凭据卷，也不能靠反复恢复解决上游密钥错误。
+
+### 二级：网页打不开或业务进程挂死，SSH 仍能连接
+
+先登录服务器。以下使用原生 systemd 示例的路径、服务名和端口；自定义安装请替换为实际值：
+
+```sh
+sudo systemctl status novel-blind-eval --no-pager
+sudo journalctl -u novel-blind-eval -n 100 --no-pager
+curl --max-time 3 -i http://127.0.0.1:8000/api/health
+```
+
+本机健康接口正常而公网失败时，先检查反向代理、TLS 和网络入口。日志只在受控终端查看；分享错误编号和脱敏片段，不发送完整配置、请求头或密钥，历史启动日志可能含首次管理口令。
+
+**独立救援须提前启用。** 云盘模式通过新版 `launcher.py` 启动时，supervisor 和业务程序是两个进程，救援运行在 supervisor 中，不依赖业务库或网页登录。默认 `RESCUE_PORT=0` 关闭；业务网页更新不一定升级稳定启动器。先按 [独立救援部署说明](docs/RUNTIME_RESCUE.md) 更新稳定启动器，在维护窗口等当前工作保存后执行 `sudo systemctl edit novel-blind-eval`，添加：
+
+```ini
+[Service]
+Environment=RESCUE_PORT=9001
+Environment=NOVEL_RUNTIME_CONTROL=/var/lib/novel-blind-eval-releases/control
+```
+
+保存后执行 `sudo systemctl daemon-reload`、`sudo systemctl restart novel-blind-eval`，并用下面的 `status` 核对已启用。令牌由 supervisor 创建在 `control/token`，仅服务账号及主机管理员可读；不要把 9001 端口暴露到公网。显式本地模式不接入此救援循环。
+
+已启用时，按顺序查看、暂停新步骤、请求安全重启；客户端从文件读取令牌，不必复制令牌值：
+
+```sh
+sudo python3 /opt/novel-blind-eval/tools/rescue.py --token-file /var/lib/novel-blind-eval-releases/control/token status
+sudo python3 /opt/novel-blind-eval/tools/rescue.py --token-file /var/lib/novel-blind-eval-releases/control/token pause
+sudo python3 /opt/novel-blind-eval/tools/rescue.py --token-file /var/lib/novel-blind-eval-releases/control/token restart
+sudo python3 /opt/novel-blind-eval/tools/rescue.py --token-file /var/lib/novel-blind-eval-releases/control/token status
+```
+
+`restart` 返回接受不表示重启已完成；用 `status` 检查 `pending`、`result`、PID 及新心跳。安全重启最多等 120 秒排空，未排空报告 `blocked` 并保留业务进程。重启后后台保持暂停；核对 Drive 和未确认请求后，可把同一命令末尾动作换成 `resume` 解除暂停，再从原任务入口继续。`rollback` 仅使用记录的兼容上一版本，不等同于恢复业务备份；升级/恢复尚未完成时可能拒绝操作。
+
+若业务确实挂死、安全重启失败，且管理员已接受在途模型可能计费、未确认写入可能丢失或结果不确定，才使用强制动作：
+
+```sh
+sudo python3 /opt/novel-blind-eval/tools/rescue.py --token-file /var/lib/novel-blind-eval-releases/control/token --acknowledge-uncertain force-restart
+```
+
+若救援也不可达或没有提前启用，检查服务日志、内存、磁盘及凭据目录权限，修复原因后由主机管理员执行 `sudo systemctl restart novel-blind-eval`，再检查健康状态。主机级重启同样不能保证保存未确认的在途工作，不能通过删除 `accounts.sqlite3`、凭据或更新状态文件来“重置”。
+
+### 三级：整机断联，SSH 也不可用
+
+使用云平台的串口/VNC/救援控制台检查主机电源、内存/OOM、磁盘、网络及防火墙；先恢复主机或 SSH，再按二级流程检查服务。必要的主机重启属于最后恢复手段，之后重新核对 Drive、任务与账户卷。救援 supervisor 无法绕过整机断电、网络中断或自身被杀死；云平台快照/转储可能包含内存中的业务数据，须按部署的数据保留要求处理。
+
+**保留并备份账户凭据卷。** `accounts.sqlite3` 位于 `SECRETS_FILE` 同目录，还需保留同卷内的凭据、维护验证信息和 API 密钥摘要。原生部署示例是 `/var/lib/novel-blind-eval-secrets`；桌面安装通常是 `app/.secrets`，Docker 使用实际绑定的凭据目录。复制 SQLite 时先完成安全排空并停服务，或使用 SQLite 在线备份 API，不能运行中只复制一个数据库主文件。
+
+原生部署在维护窗口可这样备份整个凭据卷；备份目录只供管理员访问，不放入网站目录或 Git：
+
+```sh
+sudo install -d -m 0700 /var/backups/novel-blind-eval-private
+sudo systemctl stop novel-blind-eval
+sudo tar -C /var/lib -czf /var/backups/novel-blind-eval-private/credentials-$(date -u +%Y%m%dT%H%M%SZ).tar.gz novel-blind-eval-secrets
+sudo systemctl start novel-blind-eval
+sudo systemctl status novel-blind-eval --no-pager
+```
+
+核对归档成功并按私密备份策略保存；另行保护安装 `.env`、更新状态及救援令牌。账户卷丢失时，停止服务后从可信备份恢复整个卷、原所有权与受限权限，再启动核验；旧账户备份可能带回旧密码、会话或密钥状态，恢复后需要核对/撤销。不要用旧 Drive 中的密码重新造账户，详见 [账户存储与迁移](docs/ACCOUNT-STORAGE.md)。
+
+## 小说导入：先选择用途
+
+| 目的 | 入口和步骤 | 是否调用模型、是否进入评测 |
+|---|---|---|
+| 个人上传书库 | 登录后进入 **我的上传** `/uploads`，选 TXT → **上传到云端** → 在 **我的云端素材** 预览 | 仅保存到站点 Drive，用户只见自己的素材，管理员可查看；不会自动调用 AI 或进入公共盲评。见 [个人上传](docs/USER-UPLOADS.md)。 |
+| 导入公共盲评样本 | 管理员打开 **云端素材** `/library`，预览作品 → **从云盘导入**，确认章节数/题材及模型配置 → 在 `/jobs` 看进度 | 导入会调用素材处理模型、建立续写情境与真人对照；后续生成 AI 稿与投票走盲评流程。“公共”指站点评测池，仍受登录和邀请权限控制。AI 原文不要冒充真人对照。 |
+| 自动导入并迭代提示词 | 管理员打开 **自动导入与迭代** `/automation`，或用专用自动化上传令牌提交 | 经分析、初稿、提炼提示词、重新生成后进入盲评；满足有效反馈门槛和预算才推进后续版本。会调用模型并可能计费。见 [自动化协议](docs/AUTOMATION.md)。 |
+
+普通阅读投票、标签、划线和备注先按原校验保存，不会每投一票就训练模型、重写提示词或启动 AI。普通写法的改进由管理员发起并审核；只有显式启用的自动导入任务，才按它的 `auto_improve`、每版有效读者数、版本上限与每日预算推进。已揭晓原文的读者不能充当下一版的新读者。自动化使用的是开发样本，不能再充作未见过的留出测试书。
+
+## 下载小说：先选择网站采集或外部 TXT 桥接
+
+| 手头的材料和目的 | 选择路径 | 使用前提 |
+|---|---|---|
+| 有书籍详情页链接，希望网站下载并保存原文 | 下方“网站批量下载（So Novel）” | 管理员、Drive 可用、已部署 collector，链接书源受固定规则支持且已加入白名单。 |
+| POf-L 番茄下载器已导出 TXT，希望自动导入并迭代提示词 | 下方“外部番茄 TXT 桥接” | 先在外部下载器完成导出，由管理员配置模型、自动化预算和专用上传令牌。 |
+| 已有 TXT，只想保存个人书库 | **我的上传** `/uploads` | 登录账户、Drive 可用；无需 collector 或自动化令牌。 |
+
+只处理有权保存和用于相应用途的作品。网站按受支持的书籍详情页链接下载；外部桥接读取已导出的文件。这两条路径都不提供番茄热门榜单抓取。
+
+### 外部番茄 TXT 桥接（POf-L）
+
+先在 **POf-L 下载器**完成下载并导出 TXT，再运行本仓库脚本。桥接不包含下载器的私有下载核心，不能在网站中控制该下载器。
+
+#### 1. 准备文件和接收端
+
+在下载器中导出 **TXT** 到单独目录，例如 `D:\FanqieExports`，先打开文件抽查正文和末尾。不要选账号、缓存或还在写入的下载目录。脚本只读取该目录直属 `.txt`，不递归、不读 EPUB、不删除源文件；每本最多 16 MiB，默认依次尝试 UTF-8、GB18030、Big5，也可指定 `--encoding utf-8-sig` 或 `--encoding gb18030`。
+
+只想存个人书库时，在 `/uploads` 上传这些 TXT 即可，不必运行桥接。下面的桥接**直接进入自动导入与迭代**：管理员先在 `/settings` → **模型服务** 配置模型并保存“默认用途”，再到 `/automation` 勾选 **开启自动接收和后台处理**，设置每日预算和队列数，点击 **保存本页设置**；再用 **生成 / 更换专用令牌** 获取自动化令牌。此令牌与个人 API 密钥、采集器令牌、救援令牌均不通用，不能发给普通读者。
+
+#### 2. 本地预览，再提交
+
+在含 `tools` 目录的仓库根目录打开终端，将示例 `https://your-site.example` 替换为自己的 HTTPS 站点根地址。先执行不联网、不调用模型的预览；默认需要等文件稳定 60 秒：
+
+```powershell
+python tools/fanqie_bridge.py "D:\FanqieExports" --url https://your-site.example --source-kind human --dry-run --once
+```
+
+确认文件列表、来源和预计调用数。真人小说用 `human`；AI 写作程序生成的小说用 `ai`。下载器和 AI 写作程序是不同项目。需要严格确认导出完成时，按 [番茄桥接文档](docs/FANQIE-BRIDGE.md) 生成 `书名.txt.ready` 摘要标记，并在预览和上传命令中都加 `--require-ready`；仅文件大小稳定不能证明整本已下载完。
+
+通过凭据管理工具向当前终端注入 `NOVEL_UPLOAD_TOKEN`。PowerShell 7 也可隐藏输入后只用于当前终端（不要把真实值粘进命令历史）：
+
+```powershell
+$env:NOVEL_UPLOAD_TOKEN = Read-Host '自动化专用上传令牌' -MaskInput
+python tools/fanqie_bridge.py "D:\FanqieExports" --url https://your-site.example --source-kind human --once
+Remove-Item Env:NOVEL_UPLOAD_TOKEN
+```
+
+默认每次扫描最多尝试 10 本；`--once` 在一个稳定窗口后扫描并退出，不代表整个目录都提交完。要持续扫描，保留令牌环境变量并去掉 `--once`，按 Ctrl+C 停止后再清除变量。默认每本抽 1 篇、最多 1 个写法版本，首轮预计 4 次模型请求；需要多轮时显式增加 `--max-rounds`，后续仍需新反馈和预算。不要为了“上传更快”给整个大目录开启多轮模型任务。
+
+#### 3. 查看结果和失败续传
+
+终端 `accepted` 及返回的 `id` 只表示原文/排队记录已确认，模型处理尚未完成。管理员在 `/automation` → **任务记录** 查看状态、调用次数和任务详情；每版完成后可从详情中的竞技场链接进入盲评。也可在仍有自动化令牌的终端查询，把 `TASK_ID` 换为返回的编号：
+
+```powershell
+python tools/upload_text.py --url https://your-site.example --status TASK_ID
+```
+
+上传断网、队列满或响应丢失时，保留原文件和参数，修复网络/令牌后原样重跑；脚本会有限退避，持续模式中失败文件冷却后再试，相同内容与参数复用任务。修改内容、来源或处理参数可能创建新任务，不能把改参数当作续传。为同一本书保留稳定的 `source_id` 和书名，元信息文件格式见 [FANQIE-BRIDGE.md](docs/FANQIE-BRIDGE.md)。
+
+若文件已接收但模型阶段失败，到任务详情核对原因；`budget_wait` 等预算，`failed/paused/interrupted` 可在修复后使用 **从已保存阶段继续**。重新上传相同文件不会自动重放失败阶段。已经发出的模型调用可能仍计费，云盘确认丢失时须先对账；不能保证重试绝不重复收费。完整参数、编码、完成标记和边界见 [番茄 TXT 桥接](docs/FANQIE-BRIDGE.md) 与 [自动化供稿](docs/AUTOMATION.md)。
+
+### 网站批量下载（So Novel，可选 collector）
+
+这是另一条采集路径，独立于上述番茄下载器桥接。它仅向 **Drive 模式的管理员**开放，入口是 `/settings#downloads`；普通读者没有批量下载权限。管理员先按 [DOWNLOADS.md：部署与限制](docs/DOWNLOADS.md) 预部署可选 So Novel 采集容器，配置两端一致、至少 24 位随机 ASCII 字符的 `NOVEL_COLLECTOR_TOKEN`，以及采集端精确域名白名单 `COLLECTOR_ALLOWED_HOSTS`。支持的书源以镜像固定版本 `/opt/sonovel/rules/main.json` 为准，再与白名单核对；检查可用不代表每个链接都能下载，不承诺所有番茄链接可用。
+
+使用已配置的 `.env`，在服务器仓库目录启动扩展服务；此组合会自动给平台设置 `NOVEL_COLLECTOR_URL=http://novel-collector:8787`。非 Docker 平台须另行配置实际采集服务根地址，详见专题文档。不要输出或分享渲染后的含密钥配置：
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.downloads.yml up -d --build
+```
+
+平台连接 Drive 后，打开 **系统设置 → 批量下载** → **检查采集服务**。按页面提示处理：
+
+| 页面提示 | 下一步 |
+|---|---|
+| 未配置 / 尚未配置采集服务 | 由部署管理员补齐采集地址、令牌及允许域名，并使用上述 Compose 扩展重新部署；暂不部署时仍可上传已有 TXT。 |
+| 已配置 · 待检测 | 点击 **检查采集服务**；仅填了配置不代表已连通。 |
+| 采集服务未就绪 / 允许域名尚未配置 | 检查容器的 `/work`、`app.jar`、`rules` 和域名白名单；书源规则以固定 `rules/main.json` 为准，不随意换 JAR 或规则。 |
+| 无法连接 / 令牌不匹配 | 检查容器状态、平台访问地址、网络和两端令牌；修复后重新检查。 |
+
+确认显示可用、书源受固定规则支持且在允许域名中后，每行填写一条**书籍详情页**链接（可用 `书名 | 链接`），勾选授权，点 **加入下载队列**。每批最多 20 本、最多 100 个待处理任务，逐本采集。搜索词、排行榜页不能作为书籍链接。
+
+等到 **已存云盘** 后点 **预览原文**，再用 **设置导入参数** 进入 `/library`，确认章节数、题材后才调用模型导入；进度在 `/jobs` 查看。下载和预览本身不调用模型，也不自动开启提示词迭代。
+
+仅尚未开始的任务支持 **取消排队**；失败、中断或已取消的任务可 **重新下载**，运行中任务等完成或超时。Drive 不可用时暂停，重连后先核对小说库再重试。每本上限 16 MiB；“已存云盘”不代表章节完整或已满足导入要求，非标准章节或短篇仍需预览检查。令牌不匹配、域名未允许、上游超时/验证码等问题按 [下载故障与 API 说明](docs/DOWNLOADS.md) 排查，不公开采集器 HTTP 8787 端口。
 
 ## 本地演示（与正式云盘模式分开）
 
