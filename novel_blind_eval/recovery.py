@@ -15,7 +15,7 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS recovery_codes(
 
 def route(c, action, body, ip, user):
     auth.limit(c, 'recovery:' + ip, 20, 3600)
-    email = str(body.get('email', '')).strip().lower()
+    email = auth.normalize_email(body.get('email'))
     if len(email) > 254 or not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+', email):
         raise auth.AuthError('请输入有效邮箱')
     binding = action in ('email-start', 'email-confirm')
@@ -26,7 +26,7 @@ def route(c, action, body, ip, user):
             raise auth.AuthError('当前密码不正确')
         target = user
     else:
-        target = c.execute('SELECT * FROM users WHERE email=? AND verified=1 AND disabled=0', (email,)).fetchone()
+        target = c.execute('SELECT * FROM users WHERE email_key=? AND verified=1 AND disabled=0', (email,)).fetchone()
     purpose = 'bind' if binding else 'reset'
     if action in ('email-start', 'forgot'):
         if target:
@@ -73,7 +73,7 @@ def route(c, action, body, ip, user):
             if valid:
                 if binding:
                     try:
-                        c.execute('UPDATE users SET email=?,verified=1 WHERE id=?', (email,target['id']))
+                        c.execute('UPDATE users SET email=?,email_key=?,verified=1 WHERE id=?', (email,auth.normalize_email(email),target['id']))
                     except sqlite3.IntegrityError:
                         raise auth.AuthError('此邮箱已被其他账户使用') from None
                 else:
