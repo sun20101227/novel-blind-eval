@@ -75,3 +75,32 @@ def model_secret(reference, value=None):
         finally:
             temp.unlink(missing_ok=True)
         return ""
+
+
+def automation_digest(value=None):
+    """Separate credential file: old releases can still parse their strict schema."""
+    import re
+    with _lock:
+        dst = path().with_name('automation-token.sha256')
+        if value is None:
+            try:
+                value = dst.read_text(encoding='ascii').strip()
+            except FileNotFoundError:
+                return ''
+            if not re.fullmatch('[0-9a-f]{64}', value):
+                raise ValueError('自动上传凭据文件无效')
+            return value
+        if not isinstance(value, str) or not re.fullmatch('[0-9a-f]{64}', value):
+            raise ValueError('自动上传凭据摘要无效')
+        dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = dst.with_suffix('.new')
+        fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, 'w', encoding='ascii') as out:
+                out.write(value)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(temp, 0o600)
+            os.replace(temp, dst)
+        finally:
+            temp.unlink(missing_ok=True)

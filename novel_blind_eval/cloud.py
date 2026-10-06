@@ -102,6 +102,8 @@ class Store:
                 seed.seed()
                 from .generation_control import recover
                 recover()
+                from . import automation
+                automation.recover()
                 settings.apply()
                 clear_caches()
             except Exception as exc:
@@ -222,6 +224,8 @@ class Store:
                 db.init()
                 with db.connect() as c:
                     c.execute("UPDATE jobs SET status='interrupted', message='从备份恢复，原任务已中断，请重新发起' WHERE status='running'")
+                from . import automation
+                automation.recover()
                 self.commit()
                 settings.apply()
                 clear_caches()

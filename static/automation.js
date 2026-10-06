@@ -1,48 +1,55 @@
-App.mount(({ $, api, document, header, setInterval, toast })=>{
-  header(location.pathname);
-  const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false;
-  const states={running:'执行中',finished:'已完成',failed:'需要处理',interrupted:'已中断',paused:'已暂停',waiting:'等待处理',satisfied:'目标已检查',cancelled:'已取消'};
-  const when=s=>s?new Date(s).toLocaleString():'—';
-  const dialog=document.createElement('dialog');dialog.className='auto-dialog';main.append(dialog);
-  async function refresh(){
-    const [tasks,schedules]=await Promise.all([api('/api/admin/jobs'),api('/api/admin/generation-schedules')]);scheduleData=schedules;
-    $('#jobs').innerHTML=tasks.jobs.map(j=>`<article class="job-row"><div class="job-title"><h3>任务 #${j.id} · ${j.variant_id?'方案 #'+j.variant_id:'小说导入'}</h3><span class="pill">${states[j.status]||esc(j.status)}</span></div><p class="meta">完成 ${j.done}/${j.total} · 未完成 ${j.failed} · 请求 ${j.calls||0} 次 · 已报告 token ${j.tokens||0}</p><p class="status">${esc(j.message||'')}</p>${j.live?.text?`<details open><summary>${esc(j.live.stage||'实时预览')} · 尚未确认保存</summary><pre class="job-output">${esc(j.live.text)}</pre></details>`:''}${j.steps?.length?`<details><summary>已保存 ${j.steps.length} 个步骤</summary>${j.steps.map(s=>`<p class="meta">情境 ${s.premise_id} · ${esc(s.stage)} · ${when(s.created_at)}</p>`).join('')}</details>`:''}<div class="studio-actions">${j.status==='running'?`<button class="ghost" data-cancel-job="${j.id}">取消本轮</button>`:j.status!=='finished'?`<button class="ghost" data-resume-job="${j.id}">确认并恢复</button>`:''}</div></article>`).join('')||'<p class="empty-state">还没有任务。从“全自动写小说”创建第一轮供稿。</p>';
-    $('#schedules').innerHTML=schedules.schedules.map(s=>`<article class="job-row"><div class="job-title"><h3>${esc(s.name)}</h3><span class="pill">${s.enabled?'已启用':'已暂停'}</span></div><p class="meta">${s.spec.start}—${s.spec.end} · UTC${s.spec.utc_offset>=0?'+':''}${s.spec.utc_offset/60} · 每情境每方案 ${s.spec.samples} 篇 · 窗口上限 ${s.spec.call_limit} 次</p><p class="meta">${s.next_window?(s.next_window.active?'当前窗口':'下次开始')+'：'+when(s.next_window.start):'启用后按设定时段运行'}</p><div class="studio-actions"><button class="ghost" data-toggle-schedule="${s.id}" data-enabled="${!s.enabled}">${s.enabled?'暂停':'启用'}</button><button class="ghost" data-edit-schedule="${s.id}">编辑计划</button></div></article>`).join('')||'<p class="empty-state">尚未启用自动计划。你可以先立即生成一次。</p>';
-    if($('#windows'))$('#windows').innerHTML=schedules.runs.map(r=>`<div class="job-row"><strong>${r.manual?'立即运行':'计划窗口'} · ${when(r.window_start)}</strong><p class="meta">${states[r.status]||esc(r.status)} · ${r.calls} 次请求</p><p>${esc(r.message||'')}</p>${r.status!=='cancelled'?`<button class="ghost" data-cancel-window="${r.id}">取消本轮</button>`:''}</div>`).join('')||'<p class="meta">运行后显示每轮调用量与状态。</p>';
+App.mount(({ $, api, header, setTimeout, toast, on }) => {
+  header('/automation');
+  const root='/api/admin/automation', labels={queued:'等待处理',running:'正在处理',waiting:'等待读者反馈',failed:'处理失败',paused:'已暂停',interrupted:'已中断',budget_wait:'等待每日预算'};
+  let selected='', uploadKey='', uploadBody='', polling=false, lastList='', lastDetail='';
+  const notice = value => $('#autoNotice').textContent=value;
+  function estimate(){
+    const n=Number($('#autoSamples').value), rounds=Number($('#autoRounds').value);
+    $('#autoEstimate').textContent=`首轮预计 ${2+2*n} 次模型调用，每个后续版本 ${1+n} 次，全部 ${rounds} 版预计 ${2+2*n+(rounds-1)*(1+n)} 次。失败重试另计；未达到读者门槛不会开始下一版。`;
   }
-  async function open(schedule=null){
-    [catalogue,overview,{batches}]=await Promise.all([api('/api/admin/model-groups'),api('/api/admin/overview'),api('/api/admin/batches')]);
-    const s=schedule?.spec||{scope:'ordinary',samples:1,call_limit:100,utc_offset:480,weekdays:[0,1,2,3,4,5,6],variant_ids:[],profile_ids:[],premise_ids:[]};
-    dialog.dataset.scheduleId=schedule?.id||'';
-    dialog.innerHTML=`<form method="dialog"><button class="ghost dialog-close">关闭</button></form><h2>全自动写小说</h2><p class="meta">为已有情境生成同题文本，保存到云盘后进入对应盲测池。</p><div data-unsaved><label class="f"><span>计划名称</span><input id="autoName" maxlength="80" value="${esc(schedule?.name||'自动盲测供稿')}"></label><label class="f"><span>内容范围</span><select id="autoScope">${[['ordinary','全部普通情境（自动纳入新增情境）'],['selected','指定普通情境'],['batch','指定实验的当前阶段']].map(([k,n])=>`<option value="${k}" ${s.scope===k?'selected':''}>${n}</option>`).join('')}</select></label><label class="f" data-for-scope="batch"><span>实验批次</span><select id="autoBatch">${batches.filter(b=>b.status!=='revealed').map(b=>`<option value="${b.id}" ${s.batch_id===b.id?'selected':''}>${esc(b.name)} · ${esc(b.experiment_type)}</option>`).join('')}</select><small>方案与阶段由实验固定，计划不会自动冻结候选或开放留出集。</small></label>
-      <fieldset data-ordinary><legend>已审核写法／方案</legend><div class="choice-list">${overview.variants.filter(v=>v.kind==='prompt'&&v.status==='approved'&&v.workflow!=='reviewed').map(v=>`<label><input type="checkbox" data-variant value="${v.id}" ${s.variant_ids.includes(v.id)?'checked':''}>${esc(v.name)}</label>`).join('')||'<p>请先在内容管理添加写法。</p>'}</div></fieldset>
-      <fieldset data-ordinary><legend>模型（可多选）</legend><p class="meta">选中模型与写法逐一组合。编辑已有方案时可不选，继续使用方案原有模型。</p><div class="choice-list">${catalogue.profiles.filter(p=>p.enabled).map(p=>`<label><input type="checkbox" data-profile value="${p.id}" ${s.profile_ids.includes(p.id)?'checked':''}>${esc(p.name)} · ${esc(catalogue.groups.find(g=>g.id===p.group_id)?.name||'')}</label>`).join('')||'<a href="/settings#model">先到模型服务添加分组并选择模型</a>'}</div></fieldset>
-      <fieldset data-for-scope="selected"><legend>指定情境</legend><div class="choice-list">${overview.premises.filter(p=>p.active).map(p=>`<label><input type="checkbox" data-premise value="${p.id}" ${s.premise_ids.includes(p.id)?'checked':''}>${esc(p.text)}</label>`).join('')}</div></fieldset>
-      <div class="settings-grid"><label class="f"><span>每情境每方案目标篇数</span><input id="autoSamples" type="number" min="1" max="5" value="${s.samples}"></label><label class="f"><span>每窗口调用上限（含重试）</span><input id="autoLimit" type="number" min="1" max="10000" value="${s.call_limit}"></label></div>
-      <details ${schedule?'open':''}><summary>定时运行</summary><p class="meta">按固定时差运行。结束后停止新步骤，当前步骤保存后等待下个时段；过期窗口不补跑。</p><div class="settings-grid"><label class="f"><span>开始时间</span><input id="autoStart" type="time" value="${s.start||''}"></label><label class="f"><span>结束时间（可跨午夜）</span><input id="autoEnd" type="time" value="${s.end||''}"></label><label class="f"><span>UTC 时差（小时）</span><input id="autoOffset" type="number" step="0.25" min="-12" max="14" value="${s.utc_offset/60}"></label></div><div class="auto-days">${['一','二','三','四','五','六','日'].map((d,i)=>`<label><input type="checkbox" data-day value="${i}" ${s.weekdays.includes(i)?'checked':''}> 周${d}</label>`).join('')}</div></details></div>
-      <div id="autoPreview" class="auto-preview" hidden></div><p id="autoStatus" class="status" role="status"></p><div class="studio-actions"><button class="ghost" data-auto-preview>预览篇数与调用量</button><button class="ghost" data-create-schemes>只创建评测方案</button><button class="solid" data-auto-run>立即运行一次</button><button class="solid" data-auto-save>保存并启用定时计划</button></div>`;
-    dialog.querySelector('#autoScope').onchange=scopeView;scopeView();dialog.showModal();
+  async function loadSettings(){
+    const s=await api(root+'/settings');
+    $('#autoEnabled').checked=s.enabled; $('#autoDaily').value=s.daily_calls; $('#autoPending').value=s.max_pending;
+    $('#autoUsage').textContent=`今日已预留 / 调用 ${s.calls_today} 次。请求结果不确定时仍占用预算。`;
+    $('#autoEndpoint').value=s.endpoint;
+    $('#autoTokenState').textContent=s.token_configured?'已配置专用上传令牌。':'尚未配置专用上传令牌。';
+    notice(s.enabled?'自动接收与处理已开启。':'自动接收与处理已关闭，保存开关后生效。');
   }
-  function scopeView(){const s=dialog.querySelector('#autoScope').value;dialog.querySelectorAll('[data-for-scope]').forEach(e=>e.hidden=e.dataset.forScope!==s);dialog.querySelectorAll('[data-ordinary]').forEach(e=>e.hidden=s==='batch');}
-  function spec(){const value=id=>dialog.querySelector('#'+id).value, ids=attr=>[...dialog.querySelectorAll(`[data-${attr}]:checked`)].map(e=>attr==='profile'?e.value:Number(e.value));return {scope:value('autoScope'),batch_id:Number(value('autoBatch')||0),variant_ids:ids('variant'),profile_ids:ids('profile'),premise_ids:ids('premise'),samples:Number(value('autoSamples')),call_limit:Number(value('autoLimit')),start:value('autoStart'),end:value('autoEnd'),utc_offset:Math.round(Number(value('autoOffset'))*60),weekdays:ids('day')};}
-  main.addEventListener('click',async e=>{
-    const b=e.target.closest('button');if(!b||b.disabled||busy)return;const d=b.dataset;if(!Object.keys(d).length)return;
-    b.disabled=true;busy=true;const status=dialog.open?dialog.querySelector('#autoStatus'):$('#studioStatus');status.textContent='';
+  async function list(){
+    const r=await api(root+'/texts'), signature=JSON.stringify(r);
+    if(signature===lastList)return;lastList=signature;
+    $('#autoTasks').innerHTML=r.items.map(t=>`<button class="ghost automation-task" data-id="${esc(t.id)}"><strong>${esc(t.title)}</strong> · 第 ${t.round} 版 · ${esc(labels[t.status]||t.status)}<br><span class="meta">${esc(t.message || '已保存原文，等待后台处理')}<br>${esc(t.id)}</span></button>`).join('') || '<p class="meta">尚无自动导入任务。</p>';
+  }
+  async function detail(){
+    if(!selected)return;
+    const sid=selected, r=await api(root+'/texts/'+sid), target=$('#autoDetail');
+    if(sid!==selected)return;
+    const signature=JSON.stringify(r);if(signature===lastDetail)return;
+    const same=target.dataset.task===sid, expanded=new Map([...target.querySelectorAll('details[data-key]')].map(d=>[d.dataset.key,d.open]));
+    lastDetail=signature;target.dataset.task=sid;target.hidden=false;
+    target.innerHTML=`<h2>${esc(r.title)} · ${esc(labels[r.status]||r.status)}</h2><p>${esc(r.message)}</p><p class="meta">原文：${r.options.source_kind==='human'?'真人创作':'AI 创作'} · 已预留 / 调用 ${r.calls} 次 · 已知 token ${r.tokens} · 当前版本 ${r.round}/${r.options.max_rounds}</p><p>当前版有效反馈 ${r.feedback.votes} 条，来自 ${r.feedback.readers}/${r.options.min_readers} 位读者。</p><div class="automation-actions">${['failed','paused','interrupted','budget_wait'].includes(r.status)?'<button class="solid" data-action="retry">从已保存阶段继续</button>':''}${['queued','running','waiting','budget_wait'].includes(r.status)?'<button class="ghost" data-action="pause">暂停后续处理</button>':''}${r.status==='waiting'&&r.round<r.options.max_rounds?`<button class="solid" data-action="improve" ${r.feedback.sufficient?'':'disabled'}>根据有效反馈生成下一版</button>`:''}</div><p class="meta">同一读者看过揭晓的原文后不会再次拿到该原文；后续版本需要未见过它的新读者。</p>`+
+      r.rounds.map(v=>`<details data-key="round-${v.number}" ${v.number===r.round?'open':''}><summary>第 ${v.number} 版${v.variant_id?' · 写法 #'+v.variant_id:''}</summary>${v.variant?`<p><a href="${esc(v.arena_url)}">进入本版竞技场</a> · <a href="/admin">内容管理与完整榜单</a></p><h3>系统提示词</h3><pre class="automation-code">${esc(v.variant.system_prompt)}</pre><h3>写作前提示</h3><pre class="automation-code">${esc(v.variant.final_prefix)}</pre>`:'<p>正在提炼提示词。</p>'}<h3>本版依据的反馈</h3><pre class="automation-code">${esc(JSON.stringify(v.feedback,null,2))}</pre></details>`).join('')+
+      '<details data-key="stages"><summary>阶段记录（仅管理员可见）</summary>'+r.steps.map(s=>`<details data-key="step-${s.round}-${esc(s.stage)}"><summary>第 ${s.round} 版 · ${esc(s.stage)}</summary><pre class="automation-code">${esc(s.output)}</pre></details>`).join('')+'</details>';
+    if(same)target.querySelectorAll('details[data-key]').forEach(d=>{if(expanded.has(d.dataset.key))d.open=expanded.get(d.dataset.key);});
+  }
+  $('#autoSave').onclick=async()=>{try{await api(root+'/settings',{method:'PUT',body:{enabled:$('#autoEnabled').checked,daily_calls:Number($('#autoDaily').value),max_pending:Number($('#autoPending').value)}});await loadSettings();App.saved($('#autoSave').closest('section'));toast('设置已保存');}catch(e){notice(e.message);}};
+  $('#autoToken').onclick=()=>{$('#autoTokenConfirm').hidden=false;};
+  $('#autoTokenNo').onclick=()=>{$('#autoTokenConfirm').hidden=true;};
+  $('#autoTokenYes').onclick=async()=>{try{const r=await api(root+'/token',{method:'POST'});$('#autoTokenValue').textContent=r.token;$('#autoTokenResult').hidden=false;$('#autoTokenConfirm').hidden=true;await loadSettings();}catch(e){notice(e.message);}};
+  $('#autoFile').onchange=async()=>{try{const f=$('#autoFile').files[0];if(!f)return;if(f.size>16*1024*1024)throw new Error('TXT 超过 16 MiB');const raw=await f.arrayBuffer();try{$('#autoText').value=new TextDecoder('utf-8',{fatal:true}).decode(raw);}catch(e){$('#autoText').value=new TextDecoder('gb18030',{fatal:true}).decode(raw);}if(!$('#autoTitle').value)$('#autoTitle').value=f.name.replace(/\.txt$/i,'');}catch(e){notice(e.message);}};
+  $('#autoSubmit').onclick=async()=>{
+    const button=$('#autoSubmit');button.disabled=true;
     try{
-      if(d.autoOpen!==undefined){await open();return;}
-      if(d.editSchedule){await open(scheduleData.schedules.find(s=>s.id===d.editSchedule));return;}
-      if(d.autoPreview!==undefined){const r=await api('/api/admin/generation-schedules/preview',{method:'POST',body:spec()});const el=dialog.querySelector('#autoPreview');el.hidden=false;el.innerHTML=`<strong>需补 ${r.total} 篇 · 预计 ${r.calls} 次调用</strong><p class="meta">重试另计；窗口上限优先。篇数达到目标后不继续调用。</p>${r.plans.map(p=>`<p>${esc(p.name)}：${p.total} 篇 / ${p.calls} 次${p.configuration_changed?' · 配置已变，需新版本':''}</p>`).join('')}`;return;}
-      if(d.createSchemes!==undefined){const s=spec();if(s.scope==='batch')throw new Error('实验已经固定方案');if(!s.variant_ids.length||!s.profile_ids.length)throw new Error('请选择写法和模型');const r=await api('/api/admin/strategies/schemes',{method:'POST',body:s});status.textContent='已创建方案 #'+r.variant_ids.join('、')+'，可在实验批次中选择。';App.saved(dialog);return;}
-      if(d.autoRun!==undefined){await api('/api/admin/generation-schedules/run',{method:'POST',body:spec()});App.saved(dialog);dialog.close();toast('已进入供稿队列');}
-      if(d.autoSave!==undefined){const id=dialog.dataset.scheduleId;await api('/api/admin/generation-schedules'+(id?'/'+id:''),{method:id?'PUT':'POST',body:{name:dialog.querySelector('#autoName').value,spec:spec(),enabled:true}});App.saved(dialog);dialog.close();toast('自动计划已启用');}
-      if(d.toggleSchedule)await api(`/api/admin/generation-schedules/${d.toggleSchedule}`,{method:'PUT',body:{enabled:d.enabled==='true'}});
-      if(d.cancelWindow)await api(`/api/admin/generation-schedules/${d.cancelWindow}/cancel`,{method:'POST'});
-      if(d.cancelJob)await api(`/api/admin/jobs/${d.cancelJob}/cancel`,{method:'POST'});
-      if(d.resumeJob){if(!confirm('从已保存步骤恢复。上游结果未确认的请求，重试可能再次计费。继续？'))return;await api(`/api/admin/jobs/${d.resumeJob}/resume`,{method:'POST',body:{confirm_retry:true}});}
-      await refresh();
-    }catch(err){status.textContent=err.message;}finally{busy=false;b.disabled=false;}
-  });
-  async function init(){await refresh();if($('#studioSummary')){const r=await api('/api/admin/workspace');$('#studioSummary').innerHTML=`<div class="studio-stats"><div class="card"><span>已选模型</span><strong>${r.models}</strong></div><div class="card"><span>启用情境</span><strong>${r.premises}</strong></div><div class="card"><span>可评文章</span><strong>${r.texts}</strong></div></div>${!r.configured?'<p class="note">下一步：<a href="/settings#model">连接模型分组并设置默认用途</a></p>':''}<h2>实验进展</h2>${r.experiments.map(b=>`<p><a href="/experiments">${esc(b.name)}</a> · ${esc({development:'开发盲评',holdout:'留出验收',revealed:'已揭晓'}[b.status])}</p>`).join('')||'<p class="meta">准备好情境与方案后，可以创建第一批实验。</p>'}`;}}
-  init().catch(e=>$('#studioStatus').textContent=e.message);
-  setInterval(()=>{if(!document.hidden&&!dialog.open&&!busy)refresh().catch(e=>$('#studioStatus').textContent=e.message);},5000);
+      const body={title:$('#autoTitle').value,source_id:$('#autoSource').value,source_kind:$('#autoKind').value,genre:$('#autoGenre').value,text:$('#autoText').value,sample_count:Number($('#autoSamples').value),max_rounds:Number($('#autoRounds').value),min_readers:Number($('#autoReaders').value),auto_improve:$('#autoImprove').checked};
+      const serialized=JSON.stringify(body);if(serialized!==uploadBody){uploadKey=crypto.randomUUID();uploadBody=serialized;}
+      const r=await api(root+'/texts',{method:'POST',headers:{'Idempotency-Key':uploadKey},body});selected=r.id;
+      notice(r.existing?'已找到相同任务，没有重复创建。':'原文已保存云盘，后台任务已排队。');App.saved(button.closest('section'));await list();await detail();
+    }catch(e){notice(e.message);}finally{button.disabled=false;}
+  };
+  $('#autoTasks').onclick=async e=>{const b=e.target.closest('[data-id]');if(!b)return;selected=b.dataset.id;try{await detail();$('#autoDetail').scrollIntoView({behavior:'instant',block:'start'});}catch(e){notice(e.message);}};
+  $('#autoDetail').onclick=async e=>{const b=e.target.closest('[data-action]');if(!b)return;b.disabled=true;try{await api(root+'/texts/'+selected+'/'+b.dataset.action,{method:'POST'});await list();await detail();}catch(e){notice(e.message);b.disabled=false;}};
+  $('#autoRefresh').onclick=()=>Promise.all([list(),detail()]).catch(e=>notice(e.message));
+  on($('#autoSamples'),'input',estimate);on($('#autoRounds'),'input',estimate);estimate();
+  async function poll(){if(polling)return;polling=true;try{await list();await detail();}catch(e){if(e.name!=='AbortError')notice(e.message);}finally{polling=false;setTimeout(poll,5000);}}
+  loadSettings().then(poll).catch(e=>notice(e.message));
 });
