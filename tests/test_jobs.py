@@ -28,9 +28,15 @@ class JobSnapshots(unittest.TestCase):
             self.assertIn('ix_call_job_status',plan)
             c.execute('DELETE FROM model_calls')
         with patch.object(db,'connect',side_effect=AssertionError('response must not read database')):
-            row=management.jobs_response(snapshot)['jobs'][0]
+            response=management.jobs_response(snapshot)
+            row=response['jobs'][0]
         self.assertTrue(row['uncertain']);self.assertTrue(row['usage_unknown'])
         self.assertEqual(row['failures'],{'uncertain':1,'failed':1})
+        self.assertIn('model_version', row)
+        self.assertIn('prompt_version', row)
+        self.assertIn('limits', response)
+        self.assertIn('background_max_jobs', response['limits'])
+        self.assertIn('background_max_tokens', response['limits'])
 
     def test_slow_assembly_does_not_block_writes_or_health(self):
         http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)

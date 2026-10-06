@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import db, llm, models, schedules, diagnostics, generation_control as control
+from . import config, db, llm, models, schedules, diagnostics, generation_control as control, runtime
 
 RESOURCES = {'model-groups', 'model-profiles', 'model-routing', 'strategies', 'jobs', 'generation-schedules', 'workspace'}
 
@@ -14,7 +14,7 @@ def jobs_snapshot(c):
     if not ids:
         return rows, [], [], []
     marks = ','.join('?' for _ in ids)
-    variants = [dict(r) for r in c.execute(f'SELECT id,name,model_snapshot FROM variants WHERE id IN '
+    variants = [dict(r) for r in c.execute(f'SELECT id,name,model_snapshot,system_prompt,pre_steps,post_steps,final_prefix FROM variants WHERE id IN '
                                          f'(SELECT variant_id FROM jobs WHERE id IN ({marks}))', ids)]
     for variant in variants:
         variant['binding_diagnostic'] = diagnostics.binding(c, json.loads(variant['model_snapshot'] or '{}'))
@@ -32,7 +32,10 @@ def jobs_response(snapshot):
     for row in rows:
         variant = variants.get(row['variant_id'])
         binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
+        versions = llm.orchestration_versions(variant) if variant else {
+            'model_version': 'legacy', 'prompt_version': ''}
         row.update(scheme_name=variant['name'] if variant else '小说导入', model=binding.get('model', ''),
+                   model_version=versions['model_version'], prompt_version=versions['prompt_version'],
                    usage_unknown=False, uncertain=False, failures={}, steps=[], live=control.live(row['id']))
         row['diagnostics'] = []
         if variant and variant['binding_diagnostic']['category'] != 'ok':
@@ -52,7 +55,16 @@ def jobs_response(snapshot):
             row['diagnostics'].append(row.pop('_last_failure'))
     for step in steps:
         by_id[step.pop('last_job_id')]['steps'].append(step)
-    return {'jobs': rows}
+    pool = runtime.background()
+    return {'jobs': rows, 'limits': {
+        'background_max_jobs': config.BACKGROUND_MAX_JOBS,
+        'background_queue_limit': config.BACKGROUND_QUEUE_LIMIT,
+        'llm_concurrency': config.LLM_CONCURRENCY,
+        'background_max_tokens': config.BACKGROUND_MAX_TOKENS,
+        'paused': runtime.paused(),
+        'draining': runtime.draining(),
+        'background': pool.snapshot(),
+    }}
 
 
 def handle(c, method, parts, body):

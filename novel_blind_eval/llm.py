@@ -372,7 +372,7 @@ def job_rows(c, where="1=1", args=(), limit=20):
         return db.rows(c.execute(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (*args, limit)))
     """生成任务列表，新的在前。进行中但很久没心跳的显示为 interrupted（已中断），点补齐就能接着生成。"""
     return db.rows(c.execute(
-        "SELECT id, variant_id, total, done, failed, message, created_at, updated_at, "
+        "SELECT id, variant_id, total, done, failed, calls, tokens, message, created_at, updated_at, "
         "CASE WHEN status='running' AND updated_at<? THEN 'interrupted' ELSE status END AS status "
         f"FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (_ago(JOB_STALE), *args, limit)))
 
