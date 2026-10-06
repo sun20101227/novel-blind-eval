@@ -206,6 +206,8 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("download_jobs", "rights_confirmed", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_jobs", "rights_confirmed_at", "TEXT NOT NULL DEFAULT ''"),
     ("premises", "source_file_id", "TEXT DEFAULT ''"),
     ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),

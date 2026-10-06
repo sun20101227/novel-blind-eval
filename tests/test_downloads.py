@@ -64,12 +64,38 @@ class DownloadTest(unittest.TestCase):
         preview = downloads.submit(dict(books=[dict(url='https://books.example/one')], rights_confirmed=True, dry_run=True))
         self.assertTrue(preview['dry_run']); self.assertEqual(preview['new'], 1)
         self.assertEqual(downloads.listing()['items'], [])
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT count(*) FROM download_events').fetchone()[0], 0)
         self.assertFalse(downloads.set_enabled(False)['enabled'])
         self.assertFalse(downloads.enabled())
         with self.assertRaises(server.ApiError): self.submit()
         self.assertFalse(downloads.tick())
         downloads.set_enabled(True)
         self.assertTrue(downloads.enabled())
+
+    def test_authorization_and_event_log_are_persisted_without_payloads(self):
+        sid = self.submit()
+        with db.connect() as c:
+            row = c.execute('SELECT rights_confirmed,rights_confirmed_at FROM download_jobs WHERE id=?', (sid,)).fetchone()
+            self.assertEqual(row['rights_confirmed'], 1)
+            self.assertTrue(row['rights_confirmed_at'])
+            self.assertEqual([r['event'] for r in c.execute(
+                'SELECT event FROM download_events WHERE job_id=? ORDER BY id', (sid,))], ['queued'])
+
+        with patch.object(downloads, 'request', side_effect=RuntimeError('collector-token-and-body-must-not-be-stored')):
+            self.assertFalse(downloads.tick())
+        events = downloads.job_log(sid)['events']
+        self.assertEqual([e['event'] for e in events], ['queued', 'running', 'failed'])
+        joined = json.dumps(events, ensure_ascii=False)
+        self.assertNotIn('collector-token', joined)
+        self.assertNotIn('books.example', joined)
+
+        downloads.action(sid, 'retry')
+        with patch.object(downloads, 'request', return_value=TEXT):
+            self.assertTrue(downloads.tick())
+        self.assertEqual(downloads.listing()['items'][0]['status'], 'saved')
+        self.assertEqual([e['event'] for e in downloads.job_log(sid)['events']],
+                         ['queued', 'running', 'failed', 'retry', 'running', 'saved'])
 
     def test_cancel_retry_and_queue_limit(self):
         sid = self.submit()
@@ -163,6 +189,7 @@ class DownloadTest(unittest.TestCase):
         client = test_auth.Client(f'http://127.0.0.1:{http.server_port}')
         base = '/api/admin/system/downloads'
         self.assertEqual(client.call('GET', base)[0], 401)
+        self.assertEqual(client.call('GET', base + '/missing/log')[0], 401)
         body = dict(books=[dict(url='https://books.example/book/1')], rights_confirmed=True)
         self.assertEqual(client.call('POST', base, body)[0], 401)
         headers = {'X-Admin-Token': config.ADMIN_TOKEN}
@@ -170,10 +197,15 @@ class DownloadTest(unittest.TestCase):
         with patch.dict(os.environ, NOVEL_COLLECTOR_URL=f'http://127.0.0.1:{collector.server_port}'):
             code, result = client.call('POST', base, body, headers)
             self.assertEqual(code, 200, result)
+            sid = result['items'][0]['id']
             self.assertTrue(downloads.tick())
         code, result = client.call('GET', base, headers=headers)
         self.assertEqual(code, 200, result)
         self.assertEqual(result['items'][0]['status'], 'saved')
+        code, log = client.call('GET', f'{base}/{sid}/log', headers=headers)
+        self.assertEqual(code, 200, log)
+        self.assertEqual([e['event'] for e in log['events']], ['queued', 'running', 'saved'])
+        self.assertNotIn(TOKEN, json.dumps(log, ensure_ascii=False))
         file_id = result['items'][0]['file_id']
         code, preview = client.call('POST', '/api/admin/system/books/preview', dict(file_id=file_id), headers)
         self.assertEqual(code, 200, preview)

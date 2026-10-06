@@ -58,7 +58,7 @@ async function loadDownloadStatus(){
     $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
-    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
+    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions"><button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
 }
 async function downloadClick(b){
   b.disabled=true;
@@ -87,6 +87,12 @@ async function downloadClick(b){
       $('#downloadUrls').value='';$('#downloadRights').checked=false;App.saved($('.download-form'));await loadDownloads();
     }else if(b.dataset.downloadAction){
       await adminApi(downloadRoot+'/'+b.dataset.id+'/'+b.dataset.downloadAction,{method:'POST'});await loadDownloads();
+    }else if(b.dataset.downloadLog){
+      const r=await adminApi(downloadRoot+'/'+b.dataset.downloadLog+'/log');
+      const log=$('#downloadLog');
+      log.textContent=(r.events||[]).map(e=>`${e.created_at} · ${e.event} · ${e.message||''}`).join('\\n')||'暂无任务事件';
+      log.hidden=false;
+      $('#downloadNotice').textContent='已加载任务日志';
     }else if(b.dataset.downloadPreview){
       const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.downloadPreview}});
       $('#downloadPreview').hidden=false;$('#downloadPreviewInfo').textContent=`${r.name} · ${r.chapters} 个有效章节`;

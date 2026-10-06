@@ -22,8 +22,13 @@ CREATE TABLE IF NOT EXISTS download_jobs(
  status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', file_id TEXT NOT NULL DEFAULT '',
  file_name TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '',
  bytes INTEGER NOT NULL DEFAULT 0, chapters INTEGER NOT NULL DEFAULT 0,
- attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+ attempts INTEGER NOT NULL DEFAULT 0, rights_confirmed INTEGER NOT NULL DEFAULT 0,
+ rights_confirmed_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_download_queue ON download_jobs(status,created_at);
+CREATE TABLE IF NOT EXISTS download_events(
+ id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, event TEXT NOT NULL,
+ message TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_download_events_job ON download_events(job_id,id);
 """
 MAX_BATCH = 20
 MAX_PENDING = 100
@@ -32,6 +37,21 @@ _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
 _wake = threading.Event()
 _last_request_at = 0.0
+
+
+def _record(job_id, event, message=''):
+    """Persist a bounded, payload-free task event and mirror its category log."""
+    if not job_id:
+        return
+    try:
+        with db.write(), db.connect() as c:
+            c.execute('INSERT INTO download_events(job_id,event,message,created_at) VALUES(?,?,?,?)',
+                      (str(job_id), str(event)[:40], str(message)[:240], db.now()))
+    except Exception:
+        # A diagnostic event must never turn a confirmed queue transition into
+        # a failed request. The in-memory diagnostic stream still records it.
+        pass
+    logs.event('download.' + str(event)[:40], job_id=str(job_id))
 
 
 def require(condition, message, status=400):
@@ -166,10 +186,13 @@ def submit(body):
                 items.append(dict(id=old['id'], status=old['status'], existing=True))
                 continue
             sid = uuid.uuid4().hex
-            c.execute("INSERT INTO download_jobs(id,url,title,status,created_at,updated_at) VALUES(?,?,?,'queued',?,?)",
-                      (sid, url, title or urlsplit(url).hostname, db.now(), db.now()))
+            c.execute("INSERT INTO download_jobs(id,url,title,status,rights_confirmed,rights_confirmed_at,created_at,updated_at) VALUES(?,?,?,'queued',1,?,?,?)",
+                      (sid, url, title or urlsplit(url).hostname, db.now(), db.now(), db.now()))
             items.append(dict(id=sid, status='queued', existing=False))
     _wake.set()
+    for item in items:
+        if not item.get('existing'):
+            _record(item['id'], 'queued', '已确认下载与使用授权')
     logs.event('download.submit')
     return dict(items=items)
 
@@ -199,7 +222,16 @@ def action(sid, action):
             require(False, '没有这个操作', 404)
         c.execute('UPDATE download_jobs SET status=?,message=?,updated_at=? WHERE id=?', (state, message, db.now(), sid))
     _wake.set()
+    _record(sid, action, message)
     return dict(ok=True)
+
+
+def job_log(sid):
+    with db.connect() as c:
+        require(c.execute('SELECT 1 FROM download_jobs WHERE id=?', (sid,)).fetchone(), '下载任务不存在', 404)
+        rows = c.execute('SELECT event,message,created_at FROM download_events WHERE job_id=? ORDER BY id DESC LIMIT 100',
+                         (sid,)).fetchall()
+    return {'job_id': sid, 'events': [dict(row) for row in reversed(rows)]}
 
 
 def recover():
@@ -232,6 +264,7 @@ def tick():
             time.sleep(wait)
         _last_request_at = time.monotonic()
         logs.event('download.start', job_id=sid)
+        _record(sid, 'running', '采集任务开始')
         raw = request('/download', dict(url=row['url']))
         try:
             text = raw.decode('utf-8-sig')
@@ -250,6 +283,7 @@ def tick():
             c.execute("UPDATE download_jobs SET status='saved',message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=?",
                       ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid))
         logs.event('download.saved', job_id=sid)
+        _record(sid, 'saved', 'TXT 已校验并保存到云盘')
         return True
     except (cloud.Unavailable, drive.DriveError) as exc:
         # An uncertain Drive commit closes the store. Reconnect runs recover().
@@ -260,6 +294,7 @@ def tick():
             except (cloud.Unavailable, drive.DriveError):
                 pass
         logs.event('download.save_failed', error=exc, job_id=sid)
+        _record(sid, 'save_failed', '云盘保存未确认，请检查后重试')
         return False
     except Exception as exc:
         if sid:
@@ -271,6 +306,7 @@ def tick():
             except (cloud.Unavailable, drive.DriveError):
                 pass
             logs.event('download.failed', error=exc, job_id=sid)
+            _record(sid, 'failed', '采集失败，可修复后重试')
         return False
     finally:
         if task:
@@ -307,6 +343,8 @@ def handle(handler, method, path):
     if path == base and method == 'POST':
         return submit(handler.body())
     parts = path[len(base):].strip('/').split('/')
+    if method == 'GET' and len(parts) == 2 and parts[1] == 'log':
+        return job_log(parts[0])
     if method == 'POST' and len(parts) == 2:
         return action(*parts)
     require(False, '没有这个下载接口', 404)
