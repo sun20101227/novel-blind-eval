@@ -24,6 +24,45 @@ class Conflict(DriveError):
     pass
 
 
+def http_error(status, body):
+    """Translate only known Google error codes; never expose raw provider text."""
+    reasons = set()
+    try:
+        payload = json.loads(body)
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(error, str):
+            reasons.add(error)
+        elif isinstance(error, dict):
+            for item in error.get("errors", []) + error.get("details", []):
+                if isinstance(item, dict) and isinstance(item.get("reason"), str):
+                    reasons.add(item["reason"])
+    except (ValueError, TypeError):
+        pass
+    if status == 412:
+        return Conflict("云盘数据已被其他实例修改，请重新连接；不要同时运行两台服务器")
+    if reasons & {"accessNotConfigured", "SERVICE_DISABLED", "API_DISABLED"}:
+        return DriveError("此 OAuth 客户端所属的 Google Cloud 项目未启用 Google Drive API，或 API 已被停用。请在同一项目启用 Google Drive API，等几分钟后点击「重新连接云盘」；不必重复授权。")
+    if reasons & {"invalid_client", "unauthorized_client", "deleted_client"}:
+        return DriveError("Google OAuth 客户端配置无效。请核对同一个 Web 应用的 Client ID 和 Client Secret，保存新凭据后重新授权。")
+    if "redirect_uri_mismatch" in reasons:
+        return DriveError("Google OAuth 回调地址不匹配。请在 Google 控制台登记系统设置显示的完整回调地址，然后重新授权。")
+    if "invalid_grant" in reasons:
+        return DriveError("Google 授权码或刷新令牌已失效，请重新授权；测试状态的 OAuth 应用可能在 7 天后失去离线授权。")
+    if reasons & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "appNotAuthorizedToFile", "insufficientFilePermissions"}:
+        return DriveError("Google 未授予所需的云盘文件权限。请使用拥有工作目录的账号重新授权，并勾选允许管理此应用创建的文件。")
+    if "storageQuotaExceeded" in reasons:
+        return DriveError("个人 Google Drive 存储空间不足。请释放云盘空间后点击「重新连接云盘」。")
+    if status == 429 or reasons & {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "QUOTA_EXCEEDED"}:
+        return DriveError("Google Drive API 请求额度已达上限，请稍后重新连接，或在 Google Cloud 控制台检查配额。")
+    if status == 401:
+        return DriveError("Google 拒绝了访问凭据（HTTP 401），请在网页重新授权。")
+    if status == 403:
+        return DriveError("Google 拒绝了云盘访问（HTTP 403）。请检查 OAuth 客户端所在项目是否启用 Drive API，以及账号和文件权限。")
+    if status == 404:
+        return DriveError("云盘文件不存在或当前 Google 账号无权访问")
+    return DriveError(f"Google 服务返回 HTTP {status}，本次操作未确认成功；请稍后重试。")
+
+
 def request(url, *, method="GET", data=None, headers=None, limit=MAX_FILE):
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
@@ -33,15 +72,12 @@ def request(url, *, method="GET", data=None, headers=None, limit=MAX_FILE):
                 raise DriveError("云盘文件超过当前内存存储上限（128 MiB）")
             return body, dict(r.headers)
     except urllib.error.HTTPError as e:
-        code = e.code
-        e.close()
-        if code == 412:
-            raise Conflict("云盘数据已被其他实例修改，请重新连接；不要同时运行两台服务器") from None
-        if code in (401, 403):
-            raise DriveError("Google 授权失效或没有权限，请在网页重新授权") from None
-        if code == 404:
-            raise DriveError("云盘文件不存在或当前 Google 账号无权访问") from None
-        raise DriveError(f"Google 服务返回 {code}，本次操作未确认成功") from None
+        with e:
+            try:
+                body = e.read(16 * 1024)
+            except OSError:
+                body = b""
+        raise http_error(e.code, body) from None
     except (OSError, TimeoutError):
         raise DriveError("无法连接 Google，稍后在网页重试") from None
 
@@ -50,8 +86,11 @@ def token_exchange(values):
     data, _ = request("https://oauth2.googleapis.com/token", method="POST",
                       data=urllib.parse.urlencode(values).encode(),
                       headers={"Content-Type": "application/x-www-form-urlencoded"}, limit=1024 * 1024)
-    result = json.loads(data)
-    if not result.get("access_token"):
+    try:
+        result = json.loads(data)
+    except ValueError:
+        raise DriveError("Google 返回的令牌响应无法解析，请稍后重新授权或连接") from None
+    if not isinstance(result, dict) or not isinstance(result.get("access_token"), str) or not result["access_token"]:
         raise DriveError("Google 未返回访问令牌，请重新授权")
     return result
 
@@ -79,16 +118,28 @@ class OAuth:
             code_challenge_method="S256"))
         return url, browser
 
-    def finish(self, state, code, browser):
+    def finish(self, state, code, browser, error=""):
         with self.lock:
             pending = self.pending.pop(state, None)
-        if not pending or pending["expires"] < time.monotonic() or not secrets.compare_digest(pending["browser"], browser):
-            raise DriveError("授权会话已过期或不属于这个浏览器，请重新点击授权")
+        if not pending or pending["expires"] < time.monotonic():
+            raise DriveError("授权会话已过期、已使用或服务器已重启。请返回系统设置重新授权，并在 10 分钟内完成；多实例部署需让授权请求和回调到达同一实例。")
+        if not browser or not secrets.compare_digest(pending["browser"], browser):
+            raise DriveError("授权浏览器校验失败。请允许本站 Cookie，使用系统设置中回调地址对应的同一域名和同一浏览器重新授权。")
+        if error == "access_denied":
+            raise DriveError("Google 授权未获允许，请重新授权并允许此应用访问它创建的云盘文件；组织账号还需检查管理员的访问限制。")
+        if error:
+            raise DriveError("Google 未完成授权，请检查 OAuth 应用配置和账号访问限制后重试。")
+        if not code:
+            raise DriveError("Google 回调缺少授权码，请从系统设置重新开始授权。")
         result = token_exchange(dict(client_id=pending["client_id"], client_secret=pending["client_secret"],
                                      redirect_uri=pending["redirect_uri"], code=code,
                                      code_verifier=pending["verifier"], grant_type="authorization_code"))
-        if SCOPE not in result.get("scope", "").split() or not result.get("refresh_token"):
-            raise DriveError("需要允许此应用管理它创建的云盘文件，并取得离线授权")
+        # RFC 6749 section 5.1 allows omission when the granted scope is unchanged.
+        scope = result.get("scope", SCOPE)
+        if not isinstance(scope, str) or SCOPE not in scope.split():
+            raise DriveError("未取得云盘文件权限，请重新授权并勾选允许管理此应用创建的文件。")
+        if not isinstance(result.get("refresh_token"), str) or not result["refresh_token"]:
+            raise DriveError("Google 未返回离线授权凭据，请重新授权；若仍失败，请在 Google 账号中移除此应用的授权后重新连接。")
         return dict(google_client_id=pending["client_id"], google_client_secret=pending["client_secret"],
                     google_refresh_token=result["refresh_token"])
 
@@ -109,6 +160,8 @@ class Client:
     def call(self, path, *, method="GET", data=None, headers=None):
         with self.lock:
             if time.monotonic() >= self.expires:
+                if not all(self.auth.get(key) for key in ("google_client_id", "google_client_secret", "google_refresh_token")):
+                    raise DriveError("尚未保存完整的 Google 授权凭据，请先点击「授权 / 重新授权 Google」完成授权。")
                 result = token_exchange(dict(client_id=self.auth.get("google_client_id", ""),
                                              client_secret=self.auth.get("google_client_secret", ""),
                                              refresh_token=self.auth.get("google_refresh_token", ""), grant_type="refresh_token"))

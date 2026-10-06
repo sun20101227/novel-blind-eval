@@ -17,7 +17,7 @@ function showSection(name){
 }
 
 function renderStorage(s){
-  $("#connectionBadge").textContent=s.backend==="local"?"本地演示":s.ready?"已连接":"等待连接";
+  $("#connectionBadge").textContent=s.backend==="local"?"本地演示":s.ready?"已连接":s.authorized?"凭据已保存 · 未连接":"尚未保存授权";
   $("#connectionBadge").dataset.ready=String(s.ready && s.backend!=="local");
   $("#storageStatus").textContent = s.backend === "local" ? "当前为本地演示 / 兼容模式。正式部署请启用 Drive 模式。" :
     `${s.ready ? "已与云盘同步 · 每次修改立即保存" : "已暂停："+(s.error || "正在维护")}\n${((s.bytes||0)/1024/1024).toFixed(2)} MiB${s.saved_at ? " · 最近确认保存 "+new Date(s.saved_at).toLocaleString() : ""}${s.backup_error ? "\n"+s.backup_error : ""}`;
@@ -28,7 +28,7 @@ async function load(){
   $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=false;
   const s=current.storage;
   renderStorage(s);
-  $(".connection-details").open=!s.authorized;
+  $(".connection-details").open=!s.ready;
   document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=el.dataset.section!=="storage" && (s.backend==="local" || !(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
   const active=$("[data-section][aria-current]");if(active?.disabled)showSection("storage");
   $("#driveLink").replaceChildren();

@@ -75,7 +75,11 @@ class Store:
             if self.memory is not None and not self.error:
                 if self.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
                     raise Unavailable("请等生成或导入任务结束再重新连接")
-            data = client.open()
+            try:
+                data = client.open()
+            except drive.DriveError as exc:
+                self.error = str(exc)
+                raise
             self.client = client
             try:
                 memory = self.database(data)
@@ -94,9 +98,9 @@ class Store:
                     c.execute("UPDATE jobs SET status='interrupted', message='服务重启，任务已中断，请在网页重新发起' WHERE status='running'")
                 settings.apply()
                 clear_caches()
-            except Exception:
-                self.error = "加载云盘数据失败，请重新连接或检查备份"
-                raise
+            except Exception as exc:
+                self.error = str(exc) if isinstance(exc, (drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
+                raise Unavailable(self.error) from None
 
     def connect(self):
         self.lock.acquire()
@@ -115,9 +119,11 @@ class Store:
             return
         try:
             self.client.save_primary(data)
-        except Exception:
+        except Exception as exc:
             self.restore_memory()
             self.error = "云盘保存未确认成功，读写已暂停；请点击重新连接核对云端状态"
+            if isinstance(exc, drive.DriveError):
+                self.error += "。" + str(exc)
             raise Unavailable(self.error) from None
         self.durable = data
         self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -325,5 +331,5 @@ def bootstrap():
                 checked.close()
                 client.save_primary(data)
             store.attach(client)
-        except Exception:
-            store.error = "连接云盘失败，请在系统设置中重试连接或重新授权"
+        except Exception as exc:
+            store.error = str(exc) if isinstance(exc, (drive.DriveError, Unavailable)) else "连接云盘失败，请在系统设置中重试连接或重新授权"
