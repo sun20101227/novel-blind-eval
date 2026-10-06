@@ -143,6 +143,17 @@ class AccountTest(unittest.TestCase):
         visitor = Client(self.base)
         self.assertEqual(visitor.call("POST", "/api/auth/register", {"username": "xuser", "email": "x@example.com", "password": "password123"})[0], 503)
 
+    def test_drive_oauth_setup_stays_in_web_flow(self):
+        self.client.login()
+        self.assertEqual(self.client.call("PUT", "/api/admin/settings", {
+            "DRIVE_CLIENT_ID": "client.apps.googleusercontent.com", "DRIVE_CLIENT_SECRET": "secret"})[0], 200)
+        status, settings = self.client.call("GET", "/api/admin/settings")
+        self.assertEqual(status, 200)
+        self.assertTrue(settings["drive_redirect_uri"].endswith("/api/admin/settings/drive/callback"))
+        status, started = self.client.call("POST", "/api/admin/settings/drive/start", {})
+        self.assertEqual(status, 200)
+        self.assertIn("accounts.google.com/o/oauth2", started["url"])
+
     def test_duplicate_account_and_login_throttling(self):
         self.register()
         self.assertEqual(self.client.call("POST", "/api/auth/register", {"username": "Reader", "email": "other@example.com", "password": "new-password"})[0], 409)

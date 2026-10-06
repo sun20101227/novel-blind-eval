@@ -258,6 +258,26 @@ class ArchiveTest(Base):
             self.assertIn("docker compose", update.status()["docker_note"])
 
 
+class ReleaseChannelTest(Base):
+    def test_archive_install_follows_server_release(self):
+        old = "a" * 40
+        new = "b" * 40
+        update._write_manifest(dict(sha=old, date="2026-10-01T00:00:00Z", message="旧版", ref="server-v1.0.0",
+                                    channel="release", files=[]))
+        with patch.object(config, "UPDATE_CHANNEL", "release"), patch.object(config, "UPDATE_RELEASE_PREFIX", "server-v"), \
+             patch.object(update, "_api", side_effect=lambda path, raw=False: {
+                 "/repos/o/r/releases?per_page=100": [{"tag_name": "server-v1.0.1", "name": "server-v1.0.1",
+                                                         "published_at": "2026-10-02T00:00:00Z", "html_url": "https://example/release"}],
+                 "/repos/o/r/commits/server-v1.0.1": {"sha": new, "commit": {"committer": {"date": "2026-10-02T00:00:00Z"},
+                                                                            "author": {"name": "release-bot"}, "message": "服务器版"}},
+                 f"/repos/o/r/compare/{old}...{new}": {"status": "ahead", "commits": []},
+             }[path]):
+            result = update.check()
+        self.assertEqual(result["channel"], "release")
+        self.assertEqual(result["status"], "behind")
+        self.assertEqual(result["latest"]["ref"], "server-v1.0.1")
+
+
 @unittest.skipUnless(shutil.which("git"), "没有 git")
 class GitTest(Base):
     def git(self, cwd, *args):

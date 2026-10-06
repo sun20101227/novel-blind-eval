@@ -11,13 +11,15 @@ SQLite 自动建立用户、验证码、会话、集成配置等表，无需额�
 
 管理员可在账户页停用/启用读者；停用立即撤销其登录会话，历史投票保留。读者身份绑定数据库账号，换浏览器登录也沿用同一身份。原来匿名读者的历史票保留，但不会依据旧匿名 Cookie 自动转给新账号。修改密码会退出所有设备。设置中的密码和令牌不会通过读取接口返回；空着保存表示保持原值。
 
-## 授权个人 Google Drive
+## 在网页授权个人 Google Drive
 
-1. 在 Google Cloud 创建项目，启用 **Google Drive API**，配置 OAuth 同意屏幕并创建“桌面应用”客户端，下载客户端 JSON（例如 `client_secret.json`）。
-2. 在自己的电脑上运行 `python tools/authorize_drive.py --client-file client_secret.json`。仅这一项 Google 账户授权使用系统浏览器；Google 禁止在应用内嵌浏览器中进行 OAuth 授权，日常软件操作仍在主窗口内。[Google 桌面 OAuth 文档](https://developers.google.com/identity/protocols/oauth2/native-app)。
-3. 工具使用本机回调、state 和 PKCE，申请 `drive.file` 权限，只管理本应用创建的文件。授权后自动创建“人味擂台训练成果”文件夹，将四项 `DRIVE_*` 写入本机 `drive-credentials.env`，不向终端打印令牌。
-4. 将四项填到管理员设置页并保存，点“检查云盘文件夹”。使用工具创建的文件夹 ID，不要换成未经本应用授权的任意旧文件夹。
-5. 若训练在单独的 GPU 服务器运行，把这四项同时加入那台机器仓库根目录的 `.env`。网页配置只对运行同一数据库的机器生效，不会把凭据自动发送到其他机器。
+1. 在 Google Cloud 创建项目并启用 **Google Drive API**，配置 OAuth consent screen，创建 **Web application** 类型的 OAuth Client。服务器不需要下载 JSON，也不需要运行项目命令。[Google Web Server OAuth 文档](https://developers.google.com/identity/protocols/oauth2/web-server)
+2. 登录服务器网页，用 `admin` 打开“邮件与云盘设置”，先填写 Client ID 和 Client Secret 并保存。页面会显示本服务器的回调地址，把它复制到 Google Cloud 的 Authorized redirect URIs 后保存。
+3. 回到设置页点击“连接 Google Drive”，在 Google 页面登录个人账号并允许访问。回调、令牌交换、账号显示和「人味擂台训练成果」文件夹创建都会自动完成。
+4. 连接成功后，Refresh Token 和文件夹 ID 保存在 SQLite 的集成设置表中，页面不会显示秘密值；训练脚本会自动读取同一数据库配置。你不需要登录服务器、运行授权命令、填写数据库或手工输入文件夹 ID。
+5. 如果训练在另一台独立 GPU 服务器运行，它使用的是另一份配置；需要在那台机器的网页上重新连接同一个 Google 账号，或由管理员以安全方式配置它。网站不会把云盘凭据通过普通读者接口返回。
+
+OAuth 只申请 `drive.file`，程序只能管理自己创建的训练成果文件。服务器必须通过稳定域名访问；本地临时测试也可以用 `http://127.0.0.1:8000`，但这个精确地址必须加入 Google Cloud 的回调白名单。Google 授权页面会在系统浏览器中打开，这是 Google OAuth 的要求；网站其余操作仍在服务器网页内完成。
 
 OAuth 同意屏幕处于 External / Testing 时，Drive 授权的 refresh token 通常 7 天过期；长期自动上传前需按 Google 的流程改为 Production，并重新授权。令牌仍可能因用户撤销或其他 Google 策略失效；失败时程序保留未确认上传的成果。[Google token 有效期说明](https://developers.google.com/identity/protocols/oauth2#expiration)。
 

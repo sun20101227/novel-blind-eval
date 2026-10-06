@@ -115,6 +115,8 @@ CONT_MAX_CHARS = env_int("CONT_MAX_CHARS", 5000)    # 续写模式：AI 按真�
 # GitHub → Settings → Developer settings → Fine-grained tokens，只选这个仓库，权限 Contents: Read-only
 UPDATE_REPO = env("UPDATE_REPO", "sun20101227/novel-blind-eval")   # GitHub 上的“所有者/仓库名”
 UPDATE_BRANCH = env("UPDATE_BRANCH", "main")
+UPDATE_CHANNEL = env("UPDATE_CHANNEL", "branch")       # branch = main 分支；release = server-v* Release
+UPDATE_RELEASE_PREFIX = env("UPDATE_RELEASE_PREFIX", "server-v")
 GITHUB_TOKEN = env("GITHUB_TOKEN", "")              # 也可以在管理页里填（存在数据目录的 .github_token，优先用它）
 UPDATE_API = env("UPDATE_API", "https://api.github.com")
 UPDATE_GIT_URL = env("UPDATE_GIT_URL", "")          # git 克隆的安装从哪里拉；空 = 有令牌时用 https://github.com/<UPDATE_REPO>.git，没有就用 origin

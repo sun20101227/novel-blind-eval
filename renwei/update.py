@@ -1,8 +1,8 @@
 """网页端更新：管理页「从 GitHub 更新」拉新版本，自检通过后替换代码、自动重启。
 
 两种安装方式，自动判断：
-- git 克隆（Linux 服务器的常规部署）：git fetch，只做快进合并。服务器上改过代码、或者和 GitHub 分叉了，就不更新。
-- 压缩包（Windows 版，或者不用 git 的安装）：从 GitHub 下载这个版本的源码包，只替换代码文件；
+- git 克隆：git fetch，只做快进合并，跟随 UPDATE_BRANCH。服务器上改过代码、或者和 GitHub 分叉了，就不更新。
+- Release 压缩包：默认只看 UPDATE_RELEASE_PREFIX 开头的 GitHub Release，只替换代码文件；
   .env、数据目录和自己加的文件都不动。替换前把要覆盖、删除的旧文件备份一份，可以一键回到上一版。
 在 Docker 里不做网页更新：代码打包在镜像里，重建容器就回到镜像的版本。
 
@@ -92,6 +92,14 @@ def _dir():
 def _repo():
     need(re.fullmatch(r"[\w.-]+/[\w.-]+", config.UPDATE_REPO or ""), f"UPDATE_REPO 应该是“所有者/仓库名”，现在是：{config.UPDATE_REPO}")
     return config.UPDATE_REPO
+
+
+def _channel():
+    """Release archives follow server-v* releases; git installs follow a branch."""
+    if mode() == "git":
+        return "branch"
+    need(config.UPDATE_CHANNEL in ("branch", "release"), "UPDATE_CHANNEL 只能是 branch 或 release")
+    return config.UPDATE_CHANNEL
 
 
 # ------------------------------------------------------------ 令牌
@@ -240,14 +248,26 @@ def _api_error(e):
     if e.code == 403 and e.headers.get("X-RateLimit-Remaining") == "0":
         return "GitHub 接口的调用次数用完了，过一会儿再试"
     if e.code in (403, 404):
-        return (f"在 GitHub 上找不到仓库 {config.UPDATE_REPO} 的分支 {config.UPDATE_BRANCH}。仓库是私有的，"
-                "要填一个有这个仓库读取权限（Contents: Read-only）的令牌；也可能是 UPDATE_REPO / UPDATE_BRANCH 写错了")
+        return (f"在 GitHub 上找不到仓库 {config.UPDATE_REPO} 的更新源。仓库是私有的，"
+                "要填一个有这个仓库读取权限（Contents: Read-only）的令牌；也可能是 UPDATE_REPO、分支或 Release 前缀写错了")
     return f"GitHub 返回了错误 {e.code}"
 
 
 def _commit(c):
     return dict(sha=c["sha"], date=c["commit"]["committer"]["date"], author=c["commit"]["author"]["name"],
                 message=c["commit"]["message"].split("\n", 1)[0])
+
+
+def _latest_release():
+    releases = _api(f"/repos/{_repo()}/releases?per_page=100")
+    candidates = [r for r in releases if not r.get("draft") and not r.get("prerelease") and
+                  str(r.get("tag_name", "")).startswith(config.UPDATE_RELEASE_PREFIX)]
+    need(candidates, f"GitHub 上还没有 {config.UPDATE_RELEASE_PREFIX} 开头的服务器 Release")
+    release = max(candidates, key=lambda r: r.get("published_at") or r.get("created_at") or "")
+    tag = release["tag_name"]
+    latest = _commit(_api(f"/repos/{_repo()}/commits/{urllib.parse.quote(tag, safe='')}"))
+    latest.update(ref=tag, release=release.get("name") or tag, release_url=release.get("html_url", ""))
+    return latest
 
 
 # ------------------------------------------------------------ 检查
@@ -267,7 +287,9 @@ def check():
         status = ("up_to_date" if sha == cur["sha"] else "behind" if _is_ancestor(cur["sha"], sha)
                   else "ahead" if _is_ancestor(sha, cur["sha"]) else "diverged")
     else:
-        latest = _commit(_api(f"/repos/{_repo()}/commits/{urllib.parse.quote(config.UPDATE_BRANCH, safe='')}"))
+        channel = _channel()
+        latest = (_latest_release() if channel == "release" else
+                  _commit(_api(f"/repos/{_repo()}/commits/{urllib.parse.quote(config.UPDATE_BRANCH, safe='')}")))
         commits, status = [], "unknown"
         if cur["sha"] == latest["sha"]:
             status = "up_to_date"
@@ -278,7 +300,8 @@ def check():
                 commits = [_commit(c) for c in cmp.get("commits", [])]
             except UpdateError:
                 status = "unknown"              # 当前版本在 GitHub 上找不到（比如从没推送的提交打的包）
-    return dict(mode=m, current=cur, latest=latest, status=status, commits=commits[-200:], n_commits=len(commits),
+    return dict(mode=m, channel=_channel() if m != "docker" else "docker", current=cur, latest=latest, status=status,
+                commits=commits[-200:], n_commits=len(commits),
                 dirty=dirty, can_update=status in ("behind", "unknown") and not dirty)
 
 
@@ -336,7 +359,7 @@ def _apply(skip_tests=False):
     with tempfile.TemporaryDirectory(dir=_dir()) as tmp:
         stage = Path(tmp) / "app"
         _step(f"下载新版本 {new['sha'][:7]}（{new['message']}）")
-        files = _download(new["sha"], stage, m)
+        files = _download(new["sha"], stage, m, new.get("ref"))
         _step("自检：编译全部代码")
         _compile_all(stage)
         if skip_tests:
@@ -434,7 +457,7 @@ def _rel(name, strip_top=False):
     return None if parts[0] == "data" or rel in PROTECTED else rel
 
 
-def _download(sha, stage, m):
+def _download(sha, stage, m, ref=None):
     stage.mkdir(parents=True)
     files = []
     if m == "git":
@@ -449,7 +472,7 @@ def _download(sha, stage, m):
         err = p.stderr.read().decode("utf-8", "replace")
         need(p.wait() == 0, _git_error(err), 502)
     else:
-        data = _api(f"/repos/{_repo()}/zipball/{sha}", raw=True)
+        data = _api(f"/repos/{_repo()}/zipball/{urllib.parse.quote(ref or sha, safe='')}", raw=True)
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for zi in z.infolist():
                 mode_bits = zi.external_attr >> 16
@@ -527,7 +550,8 @@ def _install(stage, files, new, old_sha):
             os.chmod(dst, os.stat(dst).st_mode | 0o111)
     for rel in remove:
         (ROOT / rel).unlink(missing_ok=True)
-    _write_manifest(dict(sha=new["sha"], date=new["date"], message=new["message"], ref=config.UPDATE_BRANCH,
+    _write_manifest(dict(sha=new["sha"], date=new["date"], message=new["message"],
+                         ref=new.get("ref", config.UPDATE_BRANCH), channel=_channel(),
                          installed_at=db.now(), files=sorted(new_files)))
     for d in sorted(_dir().glob("backup-*"))[:-KEEP_BACKUPS]:
         shutil.rmtree(d, ignore_errors=True)
@@ -540,7 +564,9 @@ def status():
     tok, src = token()
     m = mode()
     job = {k: _job.get(k) for k in ("action", "running", "steps", "error", "restarting", "note", "result")} if _job else {}
-    return dict(mode=m, supervised=supervised(), repo=config.UPDATE_REPO, branch=config.UPDATE_BRANCH, root=str(ROOT),
+    return dict(mode=m, supervised=supervised(), repo=config.UPDATE_REPO, branch=config.UPDATE_BRANCH,
+                channel=_channel() if m != "docker" else "docker", release_prefix=config.UPDATE_RELEASE_PREFIX,
+                root=str(ROOT),
                 token=dict(set=bool(tok), source=src, hint=("…" + tok[-4:]) if tok else ""),
                 current=current() if m != "docker" else {}, job=job, last=_last(),
                 rollback=_rollback_info(), docker_note=DOCKER_MSG if m == "docker" else "")

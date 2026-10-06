@@ -51,7 +51,7 @@ def main():
 
         files = sorted(p.relative_to(stage).as_posix() for p in stage.rglob("*") if p.is_file())
         (stage / MANIFEST).write_text(json.dumps({
-            "sha": sha, "date": date, "message": message, "ref": "main",
+            "sha": sha, "date": date, "message": message, "ref": label, "channel": "release",
             "installed_at": "", "files": files,
         }, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 

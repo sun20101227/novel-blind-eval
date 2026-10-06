@@ -11,7 +11,7 @@ import uuid
 from collections import defaultdict
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
 from . import arena, auth, config, db, integrations, llm, stats, textutil
 
@@ -163,6 +163,18 @@ class Handler(BaseHTTPRequestHandler):
                         if name in ("admin.html", "update.html", "settings.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     return self.static(name)
+                if method == "GET" and path == "/api/admin/settings/drive/callback":
+                    need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
+                    try:
+                        self.admin(c, method, ["settings", "drive", "callback"], parse_qs(url.query))
+                        target = "/settings?drive=connected"
+                    except ApiError as e:
+                        target = "/settings?drive=error&message=" + quote(e.msg[:200], safe="")
+                    self.send_response(302)
+                    self.send_header("Location", target)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 need(path.startswith("/api/"), "找不到这个页面", 404)
                 need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
                 if method != "GET":
@@ -475,13 +487,38 @@ class Handler(BaseHTTPRequestHandler):
         return self._dataset(c, only_retired=True)
 
     # ------------------------------------------------------------ 管理接口
+    def drive_redirect_uri(self):
+        """The exact Google OAuth callback URL for the address the admin opened."""
+        scheme = self.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip() if config.TRUST_PROXY else "http"
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",", 1)[0].strip()
+        need(scheme in ("http", "https") and host and re.fullmatch(r"[A-Za-z0-9.:[\]-]+", host),
+             "无法确定网站地址，请通过域名访问后再连接 Google Drive")
+        return f"{scheme}://{host}/api/admin/settings/drive/callback"
+
     def admin(self, c, method, parts, q):
         b = self.body() if method in ("POST", "PUT") else {}
         if parts == ["settings"]:
             if method == "GET":
-                return integrations.public(c)
+                out = integrations.public(c)
+                out["drive_redirect_uri"] = self.drive_redirect_uri()
+                return out
             if method == "PUT":
                 return integrations.save(c, b)
+        if parts == ["settings", "drive", "start"] and method == "POST":
+            from . import drive_oauth
+            try:
+                return drive_oauth.begin(c, integrations.settings(c), self.drive_redirect_uri())
+            except drive_oauth.OAuthError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["settings", "drive", "callback"] and method == "GET":
+            from . import drive_oauth
+            try:
+                return drive_oauth.finish(c, integrations.settings(c), q, self.drive_redirect_uri())
+            except drive_oauth.OAuthError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["settings", "drive", "disconnect"] and method == "POST":
+            from . import drive_oauth
+            return drive_oauth.disconnect(c)
         if parts == ["settings", "mail-test"] and method == "POST":
             email = str(b.get("email", "")).strip()
             need(len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email), "请输入有效邮箱")

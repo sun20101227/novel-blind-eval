@@ -116,6 +116,13 @@ if [ ! -f .env ]; then
   ADMIN=$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')
   sed -i -e "s|^ADMIN_TOKEN=.*|ADMIN_TOKEN=$ADMIN|" -e "s|^PORT=.*|PORT=$PORT|" .env
 fi
+if [ -n "$SOURCE_DIR" ]; then
+  if grep -q '^UPDATE_CHANNEL=' .env; then
+    sed -i 's|^UPDATE_CHANNEL=.*|UPDATE_CHANNEL=release|' .env
+  else
+    printf '\nUPDATE_CHANNEL=release\nUPDATE_RELEASE_PREFIX=server-v\n' >> .env
+  fi
+fi
 PORT=$(sed -n 's/^PORT=//p' .env | head -1)
 PORT=${PORT:-8000}
 

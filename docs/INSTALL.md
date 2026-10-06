@@ -24,21 +24,21 @@ Linux 原生安装和 Windows 客户端使用同一套 Python 网站代码。Win
 
 ### 方式 A：安装指定服务器 Release
 
-服务器 Release 是推荐的首次安装方式，版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.0` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
+服务器 Release 是推荐的首次安装方式，版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.1` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
 
 ```bash
 read -rsp 'GitHub 只读令牌：' GH_TOKEN; echo
-VERSION=server-v1.0.0
-ASSET=renwei-server-v1.0.0.tar.gz
+VERSION=server-v1.0.1
+ASSET=renwei-server-v1.0.1.tar.gz
 curl -fL \
   -H "Authorization: Bearer $GH_TOKEN" \
   -H 'Accept: application/octet-stream' \
   "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/$ASSET" \
   -o "/tmp/$ASSET"
 tar -xzf "/tmp/$ASSET" -C /tmp
-sudo env GITHUB_TOKEN="$GH_TOKEN" SOURCE_DIR="/tmp/renwei-server-v1.0.0" \
-  bash "/tmp/renwei-server-v1.0.0/deploy/install.sh"
-rm -rf "/tmp/$ASSET" /tmp/renwei-server-v1.0.0
+sudo env GITHUB_TOKEN="$GH_TOKEN" SOURCE_DIR="/tmp/renwei-server-v1.0.1" \
+  bash "/tmp/renwei-server-v1.0.1/deploy/install.sh"
+rm -rf "/tmp/$ASSET" /tmp/renwei-server-v1.0.1
 unset GH_TOKEN
 ```
 
@@ -152,9 +152,9 @@ sudo ufw allow 443/tcp
 sudo ufw delete allow 8000/tcp 2>/dev/null || true
 ```
 
-### 从网页更新私有仓库
+### 从网页更新服务器
 
-原生 Linux 安装会被识别为 git 安装。管理员登录后进入“版本更新”：
+Release 安装会固定跟踪 `server-v*` 服务器 Release；从私有仓库一键安装的 git 版本会跟踪 `.env` 中的 `UPDATE_BRANCH`。管理员登录后进入“版本更新”：
 
 1. 点击“检查有没有新版本”；
 2. 确认提交记录；
@@ -168,7 +168,7 @@ sudo ufw delete allow 8000/tcp 2>/dev/null || true
 sudo journalctl -u renwei -n 100 --no-pager
 ```
 
-服务器上有人直接改过代码时，git 安全检查会拒绝快进更新。保留修改就先备份；确认不要保留本地改动后再执行：
+服务器上有人直接改过代码时，git 安装的安全检查会拒绝快进更新。保留修改就先备份；确认不要保留本地改动后再执行：
 
 ```bash
 sudo -u renwei git -C /opt/renwei-arena status

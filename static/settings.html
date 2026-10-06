@@ -7,17 +7,22 @@
 <label class="f"><span>SMTP 用户名</span><input type="text" name="SMTP_USER" autocomplete="off"></label><label class="f"><span>SMTP 密码</span><input type="password" name="SMTP_PASSWORD" autocomplete="new-password"></label><label class="f"><span>发件人邮箱</span><input type="email" name="SMTP_FROM"></label>
 </section>
 <section class="card"><h2>Google Drive</h2><p class="meta">训练检查点和最终模型上传后会核对文件大小与校验值，成功后清理本地文件。上传中断时保留未确认文件，避免成果丢失。</p>
-<label class="f"><span>目标文件夹 ID</span><input type="text" name="DRIVE_FOLDER_ID" placeholder="授权工具生成的 DRIVE_FOLDER_ID"></label>
+<p class="meta">第一次只需在 Google Cloud 创建一个 OAuth「Web 应用」客户端，把下面显示的回调地址加入 Authorized redirect URIs，然后在这里保存 Client ID 和 Secret，点击连接。之后 Google 登录、授权、文件夹创建和令牌保存都在网页完成，不需要登录服务器或手工改数据库。</p>
 <label class="f"><span>OAuth Client ID</span><input type="text" name="DRIVE_CLIENT_ID" autocomplete="off"></label>
 <label class="f"><span>OAuth Client Secret</span><input type="password" name="DRIVE_CLIENT_SECRET" autocomplete="new-password"></label>
-<label class="f"><span>Refresh Token</span><input type="password" name="DRIVE_REFRESH_TOKEN" autocomplete="new-password"></label>
-<details><summary>如何取得授权</summary><p class="meta">在 Google Cloud 启用 Drive API，创建桌面应用 OAuth 客户端。在你的电脑上运行项目的 <code>python tools/authorize_drive.py --client-file client_secret.json</code>，按提示授权；结果写入本机文件，不会打印令牌。工具会创建「人味擂台训练成果」专用文件夹，只申请访问本应用文件的权限。把文件中的四个 DRIVE_* 配置值填到这里，不要换成任意已有文件夹。</p><p class="meta">若训练在另一台 GPU 服务器运行，需要把相同的 DRIVE_* 配置放入那台机器的 .env。网站保存的设置不会自动传到其他服务器。</p></details>
+<p class="meta">回调地址：<code id="driveRedirect">读取中…</code></p>
+<p id="driveAccount" role="status"></p>
+<div class="row"><button class="ghost" type="button" id="driveConnect">连接 Google Drive</button><button class="ghost" type="button" id="driveDisconnect">断开连接</button></div>
+<p class="meta">连接后程序会在你的个人云盘根目录创建「人味擂台训练成果」文件夹，文件夹 ID 不需要手工填写。</p>
 </section><button class="solid" id="saveBtn">保存设置</button><p id="saveStatus" role="status"></p></form>
 <section class="card"><h2>检查连接</h2><p class="meta">先保存设置，再进行检查。</p><label class="f"><span>接收测试邮件的邮箱</span><input type="email" id="testEmail"></label><div class="row"><button class="ghost" id="mailTest">发送测试邮件</button><button class="ghost" id="driveTest">检查云盘文件夹</button></div><p role="status" id="testStatus"></p></section>
 </main><script src="/static/app.js"></script><script>
 header('/settings');
-async function loadSettings(){const s=await api('/api/admin/settings');for(const [k,v] of Object.entries(s)){const el=document.querySelector(`[name="${k}"]`);if(!el)continue;if(typeof v==='boolean'){el.value='';el.placeholder=v?'已保存，留空保持不变':'尚未设置';}else el.value=v;}}
+async function loadSettings(){const s=await api('/api/admin/settings');window.DRIVE_SETTINGS=s;$('#driveRedirect').textContent=s.drive_redirect_uri||'请使用域名访问网站';$('#driveAccount').textContent=s.DRIVE_ACCOUNT_EMAIL?`已连接：${s.DRIVE_ACCOUNT_EMAIL} · 文件夹已准备好`:'尚未连接 Google Drive';for(const [k,v] of Object.entries(s)){const el=document.querySelector(`[name="${k}"]`);if(!el)continue;if(typeof v==='boolean'){el.value='';el.placeholder=v?'已保存，留空保持不变':'尚未设置';}else el.value=v;}}
 loadSettings().catch(e=>toast(e.message));
 $('#settingsForm').onsubmit=async e=>{e.preventDefault();const b=$('#saveBtn');b.disabled=true;try{await api('/api/admin/settings',{method:'PUT',body:Object.fromEntries(new FormData(e.target))});await loadSettings();$('#saveStatus').textContent='设置已保存，立即生效。';}catch(err){$('#saveStatus').textContent=err.message;}finally{b.disabled=false;}};
+$('#driveConnect').onclick=async()=>{const b=$('#driveConnect');b.disabled=true;try{await api('/api/admin/settings',{method:'PUT',body:Object.fromEntries(new FormData($('#settingsForm')))});const r=await api('/api/admin/settings/drive/start',{method:'POST',body:{}});location.href=r.url;}catch(e){toast(e.message,6000);b.disabled=false;}};
+$('#driveDisconnect').onclick=async()=>{if(!confirm('断开连接？云盘中已有的训练成果不会删除。'))return;const b=$('#driveDisconnect');b.disabled=true;try{await api('/api/admin/settings/drive/disconnect',{method:'POST',body:{}});await loadSettings();}catch(e){toast(e.message);}finally{b.disabled=false;}};
 for(const [id,path] of [['mailTest','mail-test'],['driveTest','drive-test']])$('#'+id).onclick=async()=>{const b=$('#'+id);b.disabled=true;$('#testStatus').textContent='正在检查…';try{const r=await api('/api/admin/settings/'+path,{method:'POST',body:{email:$('#testEmail').value}});$('#testStatus').textContent=id==='mailTest'?'测试邮件已发送。':'已连接文件夹：'+r.name;}catch(e){$('#testStatus').textContent=e.message;}finally{b.disabled=false;}};
+const q=new URLSearchParams(location.search);if(q.get('drive')==='connected')$('#saveStatus').textContent='Google Drive 已连接，训练成果会自动上传。';if(q.get('drive')==='error')$('#saveStatus').textContent=q.get('message')||'Google Drive 连接失败，请重新开始。';
 </script></body></html>

@@ -41,7 +41,7 @@ let ST = null, CHECK = null, polling = false;
 const aapi = api;
 const short = s => s ? s.slice(0, 7) : "—";
 const when = s => s ? s.slice(0, 16).replace("T", " ") : "";
-const MODES = {git: "git 克隆：从 GitHub 拉取，只做快进合并", archive: "压缩包：下载新版本的源码包，只替换代码文件",
+const MODES = {git: "git 克隆：从服务器分支拉取，只做快进合并", archive: "Release/压缩包：只替换代码文件",
                docker: "Docker：不能从网页更新"};
 
 async function load(){
@@ -54,7 +54,7 @@ function render(){
   const c = ST.current || {};
   $("#verCard").innerHTML = `<h2 style="margin-top:0">现在的版本</h2><dl class="kv">
       <dt>版本</dt><dd>${c.sha ? `<b>${short(c.sha)}</b> ${esc(c.message || "")} <span class="meta">${esc(when(c.date))}</span>` : '<span class="meta">不知道（检查一下就能装上最新版）</span>'}</dd>
-      <dt>仓库</dt><dd>${esc(ST.repo)} 的 ${esc(ST.branch)} 分支</dd>
+      <dt>更新源</dt><dd>${ST.channel === 'release' ? `${esc(ST.repo)} 的 <b>${esc(ST.release_prefix)}*</b> Release` : `${esc(ST.repo)} 的 ${esc(ST.branch)} 分支`}</dd>
       <dt>安装方式</dt><dd>${esc(MODES[ST.mode] || ST.mode)}</dd>
       <dt>更新完</dt><dd>${ST.supervised ? '<span class="ok">自动重新启动</span>' :
         '<span class="bad">要手动重新启动</span> <span class="meta">（用 start.sh、START.bat、systemd 或 Windows 版启动器运行，就会自动重启）</span>'}</dd>
@@ -91,7 +91,7 @@ function renderCheck(){
     if(CHECK.dirty && CHECK.dirty.length) html += `<p class="note warn">服务器上改过这些代码文件，先处理掉才能更新：${CHECK.dirty.map(esc).join("、")}</p>`;
     if(CHECK.commits.length) html += `<ol class="commits" reversed>${[...CHECK.commits].reverse().map(x =>
       `<li><b>${short(x.sha)}</b> ${esc(x.message)} <span class="meta">${esc(when(x.date))} · ${esc(x.author || "")}</span></li>`).join("")}</ol>`;
-    if(CHECK.can_update) html += `<div class="btns"><button class="solid" id="applyBtn" ${busy ? "disabled" : ""}>更新到 ${short(L.sha)}</button>
+    if(CHECK.can_update) html += `<div class="btns"><button class="solid" id="applyBtn" ${busy ? "disabled" : ""}>更新到 ${esc(L.release || short(L.sha))}</button>
       <label class="check meta"><input type="checkbox" id="skipTests"> 跳过测试（不推荐，只在测试本身出问题时用）</label></div>
       <p class="meta" style="margin:.5rem 0 0">会先在临时目录里编译、跑一遍新版本的测试（大约一分钟），通过了才替换代码；替换前会备份数据库。
         .env 和数据目录不会动。更新时网站照常运行，最后重启那几秒打不开。</p>`;

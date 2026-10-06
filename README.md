@@ -175,7 +175,7 @@ python run.py export-train   # 导出训练数据到 train/（后期训练模型
 - **两种安装方式自动识别：** git 克隆的（Linux 服务器）用 git 拉取、只做快进合并，服务器上改过代码就不更新；Windows 版和解压安装的，下载源码包、只替换代码文件，`.env`、数据目录、自己加的文件都不动。
 - **自动重启：** 用 `start.sh`、`START.bat`、systemd 或者 Windows 版启动的，更新完会自动重启（大约几秒打不开）。直接 `python run.py` 运行的，页面会提示手动重启。
 - **回到上一版：** 新版本有问题时，在同一个页面点“回到上一版”（只回退代码，数据不回退）。
-- 默认从 `sun20101227/novel-blind-eval` 的 `main` 分支更新，可以在 `.env` 里用 `UPDATE_REPO`、`UPDATE_BRANCH` 改。
+- 服务器 Release 安装默认只从 `server-v*` Release 更新；从仓库克隆的安装才跟随 `main` 分支。可以在 `.env` 里用 `UPDATE_REPO`、`UPDATE_BRANCH`、`UPDATE_CHANNEL` 和 `UPDATE_RELEASE_PREFIX` 改。
 
 ## 一种“写法”由什么组成
 
