@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.1.1**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
+当前服务器版为 **server-v2.1.2**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.1.1
+NOVEL_BLIND_EVAL_VERSION=server-v2.1.2
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
