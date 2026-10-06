@@ -114,6 +114,11 @@ class Groups(unittest.TestCase):
             models.migrate(c)
             self.assertEqual(c.execute('SELECT COUNT(*) FROM model_profiles').fetchone()[0], n)
             db.set_meta(c, 'requires_models_v2', '1')
+        # Isolate the models capability check from the newer account-store
+        # rollback guard; this synthetic target already supports identities.
+        package = self.root / 'novel_blind_eval'
+        package.mkdir()
+        (package / 'accounts.py').write_text('HOST_IDENTITY_VERSION = 1', encoding='utf-8')
         with self.assertRaisesRegex(ValueError, '恢复点'):
             updater.require_compatible(self.root)
 

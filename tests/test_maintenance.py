@@ -21,7 +21,7 @@ class MaintenanceAccess(unittest.TestCase):
         self.fx.store.error = 'Google Drive 暂时不可用'
         code, login = self.client.login('admin', 'test-token')
         self.assertEqual(code, 200)
-        self.assertTrue(login['maintenance'])
+        self.assertFalse(login['storage_ready'])
         self.assertEqual(self.client.call('GET', '/settings')[0], 200)
         status, result = self.client.call('GET', '/api/admin/system')
         self.assertEqual(status, 200)
@@ -29,10 +29,19 @@ class MaintenanceAccess(unittest.TestCase):
         with patch.object(drive, 'Client', return_value=test_cloud.FakeDrive(self.fx.remote)):
             self.assertEqual(self.client.call('POST', '/api/admin/system/reconnect', {})[0], 200)
         self.assertTrue(self.fx.store.status()['ready'])
-        # Recovery sessions never become business sessions after reconnect.
+        # Full account sessions retain their identity when the business store recovers.
+        self.assertEqual(self.client.call('POST', '/api/admin/system/books', {
+            'name': 'book.txt', 'data': base64.b64encode(b'book').decode()})[0], 200)
+        self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
+
+    def test_legacy_maintenance_cookie_still_has_recovery_only_scope(self):
+        out, raw = maintenance.login({'username': 'admin', 'password': 'test-token'}, 'legacy-recovery')
+        self.client.cookie = 'novel-blind-eval_session=' + raw
+        self.client.csrf = out['csrf']
+        self.assertTrue(self.client.call('GET', '/api/auth/me')[1]['user']['maintenance'])
+        self.assertEqual(self.client.call('GET', '/api/admin/system')[0], 200)
         self.assertEqual(self.client.call('POST', '/api/admin/system/books', {
             'name': 'book.txt', 'data': base64.b64encode(b'book').decode()})[0], 403)
-        self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
 
     def test_wrong_password_is_rejected_during_outage(self):
         self.fx.store.error = 'Google Drive 暂时不可用'

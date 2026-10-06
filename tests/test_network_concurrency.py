@@ -282,10 +282,12 @@ class CloudConcurrencyTest(unittest.TestCase):
                 self.store.restore(confirmed)
         self.assertNotEqual(self.store.durable, confirmed)
         self.assertEqual(self.fixture.remote.data, self.store.durable)
-        self.assertFalse(self.store.error)
+        self.assertTrue(self.store.error)
         self.assertFalse(self.store.read_available)
         with self.assertRaises(cloud.Unavailable):
             db.read()
+        with self.assertRaises(cloud.Unavailable):
+            db.connect()
 
     def test_restore_failure_after_primary_replacement_keeps_reads_paused(self):
         backup = self.store.durable
@@ -300,6 +302,9 @@ class CloudConcurrencyTest(unittest.TestCase):
         self.assertFalse(self.store.read_available)
         with self.assertRaises(cloud.Unavailable):
             db.read()
+
+        with self.assertRaises(cloud.Unavailable):
+            db.connect()
 
     def test_failure_invalidates_open_and_cached_readers(self):
         self.fixture.remote.fail = True

@@ -73,6 +73,11 @@ def revoke(user):
 
 
 def authenticate(c, key):
+    from . import accounts, config
+    if config.STORAGE_BACKEND == 'drive' and not getattr(c, 'account_store', False) and accounts.ready():
+        with accounts.connect() as identity:
+            user = authenticate(identity, key)
+            return dict(user) if user else None
     if not isinstance(key, str) or not re.fullmatch(r'nbe_user_[A-Za-z0-9_-]{43}', key):
         return None
     digest = auth.digest(key)

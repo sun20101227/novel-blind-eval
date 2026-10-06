@@ -1,5 +1,6 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>账户 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head><body>
 <main class="wrap narrow"><p class="eyebrow">YOUR SPACE</p><h1>你的账户</h1><p class="lead" id="identity"></p>
+<p class="note warn" id="storageNotice" role="status" hidden>云盘暂时不可用，阅读、投票和素材操作已暂停。账号已安全保存，你仍可登录、注册和管理密码；云盘恢复后账号会自动同步。</p>
 <section class="card"><h2>素材与个人 API 密钥</h2><p>上传小说、提交文本，查看自己的投稿记录并管理个人上传密钥。</p><a class="ghost" href="/uploads">打开我的上传</a></section>
 <section class="card"><h2>修改密码</h2><p class="meta">修改后所有设备都会退出登录。新管理员使用首次安装的管理口令；迁入的旧默认密码必须在这里更换。</p>
 <form id="passwordForm"><label class="f"><span>当前密码</span><input type="password" id="current" autocomplete="current-password" required maxlength="128"></label><label class="f"><span>新密码</span><input type="password" id="newPassword" autocomplete="new-password" required minlength="8" maxlength="128"></label><button class="solid">保存新密码</button><p role="status" id="status"></p></form></section>
@@ -8,6 +9,7 @@
 <script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header('/account');
+api('/api/config').then(c=>{$('#storageNotice').hidden=c.storage_ready!==false;}).catch(()=>{});
 async function emailAction(action){if(!$('#emailForm').reportValidity())return;const buttons=$('#emailForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#bindEmail').value,current:$('#emailPassword').value,code:$('#bindCode').value}});$('#bindStatus').textContent=r.message||'邮箱已绑定。';}catch(e){$('#bindStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
 $('#sendBind').onclick=()=>emailAction('email-start');
 $('#emailForm').onsubmit=e=>{e.preventDefault();emailAction('email-confirm');};

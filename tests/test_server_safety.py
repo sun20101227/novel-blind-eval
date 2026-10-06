@@ -74,7 +74,7 @@ class SafetyTest(unittest.TestCase):
         try:
             self.assertTrue(entered.wait(2))
             start = time.monotonic()
-            self.assertEqual(self.call('/api/health')[0], 503)
+            self.assertEqual(self.call('/api/health')[0], 200)
             self.assertLess(time.monotonic() - start, 1)
         finally:
             release.set()
@@ -229,7 +229,17 @@ class SafetyTest(unittest.TestCase):
         self.assertTrue(cloud.store.ready())
 
     def test_imported_default_admin_must_change_password(self):
-        self.fixture.store.restore(self.legacy(weak=True))
+        # First migration imports the weak legacy account. An already-migrated
+        # host must instead keep its newer password when restoring old data.
+        from novel_blind_eval import accounts, maintenance
+        candidate = cloud.Store.database(self.legacy(weak=True))
+        candidate.execute("DELETE FROM meta WHERE key='requires_host_accounts'")
+        candidate.commit()
+        legacy = candidate.serialize()
+        candidate.close()
+        accounts.path().unlink()
+        maintenance.path().unlink()  # No previous host identity volume on first migration.
+        self.fixture.store.restore(legacy)
         status, value = self.login('admin')
         self.assertEqual(status, 200)
         self.assertTrue(value['user']['must_change_password'])

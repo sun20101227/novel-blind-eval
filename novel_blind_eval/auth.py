@@ -97,6 +97,10 @@ def user_info(user):
 
 
 def session(c, token):
+    if config.STORAGE_BACKEND == 'drive' and not getattr(c, 'account_store', False):
+        from . import accounts
+        if accounts.ready():
+            return accounts.session(token)
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token or ""):
         return None
     return c.execute("SELECT u.*, s.csrf FROM sessions s JOIN users u ON u.id=s.user_id "
@@ -169,11 +173,13 @@ def send_code(c, user):
     mail_settings, user = settings(c), dict(user)
     from .mail_templates import render
     subject, content = render(mail_settings, user["username"], code, "注册验证")
+    from . import accounts
+    connect = accounts.connect if getattr(c, 'account_store', False) else db.connect
     def deliver():
         try:
             send_mail(mail_settings, user["email"], subject, content)
         except AuthError:
-            with db.connect() as target, db.tx(target):
+            with connect() as target, db.tx(target):
                 target.execute("DELETE FROM email_codes WHERE user_id=? AND digest=?", (user["id"], hashed))
             raise
     return deliver
