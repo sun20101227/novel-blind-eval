@@ -17,6 +17,7 @@
 | codex/server-v2.5.003-network | 云端 checkpoint 抢占修复、网络并发测试 | 待总控验证 | Codex |
 | codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |
 | codex/human-ai-arena | 新增人工片段 vs AI 擂台模式；隔离内部样本，不进入普通擂台、排行榜、训练集和公开导出 | `python -m compileall -q novel_blind_eval` 通过；`python tests\\test_api.py` 17 项通过；Python 全量 291 项中 290 通过、1 项云端导入测试因 KeyError 失败，待总控复核 | Codex |
+| codex/human-ai-arena | 完成收尾（ea3415b）：完整人工片段与 AI 对照、连续对战/失败重试、私有样本和批量生成隔离；已合并 server-v2.6.2 主线 | 本行替代上次测试状态：Python 全量 300 项（299 通过、1 跳过），Node 34 项全通过，API 17 项通过；compileall 与 diff --check 通过；未调用真实模型 | Codex |
 
 ## 发版记录
 
