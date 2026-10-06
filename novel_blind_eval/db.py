@@ -186,6 +186,8 @@ SCHEMA += "\n".join(
 from .experiments import SCHEMA as EXPERIMENT_SCHEMA
 SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
+# Imported lazily below to avoid importing the worker while schema modules load.
+
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
     ("variants", "workflow", "TEXT DEFAULT 'classic'"),
@@ -252,6 +254,8 @@ def connect():
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        from .automation import SCHEMA as AUTOMATION_SCHEMA
+        c.executescript(AUTOMATION_SCHEMA)
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")

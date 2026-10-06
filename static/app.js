@@ -32,6 +32,9 @@ async function api(path, opts = {}){
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
     path += (path.includes('?') ? '&' : '?') + 'batch_id=' + batch;
+  const autoQuery = new URLSearchParams(location.search), automationId = autoQuery.get('automation_id');
+  if(automationId && /^[0-9a-f]{32}$/.test(automationId) && /^\/api\/(next|battle)(\?|$)/.test(path) && (!opts.method || opts.method === 'GET'))
+    path += (path.includes('?') ? '&' : '?') + new URLSearchParams({automation_id:automationId,round:autoQuery.get('round') || '1'});
   for(let tries = 0; ; tries++){
     const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), "X-CSRF-Token":sessionState.csrf, ...(opts.headers || {})};
     const r = await fetch(path, {...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin"});
@@ -53,6 +56,12 @@ async function api(path, opts = {}){
     return data;
   }
 }
+function evaluationSearch(path){
+  const q=new URLSearchParams(location.search), batch=q.get('batch_id'), task=q.get('automation_id');
+  if(batch && /^\d+$/.test(batch))return '?batch_id='+batch;
+  if(['/','/read'].includes(path) && task && /^[0-9a-f]{32}$/.test(task))return '?'+new URLSearchParams({automation_id:task,round:q.get('round')||'1'});
+  return '';
+}
 function header(current){
   current = current || location.pathname;
   const existing = document.querySelector('.top');
@@ -60,8 +69,7 @@ function header(current){
     existing.hidden=false;
     existing.classList.remove('menu-open');
     existing.querySelector('.menu-toggle').setAttribute('aria-expanded','false');
-    const batch=new URLSearchParams(location.search).get('batch_id');
-    existing.querySelectorAll('a').forEach(a=>{const url=new URL(a.href);if(['/','/read','/results','/admin'].includes(url.pathname)){url.search=batch&&/^\d+$/.test(batch)?'?batch_id='+batch:'';a.href=url.href;}if(url.pathname===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    existing.querySelectorAll('a').forEach(a=>{const url=new URL(a.href);if(['/','/read','/results','/admin'].includes(url.pathname)){url.search=evaluationSearch(url.pathname);a.href=url.href;}if(url.pathname===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     const main=document.querySelector('#pageView main');if(main)main.id ||= 'mainContent';
     return;
   }
@@ -75,7 +83,7 @@ function header(current){
     services:'<path d="M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
   };
-  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/experiments", "实验批次", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
+  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/experiments", "实验批次", "admin"], ["/automation", "自动导入与迭代", "services"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
@@ -84,10 +92,7 @@ function header(current){
     <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}${h==='/settings'?`<a href="/integrations" data-admin-link hidden ${current==='/integrations'?'aria-current="page"':""}>${icon('services')}<span>邮件与服务</span></a>`:''}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
     <nav class="account-nav" id="accountNav" aria-label="账户"></nav></div>
     <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
-  const batch = new URLSearchParams(location.search).get('batch_id');
-  if(batch && /^\d+$/.test(batch)){
-    el.querySelectorAll('a[href="/"],a[href="/read"],a[href="/results"],a[href="/admin"]').forEach(a => a.href += '?batch_id=' + batch);
-  }
+  el.querySelectorAll('a[href="/"],a[href="/read"],a[href="/results"],a[href="/admin"]').forEach(a => {const url=new URL(a.href);url.search=evaluationSearch(url.pathname);a.href=url.href;});
   document.body.prepend(el);
   const main = document.querySelector("main");
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
@@ -111,7 +116,7 @@ function header(current){
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/integrations','/operations','/update','/experiments','/participate']);
+  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/integrations','/operations','/update','/experiments','/participate','/automation']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let active=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');
@@ -169,7 +174,7 @@ const App = (()=>{
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
       sessionState=await authResponse.json();
       if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
-      if(['/admin','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      if(['/admin','/integrations','/operations','/update','/experiments','/automation'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
       if(turn!==sequence)return;
       const doc=next.doc.cloneNode(true), r=root();
       const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());

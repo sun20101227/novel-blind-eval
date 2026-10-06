@@ -24,7 +24,7 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
@@ -138,15 +138,22 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ApiError(400, "格式不对") from None
-        large = path in ("/api/admin/system/import", "/api/admin/system/books", "/api/admin/system/restore", "/api/admin/ops/upload")
+        automation_upload = path in ('/api/automation/v1/texts', '/api/admin/automation/texts')
+        large = automation_upload or path in ("/api/admin/system/import", "/api/admin/system/books", "/api/admin/system/restore", "/api/admin/ops/upload")
         if large:
-            if not self.token_admin():
+            if path.startswith('/api/automation/v1/'):
+                from . import automation
+                need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
+            elif not self.token_admin():
                 with db.connect() as c:
                     self._user = auth.session(c, self.read_session_token())
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
                 self.require_password_change(path)
             self.validate_write(self.command, path)
         limit = 180 * 1024 * 1024 if large else config.MAX_BODY
+        if automation_upload:
+            from . import automation
+            limit = automation.MAX_BODY
         need(0 <= n <= limit, "内容太大", 413)
         deadline = time.monotonic() + (120 if large else 15)
         raw = bytearray()
@@ -255,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
 
     def _dispatch(self, method):
-        from . import cloud, drive, system, experiments
+        from . import cloud, drive, system, experiments, automation
         self._set_cookie = None
         self._user = None
         url = urlparse(self.path)
@@ -275,6 +282,22 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
+            if path.startswith(('/api/automation/v1/', '/api/admin/automation/')):
+                need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+                external = path.startswith('/api/automation/v1/')
+                if external:
+                    need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
+                else:
+                    if not self.token_admin():
+                        with db.connect() as c:
+                            self._user = auth.session(c, self.read_session_token())
+                    need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                    self.require_password_change(path)
+                    self.validate_write(method, path)
+                with automation.task():
+                    out = automation.handle(self, method, path, external)
+                code = 202 if method == 'POST' and path.endswith('/texts') else 200
+                return self.send_json(out, code)
             if path == "/api/admin/system" or path.startswith("/api/admin/system/"):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
@@ -297,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
+                        if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -383,6 +406,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(out, extra_headers=headers)
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
+        except automation.Error as e:
+            self.send_json({'error': str(e)}, e.status)
         except auth.AuthError as e:
             self.send_json({"error": str(e)}, e.status)
         except (cloud.Unavailable, drive.DriveError) as e:
@@ -513,6 +538,13 @@ class Handler(BaseHTTPRequestHandler):
         return pub[key](c, parts, q)
 
     # ------------------------------------------------------------ 公开接口
+    def automation_scope(self, c, allowed, q):
+        if q.get('automation_id'):
+            from . import automation
+            need(not self._batch_id, '自动化开发样本与正式批次不能同时筛选')
+            return automation.filter_ids(c, allowed, q['automation_id'][0], to_int(q.get('round', ['1'])[0]))
+        return allowed
+
     def api_config(self, c, parts, q):
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE, storage_backend=config.STORAGE_BACKEND,
@@ -538,6 +570,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import experiments
         db.archive_stale(c)
         allowed, split = experiments.issuance(c, self._batch_id, pid, "judge")
+        allowed = self.automation_scope(c, allowed, q)
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
         # 打过分的不再发；擂台里揭晓过的也不发（否则读者已经知道答案）
@@ -699,6 +732,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import experiments
         db.archive_stale(c)
         allowed, split = experiments.issuance(c, self._batch_id, pid, "battle")
+        allowed = self.automation_scope(c, allowed, q)
         last = c.execute("SELECT premise_id FROM battles WHERE participant_id=? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
         played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
         got = arena.pick(c, pid, last["premise_id"] if last else None, allowed=allowed)
@@ -1040,7 +1074,9 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
                                                      parent_id=int(parent) if str(parent or "").isdigit() else None)}
         if method == "GET" and parts == ["generation"]:
-            vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")]
+            vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")]
+            if q.get('variant_id'):
+                need(not c.execute('SELECT 1 FROM automation_rounds WHERE variant_id=?', (vids[0],)).fetchone(), '此写法由自动导入任务管理，请到自动导入与迭代页续跑；用于其他情境时请先复制写法', 409)
             if self._batch_id and not q.get("variant_id"):
                 batch = experiments.get(c, self._batch_id)
                 vids = [batch["baseline_id"], *(batch["candidate_ids"] if batch["status"] == "development" else [batch["frozen_candidate"]])]
@@ -1049,7 +1085,7 @@ class Handler(BaseHTTPRequestHandler):
             vids, ids = experiments.generation_request(c, self._batch_id, vids, ids)
             return {"plans": [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]}
         if method == "POST" and (parts == ["generate-all"] or (len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate")):
-            vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")] if parts == ["generate-all"] else [int(parts[1])]
+            vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")] if parts == ["generate-all"] else [int(parts[1])]
             ids = [int(x) for x in b["premise_ids"]] if b.get("premise_ids") is not None else None
             if self._batch_id and parts == ["generate-all"]:
                 batch = experiments.get(c, self._batch_id)
@@ -1293,6 +1329,8 @@ def serve():
     print("业务数据：Google Drive（运行时仅在内存）" if config.STORAGE_BACKEND == "drive" else f"数据目录：{config.DATA_DIR}")
     print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（读者仍需注册并验证邮箱）"))
     threading.Thread(target=_auto_backup, daemon=True).start()
+    from . import automation
+    automation.start_worker()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

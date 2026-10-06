@@ -177,7 +177,7 @@ def target_chars(p):
     续写时要点是从真人整章提炼的，字数不对等的话，AI 要把同样多的剧情塞进更短的篇幅，开头那段读起来就会偏赶。"""
     if p.get('_target_chars'):
         return p['_target_chars']
-    if p.get("context") and p.get("target_chars"):
+    if p.get("target_chars"):
         return int(p["target_chars"])
     return config.CHAPTER_CHARS
 
@@ -360,6 +360,8 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         if config.STORAGE_BACKEND != "drive":
             c.execute("UPDATE jobs SET status='interrupted' WHERE status='running' AND updated_at<?", (_ago(JOB_STALE),))
         from . import experiments
+        if c.execute('SELECT 1 FROM automation_rounds WHERE variant_id=?', (variant_id,)).fetchone():
+            raise JobRunning('此写法由自动导入任务管理，请到自动导入与迭代页续跑；用于其他情境时请先复制写法')
         _, premise_ids = experiments.generation_request(c, batch_id, [variant_id], premise_ids)
         plan = generation_plan(c, variant_id, premise_ids, samples, mode)
         if plan["running_job"] is not None:
