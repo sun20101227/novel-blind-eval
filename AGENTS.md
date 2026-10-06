@@ -23,3 +23,4 @@
 - 在 `docs/RELEASE_COORDINATION.md` 中记录发版结果。
 
 版本号规则见 `RELEASE_RULES.md`。
+涉及提交、推送或版本时，先使用 multi-session-release skill。
