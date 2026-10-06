@@ -31,4 +31,4 @@ jobs:
           dist/renwei-server-*.tar.gz dist/SHA256SUMS.txt
           --title "${{ github.ref_name }}"
           --generate-notes
-          --notes "Linux 服务器版。下载后按 docs/INSTALL.md 的 Release 安装步骤部署；Windows 客户端不属于本次发布。"
+          --notes "Linux 服务器版。此仓库为私有仓库，下载资产需要有仓库读取权限的 GitHub 账号或 Contents: Read-only token。按 docs/INSTALL.md 的 Release 安装步骤部署；Windows 客户端不属于本次发布。"

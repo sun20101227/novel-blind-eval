@@ -24,7 +24,7 @@ Linux 原生安装和 Windows 客户端使用同一套 Python 网站代码。Win
 
 ### 方式 A：安装指定服务器 Release
 
-服务器 Release 是推荐的首次安装方式，版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.2` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
+这是私有仓库。没有被邀请到仓库、没有 GitHub 登录权限或没有 Contents: Read-only token 的账号，即使知道 Release 地址也不能下载；GitHub 通常会返回 404/403。服务器管理员需要使用自己的只读 token 认证下载，不能把下面的 URL 当成公开下载地址。版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.2` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
 
 ```bash
 read -rsp 'GitHub 只读令牌：' GH_TOKEN; echo
@@ -35,6 +35,13 @@ curl -fL \
   -H 'Accept: application/octet-stream' \
   "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/$ASSET" \
   -o "/tmp/$ASSET"
+SUMS=$(curl -fsSL \
+  -H "Authorization: Bearer $GH_TOKEN" \
+  -H 'Accept: application/octet-stream' \
+  "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/SHA256SUMS.txt")
+EXPECTED=$(printf '%s\n' "$SUMS" | awk '{print $1}')
+ACTUAL=$(sha256sum "/tmp/$ASSET" | awk '{print $1}')
+[ "$EXPECTED" = "$ACTUAL" ] || { echo '服务器包校验失败，停止安装。' >&2; exit 1; }
 tar -xzf "/tmp/$ASSET" -C /tmp
 sudo env GITHUB_TOKEN="$GH_TOKEN" SOURCE_DIR="/tmp/renwei-server-v1.0.2" \
   bash "/tmp/renwei-server-v1.0.2/deploy/install.sh"
