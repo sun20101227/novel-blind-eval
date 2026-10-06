@@ -788,16 +788,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
-        p = db.row(c.execute("SELECT nickname FROM participants WHERE id=?", (pid,)).fetchone())
         n = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"]
-        return dict(nickname=p["nickname"] if p else "", judged=n)
+        # Keep the legacy response key for older reading pages, but there is
+        # only one display identity: the authenticated account username.
+        return dict(nickname=self._user['username'], username=self._user['username'], judged=n,
+                    needs_username=auth.user_info(self._user)['needs_username'])
 
     def api_set_me(self, c, parts, q):
-        pid = self.participant(c)
-        b = self.body()
-        with db.tx(c):
-            c.execute("UPDATE participants SET nickname=? WHERE id=?", (clip(b.get("nickname"), 20), pid))
-        return {"ok": True}
+        self.participant(c)
+        # Compatibility for cached pages: obsolete nickname submissions cannot
+        # change the login name or create a second display name.
+        return {"ok": True, "nickname": self._user['username'], "username": self._user['username']}
 
     def api_next(self, c, parts, q):
         pid = self.participant(c)

@@ -18,7 +18,7 @@
 | codex/human-ai-concurrency | 84ecee0：人工 AI 擂台在后台生成占用模型队列、慢速 Drive 保存、保存失败和模型失败时的并发回归测试；修复自动生成测试等待后台任务释放的竞态；仅测试改动 | Python 全量 321 项：320 通过、1 个 Windows 符号链接用例跳过；Node 34 通过；diff --check 通过；模型与 Drive 使用模拟数据 | Codex |
 | claude/sidebar-collapse-arena-bar | 桌面侧边栏可收起为图标栏（状态本地记住）；擂台底栏重排：投票等宽并与提交同行，猜 AI / 备注 / 跳过放第二行，跳过原因改为弹出菜单，底栏与正文对齐、正文底部留白随底栏高度变化，手机端更紧凑；仅前端 | Node 52 通过；diff --check 通过；本地演示服务器桌面 / 844px / 手机宽度人工检查 | Claude |
 | codex/sidebar-arena-review | 第一阶段合并候选：基于 2.6.4 主线整合截图分支 a1712b2；修复 Enter 抢占跳过/模式按钮、补充跳过菜单焦点与方向键、收起侧栏首页名称，隔离底栏 actions 样式；未扩展书库及后端，版本文件不变 | Node 全量 54 通过；Python 人工 AI 7、静态资源 5 通过；diff-check 通过；本次未重做浏览器视觉验收 | Codex |
-| codex/web-interaction-performance | 模型服务设置分步目录/测试/默认用途、自动导入与补缺预览确认、任务启动预览、设置页懒加载、跨页脚本预取与公共动效限流；未修改版本文件、Release、标签或 arena.html | Node 全量 54 通过；Python 全量 368 通过、1 个 Windows 跳过；全部脚本语法检查和 diff --check 通过 | Codex |
+| codex/web-interaction-performance | 模型服务设置分步目录/测试/默认用途、自动导入与补缺预览确认、任务启动预览、设置页懒加载、跨页脚本预取与公共动效限流；未修改版本文件、Release、标签或 arena.html | Node 全量 60 通过；Python 全量 368 通过、1 个 Windows 跳过，新增主线用户名专项 8 通过；全部脚本语法检查和 diff --check 通过 | Codex |
 
 ## 已合并功能记录
 
