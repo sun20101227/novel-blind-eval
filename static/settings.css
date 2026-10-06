@@ -72,3 +72,14 @@
 .oauth-result .wrap{padding-top:clamp(2rem,10vh,6rem)}
 .oauth-result h1{font-size:clamp(1.6rem,4vw,2.2rem)}
 .oauth-result .solid{display:inline-block;text-decoration:none}
+.download-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style-position:inside;padding:0;margin:26px 0;color:var(--muted);font-size:12px}
+.download-flow li{padding:14px 12px;border-bottom:2px solid var(--rule)}
+.download-setup{padding:18px 20px;border:1px solid var(--rule);border-radius:10px;margin-bottom:24px;font-size:12px;overflow-wrap:anywhere}
+.download-setup details{margin-top:14px}.download-setup summary{cursor:pointer}.download-setup p{line-height:1.8}
+.download-form textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:150px;font-family:var(--mono);font-size:13px;line-height:1.8}
+.download-check{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.8;margin:14px 0 20px}.download-check input{flex:none;width:16px;height:16px;margin-top:3px}
+.download-actions{display:flex;gap:10px;flex-wrap:wrap}.download-task{border:1px solid var(--rule);border-radius:10px;padding:18px 20px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}
+.download-task-heading{display:flex;gap:12px;align-items:baseline;justify-content:space-between}.download-task-heading strong{min-width:0}.download-task .mini-badge{flex:none}
+.download-task[data-state="failed"],.download-task[data-state="interrupted"]{border-left:3px solid #b17440}.download-task[data-state="saved"]{border-left:3px solid #56806a}
+.download-url{color:var(--muted);font-size:11px;font-family:var(--mono)}.download-preview{margin-top:26px}.download-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:460px;overflow:auto}
+@media(max-width:600px){.download-flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.download-task{padding:15px}.download-actions button{flex:1;min-height:42px}.download-task-heading{align-items:flex-start}}

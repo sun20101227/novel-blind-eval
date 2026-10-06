@@ -1,0 +1,28 @@
+# docker compose -f docker-compose.yml -f docker-compose.downloads.yml up -d --build
+services:
+  novel-blind-eval:
+    environment:
+      NOVEL_COLLECTOR_URL: http://novel-collector:8787
+      NOVEL_COLLECTOR_TOKEN: ${NOVEL_COLLECTOR_TOKEN:?Set a random collector token in .env}
+  novel-collector:
+    build:
+      context: .
+      dockerfile: collector/Dockerfile
+    restart: unless-stopped
+    environment:
+      NOVEL_COLLECTOR_TOKEN: ${NOVEL_COLLECTOR_TOKEN:?Set a random collector token in .env}
+      COLLECTOR_ALLOWED_HOSTS: ${COLLECTOR_ALLOWED_HOSTS:?Set explicitly allowed source domains in .env}
+    read_only: true
+    tmpfs:
+      - /work:size=256m,uid=10002,gid=10002,mode=0700,nosuid
+      - /tmp:size=32m,uid=10002,gid=10002,mode=0700,nosuid
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    ulimits:
+      core: 0
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Intentionally no host ports, volumes, model credentials, or Drive access.

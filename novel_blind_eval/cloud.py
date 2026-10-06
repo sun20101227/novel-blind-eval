@@ -104,6 +104,8 @@ class Store:
                     c.execute("UPDATE jobs SET status='interrupted', message='服务重启，任务已中断，请在网页重新发起' WHERE status='running'")
                 from . import automation
                 automation.recover()
+                from . import downloads
+                downloads.recover()
                 settings.apply()
                 clear_caches()
             except Exception as exc:
@@ -226,6 +228,8 @@ class Store:
                     c.execute("UPDATE jobs SET status='interrupted', message='从备份恢复，原任务已中断，请重新发起' WHERE status='running'")
                 from . import automation
                 automation.recover()
+                from . import downloads
+                downloads.recover()
                 self.commit()
                 settings.apply()
                 clear_caches()

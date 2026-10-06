@@ -1,0 +1,253 @@
+"""Administrator-only download queue. Text bytes flow collector → memory → Drive.
+
+The optional collector is a separate, trusted service; no Java or subprocesses
+run inside the web platform. Failed/interrupted tasks require explicit retry.
+"""
+import hashlib
+import json
+import os
+import re
+import threading
+import urllib.error
+import urllib.request
+import uuid
+from urllib.parse import urlsplit, urlunsplit
+
+from . import cloud, cloud_books, config, db, drive, novel
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS download_jobs(
+ id TEXT PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+ status TEXT NOT NULL, message TEXT NOT NULL DEFAULT '', file_id TEXT NOT NULL DEFAULT '',
+ file_name TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '',
+ bytes INTEGER NOT NULL DEFAULT 0, chapters INTEGER NOT NULL DEFAULT 0,
+ attempts INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_download_queue ON download_jobs(status,created_at);
+"""
+MAX_BATCH = 20
+MAX_PENDING = 100
+_worker = None
+_worker_lock = threading.Lock()
+_tick_lock = threading.Lock()
+_wake = threading.Event()
+
+
+def require(condition, message, status=400):
+    from .server import need
+    need(condition, message, status)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # Never forward the collector credential to another server.
+
+
+def connection():
+    url = os.environ.get('NOVEL_COLLECTOR_URL', '').rstrip('/')
+    token = os.environ.get('NOVEL_COLLECTOR_TOKEN', '')
+    p = urlsplit(url)
+    require(p.scheme in ('http', 'https') and p.hostname and not
+            (p.username or p.password or p.query or p.fragment or p.path),
+            '请在服务器配置 NOVEL_COLLECTOR_URL（采集服务根地址）', 409)
+    require(24 <= len(token) <= 4000 and token.isascii() and not any(c.isspace() for c in token),
+            '请配置至少 24 位的 NOVEL_COLLECTOR_TOKEN', 409)
+    return url, token
+
+
+def request(path, body=None):
+    url, token = connection()
+    req = urllib.request.Request(url + path, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with opener.open(req, timeout=660 if body is not None else 5) as response:
+            limit = cloud_books.MAX_BYTES if body is not None else 65536
+            raw = response.read(limit + 1)
+            require(len(raw) <= limit, '采集结果超出大小上限', 502)
+            expected = 'text/plain' if body is not None else 'application/json'
+            require(response.headers.get_content_type() == expected, '采集服务返回了不支持的内容类型', 502)
+            return raw
+    except urllib.error.HTTPError as exc:
+        messages = {401: '采集服务令牌不匹配', 403: '书源未被采集服务允许',
+                    409: '采集服务忙，请稍后重试', 413: '小说超过 16 MiB 上限',
+                    422: '未得到完整 TXT，请检查书源和章节下载情况', 504: '单本采集超时，请稍后重试'}
+        require(False, messages.get(exc.code, '采集服务请求失败，请检查服务配置'), 502)
+    except (OSError, TimeoutError, ValueError):
+        require(False, '无法连接采集服务，请检查部署、网络和令牌', 502)
+
+
+def status():
+    configured = bool(os.environ.get('NOVEL_COLLECTOR_URL') and os.environ.get('NOVEL_COLLECTOR_TOKEN'))
+    return dict(configured=configured, backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
+                max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES)
+
+
+def health():
+    r = json.loads(request('/health'))
+    require(isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1,
+            '采集服务协议不兼容', 502)
+    return {k: r.get(k) for k in ('engine', 'protocol', 'revision', 'allowed_hosts', 'ready')}
+
+
+def normalize_url(value):
+    require(isinstance(value, str) and len(value) <= 2000 and not any(c.isspace() for c in value), '小说链接格式不正确')
+    try:
+        p = urlsplit(value)
+        require(p.scheme in ('http', 'https') and p.hostname and not (p.username or p.password or p.fragment)
+                and p.port in (None, 80, 443), '请使用不带账号、片段和特殊端口的 HTTP(S) 书籍详情页链接')
+        host = p.hostname.encode('idna').decode().lower()
+        require(':' not in host and not host.endswith('.'), '小说域名格式不正确')
+        return urlunsplit((p.scheme, host + (':' + str(p.port) if p.port else ''), p.path or '/', p.query, ''))
+    except ValueError:
+        require(False, '小说链接格式不正确')
+
+
+def submit(body):
+    require(isinstance(body, dict) and body.get('rights_confirmed') is True, '请确认你有权下载和使用这些作品')
+    values = body.get('books')
+    require(isinstance(values, list) and 1 <= len(values) <= MAX_BATCH, f'每批提交 1–{MAX_BATCH} 本小说')
+    connection()
+    books = []
+    for value in values:
+        require(isinstance(value, dict), '书单条目必须是对象')
+        url = normalize_url(value.get('url'))
+        title = value.get('title', '')
+        require(isinstance(title, str) and len(title) <= 160 and not any(ord(c) < 32 for c in title), '书名最多 160 字且不能含控制字符')
+        books.append((url, title.strip()))
+    with db.write(), db.connect() as c:
+        unique = {u for u, _ in books}
+        new = [u for u in unique if not c.execute('SELECT 1 FROM download_jobs WHERE url=?', (u,)).fetchone()]
+        pending = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
+        require(pending + len(new) <= MAX_PENDING, '下载队列已满，请等待现有任务结束', 409)
+        items = []
+        for url, title in books:
+            old = c.execute('SELECT id,status FROM download_jobs WHERE url=?', (url,)).fetchone()
+            if old:
+                items.append(dict(id=old['id'], status=old['status'], existing=True))
+                continue
+            sid = uuid.uuid4().hex
+            c.execute("INSERT INTO download_jobs(id,url,title,status,created_at,updated_at) VALUES(?,?,?,'queued',?,?)",
+                      (sid, url, title or urlsplit(url).hostname, db.now(), db.now()))
+            items.append(dict(id=sid, status='queued', existing=False))
+    _wake.set()
+    return dict(items=items)
+
+
+def listing():
+    with db.connect() as c:
+        items = [dict(r) for r in c.execute('SELECT * FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
+        counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
+    return dict(items=items, counts=counts)
+
+
+def action(sid, action):
+    with db.write(), db.connect() as c:
+        row = c.execute('SELECT * FROM download_jobs WHERE id=?', (sid,)).fetchone()
+        require(row, '下载任务不存在', 404)
+        if action == 'retry':
+            connection()
+            require(row['status'] in ('failed', 'interrupted', 'cancelled'), '此任务不需要重试', 409)
+            count = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
+            require(count < MAX_PENDING, '下载队列已满', 409)
+            state, message = 'queued', '已重新排队'
+        elif action == 'cancel':
+            require(row['status'] == 'queued', '只能取消尚未开始的任务', 409)
+            state, message = 'cancelled', '已取消'
+        else:
+            require(False, '没有这个操作', 404)
+        c.execute('UPDATE download_jobs SET status=?,message=?,updated_at=? WHERE id=?', (state, message, db.now(), sid))
+    _wake.set()
+    return dict(ok=True)
+
+
+def recover():
+    with db.connect() as c:
+        c.execute("UPDATE download_jobs SET status='interrupted',message='服务重启或重新连接，请检查小说库后重试',updated_at=? WHERE status='running'", (db.now(),))
+
+
+def tick():
+    if config.STORAGE_BACKEND != 'drive' or not _tick_lock.acquire(blocking=False):
+        return False
+    task = False
+    sid = None
+    try:
+        cloud.store.begin_task()
+        task = True
+        with db.write(), db.connect() as c:
+            row = c.execute("SELECT * FROM download_jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT 1").fetchone()
+            if not row:
+                return False
+            row = dict(row)
+            sid = row['id']
+            c.execute("UPDATE download_jobs SET status='running',attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=?", (db.now(), sid))
+        raw = request('/download', dict(url=row['url']))
+        try:
+            text = raw.decode('utf-8-sig')
+        except UnicodeError:
+            require(False, '采集结果不是 UTF-8 TXT', 502)
+        require(text.strip() and '\x00' not in text and not text.lstrip().lower().startswith(('<!doctype', '<html')),
+                '采集结果为空或不是小说 TXT', 502)
+        chapters = len(novel.chapters(text))
+        digest = hashlib.sha256(raw).hexdigest()
+        # Prefer upstream book metadata; don't append job IDs to book identities.
+        found = re.search(r'^书名[：:]\s*([^\r\n]{1,160})', text[:1000], re.M)
+        title = found.group(1).strip() if found else row['title']
+        name = title.replace('/', '_').replace('\\', '_') + '.txt'
+        file = cloud_books.upload(name, raw)
+        with db.connect() as c:
+            c.execute("UPDATE download_jobs SET status='saved',message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=?",
+                      ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid))
+        return True
+    except (cloud.Unavailable, drive.DriveError):
+        # An uncertain Drive commit closes the store. Reconnect runs recover().
+        if sid and cloud.store.ready():
+            try:
+                with db.connect() as c:
+                    c.execute("UPDATE download_jobs SET status='failed',message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=?", (db.now(), sid))
+            except (cloud.Unavailable, drive.DriveError):
+                pass
+        return False
+    except Exception as exc:
+        if sid:
+            from .server import ApiError
+            message = exc.msg if isinstance(exc, ApiError) else '采集失败，请检查采集服务；修复后可重试'
+            try:
+                with db.connect() as c:
+                    c.execute("UPDATE download_jobs SET status='failed',message=?,updated_at=? WHERE id=?", (message, db.now(), sid))
+            except (cloud.Unavailable, drive.DriveError):
+                pass
+        return False
+    finally:
+        if task:
+            cloud.store.end_task()
+        _tick_lock.release()
+
+
+def start_worker():
+    global _worker
+    if config.STORAGE_BACKEND != 'drive':
+        return
+    with _worker_lock:
+        if _worker and _worker.is_alive():
+            return
+        def run():
+            while True:
+                if not tick():
+                    _wake.wait(5)
+                    _wake.clear()
+        _worker = threading.Thread(target=run, name='novel-downloads', daemon=True)
+        _worker.start()
+
+
+def handle(handler, method, path):
+    base = '/api/admin/system/downloads'
+    if path == base and method == 'GET':
+        return {**status(), **listing()}
+    if path == base + '/check' and method == 'POST':
+        return health()
+    if path == base and method == 'POST':
+        return submit(handler.body())
+    parts = path[len(base):].strip('/').split('/')
+    if method == 'POST' and len(parts) == 2:
+        return action(*parts)
+    require(False, '没有这个下载接口', 404)

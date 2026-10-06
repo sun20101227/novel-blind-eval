@@ -1,0 +1,173 @@
+"""Download queue/API with synthetic text and fake Drive; no real books or LLMs."""
+import json
+import os
+import threading
+import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
+
+import test_auth
+import test_cloud
+from novel_blind_eval import cloud, cloud_books, config, db, downloads, drive, llm, server
+
+TOKEN = 'synthetic-collector-token-123456'
+TEXT = ('书名：合成测试作品\n作者：测试\n' + ''.join(f'第{i}章 夜归\n' + '这是测试生成的合成文本，窗外传来脚步声。' * 60 + '\n' for i in range(1, 7))).encode()
+
+
+class DownloadTest(unittest.TestCase):
+    def setUp(self):
+        self.fx = test_cloud.CloudTest()
+        self.fx.setUp()
+        self.addCleanup(self.fx.tearDown)
+        self.fx.attach()
+        p = patch.dict(os.environ, NOVEL_COLLECTOR_URL='http://collector:8787', NOVEL_COLLECTOR_TOKEN=TOKEN)
+        p.start(); self.addCleanup(p.stop)
+
+    def submit(self, **updates):
+        return downloads.submit({**dict(books=[{'url': 'https://books.example/book/1', 'title': '测试小说'}], rights_confirmed=True), **updates})['items'][0]['id']
+
+    def item(self):
+        return downloads.listing()['items'][0]
+
+    def test_roundtrip_dedup_and_no_local_text_or_model_calls(self):
+        sid = self.submit()
+        self.assertEqual(self.submit(), sid)
+        with patch.object(downloads, 'request', return_value=TEXT), patch.object(llm, 'chat') as model:
+            self.assertTrue(downloads.tick())
+            self.assertFalse(downloads.tick())
+        model.assert_not_called()
+        item = self.item()
+        self.assertEqual(item['status'], 'saved')
+        self.assertEqual(item['chapters'], 6)
+        self.assertEqual(item['title'], '合成测试作品')
+        self.assertEqual(item['file_name'], '合成测试作品.txt')
+        self.assertEqual(cloud_books.read(item['file_id'])[1], TEXT)
+        self.assertFalse(config.DB_PATH.exists())
+        self.assertEqual(list(self.fx.root.rglob('*.txt')), [])
+        self.assertEqual(cloud.store.active_tasks, 0)
+        self.fx.attach()
+        self.assertEqual(self.item()['status'], 'saved')
+
+    def test_validation_and_atomic_batch(self):
+        for books in [[], [dict(url='file:///etc/passwd')], [dict(url='https://a:b@books.example/1')],
+                      [dict(url='https://books.example:9999/1')], [dict(url='https://books.example/1\n')],
+                      [dict(url='https://books.example/1')] * 21,
+                      [dict(url='https://books.example/1'), dict(url='invalid')]]:
+            with self.subTest(books=books), self.assertRaises(server.ApiError):
+                self.submit(books=books)
+        with self.assertRaises(server.ApiError):
+            downloads.submit(dict(books=[dict(url='https://books.example/1')], rights_confirmed=False))
+        self.assertEqual(downloads.listing()['items'], [])
+
+    def test_cancel_retry_and_queue_limit(self):
+        sid = self.submit()
+        downloads.action(sid, 'cancel')
+        self.assertEqual(self.item()['status'], 'cancelled')
+        with patch.object(downloads, 'MAX_PENDING', 0), self.assertRaises(server.ApiError):
+            downloads.action(sid, 'retry')
+        downloads.action(sid, 'retry')
+        self.assertEqual(self.item()['status'], 'queued')
+        with patch.object(downloads, 'MAX_PENDING', 1), self.assertRaises(server.ApiError):
+            self.submit(books=[dict(url='https://books.example/book/2')])
+
+    def test_failure_retry_and_reconnect_recovery(self):
+        sid = self.submit()
+        with patch.object(downloads, 'request', side_effect=RuntimeError('private-token-message')):
+            self.assertFalse(downloads.tick())
+        self.assertEqual(self.item()['status'], 'failed')
+        self.assertNotIn('private-token', self.item()['message'])
+        downloads.action(sid, 'retry')
+        with db.connect() as c:
+            c.execute("UPDATE download_jobs SET status='running' WHERE id=?", (sid,))
+        self.fx.attach()
+        self.assertEqual(self.item()['status'], 'interrupted')
+        downloads.action(sid, 'retry')
+        with patch.object(downloads, 'request', return_value=TEXT):
+            downloads.tick()
+        self.assertEqual(self.item()['status'], 'saved')
+        with self.assertRaises(server.ApiError):
+            downloads.action(sid, 'retry')
+
+    def test_reject_html_and_invalid_utf8(self):
+        sid = self.submit()
+        for raw in [b'', b'<html>challenge</html>', b'\xff\xfe', b'\x00junk']:
+            if self.item()['status'] == 'failed':
+                downloads.action(sid, 'retry')
+            with patch.object(downloads, 'request', return_value=raw):
+                downloads.tick()
+            self.assertEqual(self.item()['status'], 'failed')
+        self.assertEqual(self.fx.remote.files, {})
+
+    def test_save_error_and_ambiguous_commit_never_report_success(self):
+        sid = self.submit()
+        with patch.object(downloads, 'request', return_value=TEXT), patch.object(cloud_books, 'upload', side_effect=drive.DriveError('offline')):
+            downloads.tick()
+        self.assertEqual(self.item()['status'], 'failed')
+        downloads.action(sid, 'retry')
+        def ambiguous(path, body):
+            self.fx.remote.ambiguous = True
+            return TEXT
+        with patch.object(downloads, 'request', side_effect=ambiguous):
+            downloads.tick()
+        self.assertFalse(cloud.store.ready())
+        self.fx.remote.ambiguous = False
+        self.fx.attach()
+        # Remote confirmed neither to caller nor UI; reconcile remote truth on reconnect.
+        self.assertIn(self.item()['status'], ('saved', 'interrupted'))
+        self.assertEqual(cloud.store.active_tasks, 0)
+
+    def test_only_one_worker_can_claim_a_task(self):
+        self.submit()
+        entered, release = threading.Event(), threading.Event()
+        def download(*args):
+            entered.set(); release.wait(5); return TEXT
+        with patch.object(downloads, 'request', side_effect=download) as request:
+            t = threading.Thread(target=downloads.tick)
+            t.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertFalse(downloads.tick())
+                with self.assertRaises(cloud.Unavailable):
+                    self.fx.attach()
+            finally:
+                release.set(); t.join(5)
+            self.assertEqual(request.call_count, 1)
+
+    def test_http_admin_boundary_and_real_collector_protocol(self):
+        class Collector(BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_POST(s):
+                if s.headers.get('Authorization') != 'Bearer ' + TOKEN:
+                    s.send_error(401); return
+                body = json.loads(s.rfile.read(int(s.headers['Content-Length'])))
+                assert body['url'].startswith('https://books.example/')
+                s.send_response(200); s.send_header('Content-Type', 'text/plain; charset=utf-8')
+                s.send_header('Content-Length', str(len(TEXT))); s.end_headers(); s.wfile.write(TEXT)
+        collector = ThreadingHTTPServer(('127.0.0.1', 0), Collector)
+        http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        for service in (collector, http):
+            threading.Thread(target=service.serve_forever, daemon=True).start()
+            self.addCleanup(service.server_close); self.addCleanup(service.shutdown)
+        client = test_auth.Client(f'http://127.0.0.1:{http.server_port}')
+        base = '/api/admin/system/downloads'
+        self.assertEqual(client.call('GET', base)[0], 401)
+        body = dict(books=[dict(url='https://books.example/book/1')], rights_confirmed=True)
+        self.assertEqual(client.call('POST', base, body)[0], 401)
+        headers = {'X-Admin-Token': config.ADMIN_TOKEN}
+        self.assertEqual(client.call('POST', base, body, {**headers, 'Origin': 'https://untrusted.example'})[0], 403)
+        with patch.dict(os.environ, NOVEL_COLLECTOR_URL=f'http://127.0.0.1:{collector.server_port}'):
+            code, result = client.call('POST', base, body, headers)
+            self.assertEqual(code, 200, result)
+            self.assertTrue(downloads.tick())
+        code, result = client.call('GET', base, headers=headers)
+        self.assertEqual(code, 200, result)
+        self.assertEqual(result['items'][0]['status'], 'saved')
+        file_id = result['items'][0]['file_id']
+        code, preview = client.call('POST', '/api/admin/system/books/preview', dict(file_id=file_id), headers)
+        self.assertEqual(code, 200, preview)
+        self.assertEqual(preview['chapters'], 6)
+
+
+if __name__ == '__main__':
+    unittest.main()

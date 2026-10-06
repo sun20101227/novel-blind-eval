@@ -1331,6 +1331,8 @@ def serve():
     threading.Thread(target=_auto_backup, daemon=True).start()
     from . import automation
     automation.start_worker()
+    from . import downloads
+    downloads.start_worker()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
