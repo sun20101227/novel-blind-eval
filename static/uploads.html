@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的上传 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/uploads.css"></head><body>
+<main class="wrap"><p class="eyebrow">YOUR CONTRIBUTIONS</p><h1>我的上传</h1>
+<p class="lead">分享小说和文本，帮助改进写法。每份素材自动记录你的账户，上传后由管理员选择是否用于学习或盲评。</p>
+<p class="meta">文件保存在站点的云盘，只有你与管理员可预览。上传不会自动调用模型；管理员选用后，内容可能交给站点配置的 AI 服务处理。</p>
+<div class="upload-grid"><section class="card"><h2>上传小说 TXT</h2>
+<form id="bookUploadForm" data-unsaved><label class="f"><span>选择文件（可多选，每本最大 16 MiB）</span><input id="userBooks" type="file" accept=".txt,text/plain" multiple required></label><button class="solid">上传到云端</button></form>
+<p class="meta">支持 UTF-8、GB18030；相同账户上传相同内容会自动去重。文件与粘贴文本合计每小时最多 20 次。</p></section>
+<section class="card"><h2>提交文本素材</h2><form id="textUploadForm" data-unsaved>
+<label class="f"><span>标题</span><input id="userTextName" maxlength="150" required placeholder="例如：雨夜归家"></label>
+<label class="f"><span>小说片段或创作素材</span><textarea id="userText" rows="5" required></textarea></label><button class="solid">保存文本到云端</button></form></section></div>
+<p id="uploadStatus" role="status" aria-live="polite"></p>
+<section class="card"><div class="upload-heading"><h2>我的云端素材</h2><button class="ghost" id="refreshUploads">刷新列表</button></div>
+<div id="myUploads" aria-busy="true">正在读取…</div><button class="ghost" id="moreUploads" hidden>加载更多</button><pre id="uploadPreview" class="prompt" hidden></pre></section>
+<section class="card"><div class="upload-heading"><h2>我提交的写法</h2><a class="ghost" href="/submit">提交一种写法</a></div><p class="meta">提交账号由服务器记录，与自填署名分开。审核和生成由管理员操作。</p><div id="myVariants">正在读取…</div><button class="ghost" id="moreVariants" hidden>加载更多写法</button></section>
+<section class="card" id="personalKey"><h2>个人 API 密钥</h2><p>供自己的上传脚本使用，只能上传、查看自己的素材和提交写法。不能管理站点、启动模型或投票。</p>
+<p class="meta" data-personal-info>正在读取…</p><div class="actions"><button class="solid" data-personal-generate>生成个人密钥</button><button class="ghost danger" data-personal-revoke disabled>撤销个人密钥</button></div>
+<div class="note" data-personal-reveal hidden><label class="f"><span>完整密钥（仅本次显示）</span><textarea readonly rows="2" autocomplete="off" spellcheck="false" data-personal-value></textarea></label><p class="meta">请保存在自己的凭据管理工具中，关闭或离开页面后无法再次查看。</p><div class="actions"><button class="ghost" data-personal-copy>复制</button><button class="ghost" data-personal-close>关闭显示</button></div></div><p data-personal-status role="status"></p>
+<p class="meta">调用方式：<code>X-API-Key: &lt;个人密钥&gt;</code>。上传：<code>POST /api/user/books</code>；粘贴文本：<code>POST /api/user/texts</code>。私有站点同时提供 <code>X-Access-Token</code> 读者口令。修改密码后请重新生成密钥。</p></section>
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/user-key.js"></script><script src="/static/uploads.js"></script></body></html>

@@ -93,22 +93,16 @@ def handle(handler, method, path):
     if method == "POST" and path == "/api/admin/system/import":
         file_id = str(b.get('file_id') or '')
         if not file_id:
-            uploaded = cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))
+            uploaded = cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES), uploader=upload_actor(handler))
             file_id = uploaded['id']
         from . import import_jobs
         return import_jobs.start(file_id, int(b.get('n', 20)), str(b.get('genre', '')))
     if path == '/api/admin/system/books':
         if method == 'POST':
-            return cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))
+            return cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES), uploader=upload_actor(handler))
         if method == 'GET':
-            cloud.store.begin_task()
-            try:
-                page = parse_qs(urlsplit(handler.path).query).get('page', [''])[0]
-                need(len(page) <= 2000, '分页标识太长')
-                result = cloud.store.client.books_page(page)
-                return {'books': result.get('files', []), 'next_page': result.get('nextPageToken', '')}
-            finally:
-                cloud.store.end_task()
+            page = parse_qs(urlsplit(handler.path).query).get('page', [''])[0]
+            return cloud_books.listing(page)
     if path == '/api/admin/system/books/preview' and method == 'POST':
         return cloud_books.preview(str(b.get('file_id') or ''))
     if path.startswith("/api/admin/system/update/") and method == "POST":
@@ -123,6 +117,15 @@ def handle(handler, method, path):
             need(b.get("confirm") == "回滚", "请确认回滚")
             return updater.rollback()
     need(False, "没有这个系统接口", 404)
+
+
+def upload_actor(handler):
+    from . import cloud_books
+    if handler.headers.get_all('X-API-Key') is not None:
+        return cloud_books.actor(source='admin_api')
+    if handler.token_admin():
+        return cloud_books.actor(source='admin_token')
+    return cloud_books.actor(handler._user, 'admin_web')
 
 
 def decode_upload(body, limit):

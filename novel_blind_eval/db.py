@@ -190,6 +190,8 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("premises", "source_file_id", "TEXT DEFAULT ''"),
+    ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),
     ("model_profiles", "test_elapsed", "REAL"),
     ("model_groups", "endpoint_revision", "INTEGER NOT NULL DEFAULT 1"),

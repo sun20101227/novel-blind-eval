@@ -88,18 +88,21 @@ def import_book(path, n, genre="", seed=None, log=print, bible=True):
     return import_content(path.stem, path.read_bytes(), n, genre, seed, log, bible)
 
 
-def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, report=None, indices=None, model_snapshot=None, job_id=None):
+def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, report=None, indices=None, model_snapshot=None, job_id=None,
+                   source_book=None, source_file_id='', uploader=None, source_digest=''):
     """网页上传与云盘原文件直接在内存中导入。"""
     if not model_snapshot and not llm.enabled():
         raise ValueError("导入续写情境需要模型，请在系统设置 → 模型服务中选择素材处理模型")
     book = str(book)[:200]
+    source_book = source_book or book
+    chapter_source = lambda i: f'{source_book}#{i}' + (':'+source_digest if source_digest else '')
     chs = chapters(decode(raw))
     if len(chs) < 5:
         log(f"[跳过] {book}：只切出 {len(chs)} 章，检查章节标题是不是“第X章”的格式")
         return 0
     with db.connect() as c:
-        done = {r["source"] for r in c.execute("SELECT source FROM premises WHERE source LIKE ?", (f"{book}#%",))}
-    pool = [i for i in range(2, len(chs)) if f"{book}#{i}" not in done]   # 从第 3 章起，保证有前文
+        done = {r["source"] for r in c.execute("SELECT source FROM premises WHERE source LIKE ?", (f"{source_book}#%",))}
+    pool = [i for i in range(2, len(chs)) if chapter_source(i) not in done]   # 从第 3 章起，保证有前文
     random.Random(seed).shuffle(pool)
     pick = sorted(set(indices) & set(pool)) if indices is not None else sorted(pool[:n])
     if report is not None:
@@ -128,10 +131,11 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, rep
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         n = textutil.nchars(body)
         with db.write(), db.connect() as c:
-            if c.execute("SELECT 1 FROM premises WHERE source=?", (f"{book}#{i}",)).fetchone():
+            if c.execute("SELECT 1 FROM premises WHERE source=?", (chapter_source(i),)).fetchone():
                 return title
-            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,target_chars,bible,created_at) VALUES(?,?,?,?,?,?,?,?)",
-                            (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", n, card, db.now())).lastrowid
+            pid = c.execute("INSERT INTO premises(text,genre,context,beats,source,target_chars,bible,created_at,source_file_id,uploaded_by) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            (f"《{book}》{title}（续写）", genre[:20], context, beats, chapter_source(i), n, card, db.now(),
+                             source_file_id, models.encode(uploader or {}))).lastrowid
             c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
                       (pid, db.human_variant_id(c), human, body, f"导入：《{book}》{title}", n, db.now()))
             if job_id:
@@ -186,11 +190,16 @@ def fill_bibles(paths, force=False, log=print):
         if not todo:
             log(f"{book}：没有要补设定卡的情境")
             continue
-        chs = chapters(decode(f.read_bytes()))
+        raw = f.read_bytes()
+        chs = chapters(decode(raw))
+        digest = hashlib.sha256(raw).hexdigest()
         log(f"{book}：给 {len(todo)} 个情境补设定卡")
 
         def one(p):
-            i = int(p["source"].rsplit("#", 1)[1])
+            position, _, expected = p['source'].rsplit('#', 1)[1].partition(':')
+            if expected and expected != digest:
+                raise ValueError('原文件内容与导入版本不一致，不能用同名的另一部小说补设定卡')
+            i = int(position)
             if i >= len(chs):
                 raise ValueError(f"书里只切出 {len(chs)} 章，找不到第 {i + 1} 章，是不是换了一个版本的 txt？")
             card = cached_bible(chs, i)

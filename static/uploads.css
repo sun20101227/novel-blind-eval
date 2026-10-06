@@ -1,0 +1,7 @@
+.upload-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.upload-grid>.card{min-width:0}.upload-heading{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.upload-row{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 0;border-bottom:1px solid var(--rule)}
+.upload-row>div{min-width:0;overflow-wrap:anywhere}.upload-row button{flex-shrink:0}.upload-row small{display:block}
+#uploadStatus,#personalKey code,#myVariants,#personalKey [data-personal-info]{overflow-wrap:anywhere}
+#uploadPreview{max-height:32rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:700px){.upload-grid{grid-template-columns:1fr}.upload-row{align-items:flex-start;flex-wrap:wrap}}

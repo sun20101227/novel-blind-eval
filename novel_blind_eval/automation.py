@@ -219,7 +219,7 @@ def submit(data, key):
             require(c.execute("SELECT COUNT(*) FROM automation_inputs WHERE status IN ('queued','running','budget_wait')").fetchone()[0] < cfg['max_pending'],
                     '自动化队列已满，请稍后重试', 429)
             source_allowed(c, title, source, [s[2] for s in samples])
-        uploaded = cloud_books.upload(title + '.txt', text.encode('utf-8'))
+        uploaded = cloud_books.upload(title + '.txt', text.encode('utf-8'), uploader=cloud_books.actor(source='automation'))
         sid = secrets.token_hex(16)
         with db.write(), db.connect() as c:
             # Reserve usage before accepting: concurrent batch creation cannot make it a holdout later.

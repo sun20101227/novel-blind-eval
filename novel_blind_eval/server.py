@@ -25,7 +25,7 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
@@ -143,9 +143,17 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise ApiError(400, "格式不对") from None
         automation_upload = path in ('/api/automation/v1/texts', '/api/admin/automation/texts')
-        large = automation_upload or path in ("/api/admin/system/import", "/api/admin/system/books", "/api/admin/system/restore", "/api/admin/ops/upload")
+        from . import user_uploads
+        user_upload = path in user_uploads.UPLOAD_PATHS and self.command == 'POST'
+        large = user_upload or automation_upload or path in ("/api/admin/system/import", "/api/admin/system/books", "/api/admin/system/restore", "/api/admin/ops/upload")
         if large:
-            if path.startswith('/api/automation/v1/'):
+            if user_upload:
+                need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+                with db.connect() as c:
+                    user = user_uploads.authenticate(self, c)
+                    self.validate_write(self.command, path)
+                    auth.limit(c, 'upload:'+user['participant_id'], user_uploads.UPLOADS_PER_HOUR, 3600)
+            elif path.startswith('/api/automation/v1/'):
                 from . import automation
                 need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
             elif not self.token_admin():
@@ -155,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.require_password_change(path)
             self.validate_write(self.command, path)
         limit = 180 * 1024 * 1024 if large else config.MAX_BODY
+        if user_upload:
+            limit = user_uploads.MAX_BODY
         if automation_upload:
             from . import automation
             limit = automation.MAX_BODY
@@ -203,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
         return self._user["participant_id"]
 
     def token_admin(self):
+        if getattr(self, '_user_api', False):
+            return False  # An explicit personal credential never falls back to admin cookies/tokens.
         keys = self.headers.get_all('X-API-Key')
         if keys is not None:
             from . import admin_keys
@@ -213,6 +225,8 @@ class Handler(BaseHTTPRequestHandler):
         return bool(tok) and hmac.compare_digest(tok.encode(), config.ADMIN_TOKEN.encode())
 
     def is_admin(self):
+        if getattr(self, '_user_api', False):
+            return False
         return self.token_admin() or bool(self._user and self._user["role"] == "admin")
 
     def session_cookie(self, value):
@@ -232,13 +246,13 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET":
             return
         content_type = 'application/octet-stream' if path == '/api/admin/ops/upload' else 'application/json'
-        empty_revoke = (method == 'DELETE' and path == '/api/admin/system/admin-api-key'
+        empty_revoke = (method == 'DELETE' and path in ('/api/admin/system/admin-api-key', '/api/user/api-key')
                         and self.headers.get('Content-Length', '0') == '0' and not self.headers.get('Transfer-Encoding'))
         need(empty_revoke or self.headers.get("Content-Type", "").split(";")[0].strip().lower() == content_type, "提交格式不正确", 415)
         origin = self.headers.get("Origin")
         expected = config.PUBLIC_URL if config.STORAGE_BACKEND == "drive" else None
         need(not origin or (origin == expected if expected else urlparse(origin).netloc == self.headers.get("Host")), "请求来源不正确", 403)
-        if self._user and not self.token_admin():
+        if self._user and not self.token_admin() and not getattr(self, '_user_api', False):
             need(hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), self._user["csrf"].encode()), "页面已过期，请刷新后重试", 403)
 
     def has_access(self):
@@ -281,12 +295,22 @@ class Handler(BaseHTTPRequestHandler):
         from . import cloud, drive, system, experiments, automation
         self._set_cookie = None
         self._user = None
+        self._user_api = False
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
             if self.headers.get_all('X-API-Key') is not None:
                 need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
-                self.token_admin()
+                keys = self.headers.get_all('X-API-Key')
+                need(len(keys) == 1, 'API 密钥头重复', 401)
+                if keys[0].startswith('nbe_user_'):
+                    from . import user_keys, user_uploads
+                    self._user_api = True
+                    need((method, path) in user_keys.ALLOWED, '个人 API 密钥无此接口权限', 403)
+                    with db.connect() as c:
+                        user_uploads.authenticate(self, c)
+                else:
+                    self.token_admin()
             if path == "/api/health" and method == "GET":
                 ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
                 return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID), "code_sha256": CODE_SHA256, "protocol": 1}, 200 if ready else 503)
@@ -301,6 +325,10 @@ class Handler(BaseHTTPRequestHandler):
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
+            if path.startswith('/api/user/'):
+                from . import user_uploads
+                need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+                return self.send_json(user_uploads.handle(self, method, path, parse_qs(url.query)))
             if path.startswith(('/api/automation/v1/', '/api/admin/automation/')):
                 need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
                 external = path.startswith('/api/automation/v1/')
@@ -712,12 +740,15 @@ class Handler(BaseHTTPRequestHandler):
         need(day < config.SUBMIT_LIMIT_PER_DAY, "今天提交得够多了，明天再来吧", 429)
         parent = b.get("parent_id")
         parent = int(parent) if str(parent or "").isdigit() else None
+        if parent:
+            need(c.execute("SELECT 1 FROM variants WHERE id=? AND status='approved' AND kind='prompt'", (parent,)).fetchone(), '只能基于已公开的写法提交')
         with db.tx(c):
             vid = c.execute("INSERT INTO variants(kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,author,parent_id,status,participant_id,created_at)"
                             " VALUES('prompt',?,?,?,?,?,?,?,?,'pending',?,?)",
                             (name, clip(b.get("description"), 300), sysp, json.dumps(steps, ensure_ascii=False), fin,
                              json.dumps(posts, ensure_ascii=False), clip(b.get("author"), 40), parent, pid, db.now())).lastrowid
-        return {"ok": True, "id": vid}
+        return {"ok": True, "id": vid, "status": "pending",
+                "submitted_by": {"user_id": self._user['id'], "username": self._user['username']}}
 
     def _dataset(self, c, only_retired):
         if not only_retired:
@@ -1043,11 +1074,13 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(e.status, str(e)) from e
         if method == "GET" and parts == ["overview"]:
             vs = db.rows(c.execute(
-                "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "
+                "SELECT v.*, (SELECT username FROM users WHERE participant_id=v.participant_id) AS submitted_by_username, "
+                "(SELECT id FROM users WHERE participant_id=v.participant_id) AS submitted_by_user_id, "
+                "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "
                 "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
             # 前文只带最后 600 字给页面看，免得情境一多，概览数据大得拖慢页面
             prem = db.rows(c.execute("SELECT p.id, p.text, p.genre, substr(p.context, -600) AS context, p.beats, p.source, "
-                                     "p.target_chars, p.bible, p.active, p.created_at, "
+                                     "p.target_chars, p.bible, p.active, p.created_at, p.source_file_id, p.uploaded_by, "
                                      "(SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id AND t.archived=0) AS n_texts "
                                      "FROM premises p ORDER BY p.id").fetchall())
             h = llm.health(c)
@@ -1055,6 +1088,7 @@ class Handler(BaseHTTPRequestHandler):
                 v.update(h["variants"].get(v["id"], {}))
             for p in prem:
                 p["n_stale"] = h["premises"].get(p["id"], 0)
+                p['uploaded_by'] = json.loads(p['uploaded_by'] or '{}')
             jobs = llm.job_rows(c)
             return dict(variants=vs, premises=prem, jobs=jobs, llm=llm.enabled(), model=config.LLM_MODEL, storage=config.STORAGE_BACKEND)
         if method == "GET" and parts == ["texts"]:

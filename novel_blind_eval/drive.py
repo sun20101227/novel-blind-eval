@@ -245,9 +245,13 @@ class Client:
         return self.find(f"'{self.folder}' in parents and appProperties has {{ key='kind' and value='raw' }} "
                          f"and appProperties has {{ key='sha256' and value='{digest}' }}")
 
-    def books_page(self, page=''):
+    def books_page(self, page='', *, owner=None):
         args = dict(q=f"trashed=false and '{self.folder}' in parents and appProperties has {{ key='kind' and value='raw' }}",
                     fields='nextPageToken,files(id,name,size,modifiedTime,appProperties)', pageSize=50, orderBy='createdTime desc')
+        if owner is not None:
+            if len(owner) != 32 or any(x not in '0123456789abcdef' for x in owner):
+                raise DriveError('上传账户编号不正确')
+            args['q'] += f" and appProperties has {{ key='uploader_id' and value='{owner}' }}"
         if page:
             args['pageToken'] = page
         return self.json('/files?' + urllib.parse.urlencode(args))
