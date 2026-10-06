@@ -10,7 +10,7 @@ import time
 import threading
 from datetime import datetime, timezone
 
-from . import config, credentials, drive, logs
+from . import config, credentials, drive, logs, db
 
 
 class Unavailable(Exception):

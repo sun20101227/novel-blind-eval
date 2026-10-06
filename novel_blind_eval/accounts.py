@@ -17,7 +17,7 @@ _lock = threading.RLock()
 TABLES = ('users', 'sessions', 'email_codes', 'recovery_codes')
 KEYS = {'users': ('id',), 'sessions': ('token_hash',),
         'email_codes': ('user_id',), 'recovery_codes': ('user_id', 'purpose')}
-MAIL_KEYS = {'SITE_NAME', 'ACCESS_TOKEN', 'EMAIL_VERIFICATION_REQUIRED',
+MAIL_KEYS = {'SITE_NAME', 'ACCESS_TOKEN', 'INVITE_REQUIRED', 'EMAIL_VERIFICATION_REQUIRED',
              'EMAIL_TEMPLATE_FORMAT', 'EMAIL_TEMPLATE_SUBJECT', 'EMAIL_TEMPLATE_BODY',
              'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURITY', 'SMTP_USER', 'SMTP_FROM'}
 IDENTITY_LIMITS = ('register:', 'email:', 'verify:', 'login-ip:', 'login-user:', 'password:', 'recovery:', 'username:')
@@ -55,6 +55,8 @@ def connect(*, creating=False):
             # make additive account migrations available before checking the
             # initialization marker.  This never imports or resets identities.
             auth.ensure_account_schema(c)
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+                auth.ensure_identity_schema(c)
             if not creating and not db.get_meta(c, 'identity_initialized'):
                 raise auth.AuthError('账户迁移未完成，请管理员重新连接云盘', 503)
             yield c
@@ -135,6 +137,7 @@ def initialize(source):
                 if table == 'users':
                     participant(c, row)
                 upsert(c, table, row)
+        auth.ensure_identity_schema(c)
         c.executemany('INSERT INTO auth_limits VALUES(?,?)',
                       [tuple(r) for r in source.execute('SELECT key,stamp FROM auth_limits')
                        if r['key'].startswith(IDENTITY_LIMITS)])

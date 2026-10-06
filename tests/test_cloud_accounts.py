@@ -100,7 +100,8 @@ with accounts.connect() as c:
 
     def test_duplicate_names_emails_passwords_and_role_are_checked_offline(self):
         self.offline()
-        self.assertEqual(self.register('alice', role='admin', verified=True)[0], 200)
+        self.assertEqual(self.register('alice', role='admin', verified=True)[0], 400)
+        self.assertEqual(self.register('alice')[0], 200)
         self.assertEqual(self.register('ALICE')[0], 409)
         self.assertEqual(self.register('other', email='ALICE@example.test')[0], 409)
         self.assertEqual(self.register('bad', password='short')[0], 400)

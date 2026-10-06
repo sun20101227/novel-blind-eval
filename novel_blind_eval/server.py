@@ -265,6 +265,15 @@ class Handler(BaseHTTPRequestHandler):
         return bool(active_session and current and current['username'] == 'admin' and current['role'] == 'admin'
                     and not current['disabled'] and not current['must_change_password'])
 
+    def is_super_admin(self, c):
+        # Business reads in Drive mode contain no active sessions: the host
+        # account database is authoritative for revocation and role changes.
+        from . import accounts
+        if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+            with accounts.connect() as identity:
+                return self.can_manage_roles(identity)
+        return self.can_manage_roles(c)
+
     def session_cookie(self, value):
         secure = "; Secure" if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https" else ""
         self._set_cookie = f"novel-blind-eval_session={value}; Path=/; Max-Age={2592000 if value else 0}; HttpOnly; SameSite=Lax{secure}"
@@ -315,10 +324,11 @@ class Handler(BaseHTTPRequestHandler):
                 action = path[len('/api/auth/'):]
                 if action == 'register':
                     values = integrations.settings(c)
-                    invitation = values['ACCESS_TOKEN']
-                    need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
-                    provided = self.headers.get('X-Access-Token', '')
-                    need(self.is_admin() or (provided and hmac.compare_digest(provided.encode(), invitation.encode())), '需要读者口令', 403)
+                    if str(values.get('INVITE_REQUIRED', '0')) == '1':
+                        invitation = values['ACCESS_TOKEN']
+                        need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
+                        provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                        need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
                     user = self._user or maintenance.session(token)
                     info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
@@ -512,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                })
+                } or path.startswith('/api/admin/evolution/'))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -586,9 +596,15 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 if path.startswith("/api/auth/"):
                     action = path[len("/api/auth/"):]
-                    if action == "register" and config.STORAGE_BACKEND == "drive":
-                        need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放注册", 503)
-                        need(self.has_access(), "需要读者口令", 403)
+                    if action == "register":
+                        policy = integrations.settings(c)
+                        invite_required = str(policy.get('INVITE_REQUIRED', '0')) == '1'
+                        if invite_required:
+                            invitation = policy.get('ACCESS_TOKEN', '')
+                            need(invitation, "管理员尚未设置邀请口令，暂不开放注册", 503)
+                            provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                            need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()),
+                                 "邀请口令不正确", 403)
                     if method == "GET" and action == "me":
                         out = {"user": auth.user_info(self._user) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
@@ -784,6 +800,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import accounts, cloud
         verification = config.EMAIL_VERIFICATION_REQUIRED
         private = config.PRIVATE
+        invitation_required = config.INVITE_REQUIRED
         if config.STORAGE_BACKEND == 'drive':
             try:
                 # Login loads this endpoint too. Resolve model status against
@@ -798,9 +815,11 @@ class Handler(BaseHTTPRequestHandler):
             policy = accounts.policy()
             verification = policy['EMAIL_VERIFICATION_REQUIRED'] != '0'
             private = bool(policy['ACCESS_TOKEN'])
+            invitation_required = str(policy.get('INVITE_REQUIRED', '1' if private else '0')) == '1'
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=models_ready, private=private, storage_backend=config.STORAGE_BACKEND,
                     email_verification_required=verification,
+                    invitation_required=invitation_required,
                     storage_ready=config.STORAGE_BACKEND != 'drive' or cloud.store.ready(),
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,
@@ -1166,6 +1185,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, c, method, parts, q):
         from . import management
+        if parts and parts[0] == 'evolution':
+            from . import evolution
+            body = self.body() if method in ('POST', 'PUT', 'DELETE') else {}
+            try:
+                if method != 'GET':
+                    with db.write():
+                        need(self.is_super_admin(c), '只有已登录的主管理员 admin 可以执行提示词演进操作', 403)
+                        return evolution.handle(c, method, parts[1:], dict(self._user), body, Deferred)
+                need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                return evolution.handle(c, method, parts[1:], dict(self._user) if self._user else None, body, Deferred)
+            except (ValueError, RuntimeError) as e:
+                raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
             return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
         from . import model_diagnostics
