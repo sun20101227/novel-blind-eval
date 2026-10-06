@@ -64,13 +64,13 @@ TMP = tempfile.mkdtemp()
 # 假大模型用系统分配的空闲端口：写死端口的话，Windows 允许两个进程同时监听同一个端口，
 # 别的测试进程（比如另一个工作目录里同时在跑的测试）会把请求抢走
 MOCK = ThreadingHTTPServer(("127.0.0.1", 0), MockLLM)
-os.environ.update(DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCESS_TOKEN="",
+os.environ.update(STORAGE_BACKEND="local", DATA_DIR=TMP, ADMIN_TOKEN="test-token", REVEAL_AFTER="3", ACCESS_TOKEN="",
                   LLM_BASE_URL=f"http://127.0.0.1:{MOCK.server_address[1]}/v1", LLM_API_KEY="k", LLM_MODEL="mock-model",
                   EXCERPT_CHARS="300", CHAPTER_CHARS="600", CONTEXT_CHARS="500", RATE_LIMIT_PER_MIN="10000",
                   BACKUP_EVERY_HOURS="0")
 os.environ.pop("DB_PATH", None)
 
-from renwei import db, seed, server, config, novel, stats  # noqa: E402
+from novel_blind_eval import db, seed, server, config, novel, stats  # noqa: E402
 
 
 class Client:
@@ -89,7 +89,8 @@ class Client:
                     self.cookie = sc.split(";")[0]
                 return r.status, json.loads(r.read())
         except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read())
+            with e:
+                return e.code, json.loads(e.read())
 
 
 class FlowTest(unittest.TestCase):
@@ -107,6 +108,8 @@ class FlowTest(unittest.TestCase):
     def tearDownClass(cls):
         cls.httpd.shutdown()
         cls.mock.shutdown()
+        cls.httpd.server_close()
+        cls.mock.server_close()
 
     def test_1_pages_and_config(self):
         c = Client(self.base)
@@ -277,7 +280,7 @@ class FlowTest(unittest.TestCase):
 
     def test_7b_length_and_stale(self):
         """第 1 项：续写按真人章节字数写；超长章节截到上限；写短会重写一次并标记；情境改了，旧文章算过期。"""
-        from renwei import llm, textutil
+        from novel_blind_eval import llm, textutil
         c = Client(self.base)
         with db.connect() as conn:
             prem = {r["id"]: dict(r) for r in conn.execute("SELECT * FROM premises WHERE source LIKE '测试书#%'")}
@@ -549,7 +552,7 @@ class FlowTest(unittest.TestCase):
                 conn.execute("UPDATE variants SET screening=0 WHERE id=?", (vid,))
 
     def test_9c_bradley_terry(self):
-        from renwei import arena
+        from novel_blind_eval import arena
         games = [("A", "B", 1.0)] * 80 + [("A", "B", 0.0)] * 20 + [("B", "H", 0.5)] * 50
         r = arena.to_rating(arena.fit_bt(games, {"A", "B", "H"}), "H")
         self.assertAlmostEqual(r["H"], 1000, delta=0.01)
@@ -560,7 +563,7 @@ class FlowTest(unittest.TestCase):
     def test_9z_upgrade_old_db(self):
         """用旧版本建的数据库直接启动：补列、回填字数和指纹，老文章、老票都还在。"""
         import sqlite3
-        from renwei import llm
+        from novel_blind_eval import llm
         old = Path(TMP) / "old.db"
         conn = sqlite3.connect(old)
         conn.executescript("""

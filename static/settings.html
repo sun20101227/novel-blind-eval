@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统设置 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/settings.css">
+</head>
+<body><main class="wrap settings-page">
+<div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>系统设置</h1><p class="lead">整理好工具，把注意力留给故事。</p></div><button class="ghost" id="logout" hidden>退出管理</button></div>
+<section id="login" class="card login-card"><span class="login-mark" aria-hidden="true">✦</span><h2>回到你的工作空间</h2><p class="lead">输入管理口令，管理云盘、模型与项目更新。</p>
+<label class="f"><span>管理口令</span><input type="password" id="adminToken" autocomplete="current-password" placeholder="输入你的管理口令"></label>
+<button class="solid" id="loginBtn">进入设置</button>
+</section>
+<div id="panel" hidden>
+<nav class="settings-nav" aria-label="设置分类">
+<button data-section="storage" aria-current="page">云盘与保存</button><button data-section="model">网站与模型</button><button data-section="import">导入小说</button><button data-section="files">文件与恢复</button><button data-section="updates">项目更新</button><button data-section="security">访问权限</button>
+</nav>
+<section class="settings-section settings-active" data-panel="storage"><div class="section-heading"><div><h2>个人 Google Drive</h2><p class="section-caption">你的数据，保存在你的云盘。</p></div><span class="connection-badge" id="connectionBadge">检查连接</span></div>
+<div class="storage-overview"><div><span class="small-label">存储位置</span><strong>Google Drive</strong><span class="meta">个人云盘中的主数据文件</span></div><div><span class="small-label">服务器业务数据</span><strong>仅在内存</strong><span class="meta">磁盘仅保留授权凭据和程序</span></div></div>
+<p id="storageStatus" class="status" role="status"></p><p id="driveLink" class="drive-link"></p>
+<h3>数据怎样保存</h3>
+<div class="save-modes">
+<div class="mode-card selected"><span class="radio-mark" aria-hidden="true"></span><div><strong>修改后立即写入 <span class="mini-badge">当前方式</span></strong><p>每次投票、编辑和设置修改，都更新云盘主文件。收到云盘确认后，才显示保存成功。</p></div></div>
+<div class="mode-card unavailable"><span class="radio-mark" aria-hidden="true"></span><div><strong>定期备份 <span class="mini-badge">暂不开放</span></strong><p>Google 对将应用内容备份到 Drive 有额外限制，需事先书面同意。<a href="https://developers.google.com/workspace/drive/api/terms" target="_blank" rel="noopener noreferrer">查看官方条款 ↗</a></p></div></div>
+</div>
+<p class="storage-note">云盘不可用时暂停读写，不会改为本地保存。这是云端文件写入，速度取决于网络与数据量。</p>
+<details class="connection-details"><summary>Google 授权与连接设置<span>管理授权凭据</span></summary><div class="details-content">
+<p class="meta">首次在 Google Cloud 创建 Web 应用 OAuth 凭据、启用 Drive API，并配置下面的回调地址。个人使用的外部应用需添加自己的测试账号；长期运行请将 OAuth 应用发布到生产状态，避免测试模式的刷新令牌过期。</p>
+<label class="f"><span>Google 控制台中的授权重定向 URI</span><input type="text" id="redirectUri" readonly></label>
+<label class="f"><span>Client ID</span><input type="text" id="googleClientId" autocomplete="off"></label>
+<label class="f"><span>Client Secret（已配置时可留空）</span><input type="password" id="googleClientSecret" autocomplete="new-password"></label>
+<div class="actions"><button class="solid" id="authorize">授权 / 重新授权 Google</button><button class="ghost" id="reconnect">重新连接云盘</button><button class="ghost" id="refresh">刷新状态</button></div>
+</div></details></section>
+<div id="connected" hidden>
+<section class="settings-section ready-only" data-panel="model">
+<h2>网站与模型</h2><div id="settingsFields" class="settings-grid"></div>
+<label class="f"><span>读者口令（留空表示不修改）</span><input type="password" id="readerToken" autocomplete="new-password"></label>
+<label class="check"><input type="checkbox" id="clearReader"> 取消读者口令，允许公开访问</label>
+<label class="f"><span>模型 API Key（留空表示不修改）</span><input type="password" id="llmKey" autocomplete="new-password"></label>
+<p id="secretStatus" class="meta"></p><button class="solid" id="saveSettings">保存设置</button>
+</section>
+<section class="settings-section ready-only" data-panel="import">
+<h2>导入小说</h2><p>TXT 原文件直接存入云盘，在内存中解析，不经过服务器磁盘。导入和生成会把必要的正文、前文及反馈发送给你配置的模型服务。</p>
+<label class="f"><span>小说 TXT（最大 16 MiB）</span><input type="file" id="novelFile" accept=".txt,text/plain"></label>
+<div class="settings-grid"><label class="f"><span>抽取章节数</span><input type="number" id="novelCount" min="1" max="200" value="20"></label><label class="f"><span>题材</span><input type="text" id="novelGenre" maxlength="20"></label></div>
+<button class="solid" id="importNovel">上传到云盘并导入</button><p class="meta">进度在内容管理的“生成任务”页查看。</p>
+</section>
+<section class="settings-section" data-panel="files">
+<h2>云盘文件与恢复</h2><p>恢复会替换当前数据，系统会先在云盘保存恢复前的备份。</p>
+<div class="actions"><button class="solid" id="backup">立即备份到云盘</button><button class="ghost" id="export">完整导出到云盘</button><button class="ghost" id="listFiles">刷新云盘文件</button></div>
+<div id="files"></div>
+<details><summary>从旧版数据库迁移</summary><p>选择已有 SQLite 数据库。文件会通过内存上传到云盘。旧服务器上的原文件不会由本操作删除。</p><input type="file" id="legacyDb" accept=".db,.sqlite,.sqlite3"><button class="ghost" id="restoreUpload">迁移这个数据库</button></details>
+</section>
+<section class="settings-section ready-only" data-panel="updates">
+<h2>私人 GitHub 仓库更新</h2><p>令牌只需指定仓库的 Contents 读取权限。首次安装的启动器负责重启；更新前会在云盘备份，新版本启动失败会自动恢复原版本和更新前的数据。</p>
+<div class="settings-grid"><label class="f"><span>仓库（owner/repository）</span><input type="text" id="githubRepo"></label><label class="f"><span>分支或标签</span><input type="text" id="githubRef" value="main"></label></div>
+<label class="f"><span>GitHub 令牌（留空表示不修改）</span><input type="password" id="githubToken" autocomplete="new-password"></label>
+<div class="actions"><button class="ghost" id="saveGithub">保存仓库配置</button><button class="solid" id="checkUpdate">检查更新</button><button class="ghost" id="installUpdate" disabled>安装此版本</button><button class="ghost" id="rollback">回滚代码版本</button></div>
+<p id="updateStatus" class="status" role="status"></p><p id="updateCandidate"></p>
+</section>
+<section class="settings-section" data-panel="security"><h2>管理口令</h2><p>持有管理口令的人可以管理云盘数据和安装代码，请只交给站点所有者。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></section>
+</div></div></main>
+<script src="/static/app.js"></script><script src="/static/settings.js"></script>
+</body></html>

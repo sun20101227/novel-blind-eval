@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>阅读打分 · 人味擂台</title>
+<title>阅读打分 · novel-blind-eval</title>
 <link rel="stylesheet" href="/static/app.css">
 <style>
 .readwrap{max-width:52rem; margin:0 auto; padding:1rem 1.25rem 2rem}
@@ -49,7 +49,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
     <h1>这篇是人写的，还是 AI 写的？</h1>
     <p>下面会一篇一篇给你看小说片段。有的是真人作者写的，有的是 AI 用不同的方法写的。你不用知道比例，也不用追求判断对，凭第一感觉就好。</p>
     <p>最有帮助的是：读到让你觉得"这像 AI"的地方，用鼠标选中那句话标出来；觉得"这只有人写得出来"的地方也一样。每读 <b id="nReveal">10</b> 篇，会揭晓一次答案。</p>
-    <p class="meta">这里收集的判断会公开（匿名），用来研究怎样让 AI 写得更像人。不会记录你的任何个人信息。</p>
+    <p class="meta">判断、划线和备注会保存，结束测试后可能以去标识形式公开。请勿填写联系方式等个人信息。详见<a href="/about">数据说明</a>。</p>
     <label class="f" style="max-width:18rem"><span>昵称（可不填）</span><input type="text" id="nick" maxlength="20"></label>
     <button class="solid" id="start">开始</button>
   </section>
@@ -266,14 +266,14 @@ $("#revealOk").addEventListener("click", () => { $("#revealDlg").close(); next()
 $("#start").addEventListener("click", async () => {
   const nick = $("#nick").value.trim();
   if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});
-  try{ localStorage.setItem("rw_intro", "1"); }catch(e){}
+  try{ localStorage.setItem("novel-blind-eval_intro", "1"); }catch(e){}
   $("#intro").hidden = true; next();
 });
 
 (async () => {
   try{ CFG = await api("/api/config"); }catch(e){ toast(e.message); return; }
   $("#nReveal").textContent = CFG.reveal_after || "若干";
-  let seen = false; try{ seen = !!localStorage.getItem("rw_intro"); }catch(e){}
+  let seen = false; try{ seen = !!localStorage.getItem("novel-blind-eval_intro"); }catch(e){}
   if(seen) next(); else $("#intro").hidden = false;
 })();
 </script>

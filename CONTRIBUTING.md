@@ -12,7 +12,7 @@
 ```
 run.py              启动入口和命令（serve / import / backup / export / info）
 start.sh, START.bat 启动脚本（Linux / Windows）
-renwei/
+novel_blind_eval/
   config.py         配置（全部来自环境变量 / .env）
   db.py             数据库表结构和工具函数
   server.py         网站和接口

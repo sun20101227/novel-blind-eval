@@ -1,0 +1,325 @@
+"""Drive is authoritative; SQLite is only an in-memory working copy.
+
+Every commit is uploaded before success is returned. An uncertain network outcome
+locks the store until a fresh download reconciles it. No disk fallback exists.
+"""
+import json
+import os
+import sqlite3
+import threading
+from datetime import datetime, timezone
+
+from . import config, credentials, drive
+
+
+class Unavailable(Exception):
+    pass
+
+
+class Store:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.client = None
+        self.memory = None
+        self.durable = b""
+        self.error = "请先在系统设置中授权 Google Drive"
+        self.saved_at = ""
+        self.maintenance = False
+        self.backup_error = ""
+        self.last_backup = ""
+        self.active_tasks = 0
+
+    def begin_task(self):
+        with self.lock:
+            self.require()
+            self.active_tasks += 1
+
+    def end_task(self):
+        with self.lock:
+            self.active_tasks = max(0, self.active_tasks - 1)
+
+    def require(self):
+        if self.error or self.memory is None or self.maintenance:
+            raise Unavailable(self.error or "正在更新或恢复，请稍后再试")
+
+    @staticmethod
+    def database(data=None):
+        c = sqlite3.connect(":memory:", check_same_thread=False)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA temp_store=MEMORY")
+        c.execute("PRAGMA trusted_schema=OFF")
+        try:
+            if data:
+                if not data.startswith(b"SQLite format 3\x00") or len(data) > drive.MAX_FILE:
+                    raise Unavailable("不是受支持的 SQLite 数据库")
+                # Online SQLite backups may retain the WAL header. There is no WAL file in memory.
+                data = data[:18] + b"\x01\x01" + data[20:]
+                c.deserialize(data)
+                if c.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise Unavailable("云盘数据库校验失败，已停止加载")
+                tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if not {"premises", "variants", "texts", "participants", "judgments", "meta"} <= tables:
+                    raise Unavailable("数据库缺少必要的数据表")
+            c.execute("PRAGMA journal_mode=MEMORY")
+            c.execute("PRAGMA foreign_keys=ON")
+            return c
+        except Exception:
+            c.close()
+            raise
+
+    def attach(self, client):
+        from . import db, seed
+        with self.lock:
+            if self.active_tasks:
+                raise Unavailable("后台请求尚未结束，请稍后重新连接")
+            if self.memory is not None and not self.error:
+                if self.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
+                    raise Unavailable("请等生成或导入任务结束再重新连接")
+            data = client.open()
+            self.client = client
+            try:
+                memory = self.database(data)
+            except Exception:
+                self.error = "云盘数据库校验失败，请在本页选择云盘备份恢复"
+                raise Unavailable(self.error) from None
+            if self.memory is not None:
+                self.memory.close()
+            self.memory, self.client, self.durable = memory, client, data or b""
+            self.error = ""
+            self.maintenance = False
+            try:
+                db.init()
+                seed.seed()
+                with db.connect() as c:
+                    c.execute("UPDATE jobs SET status='interrupted', message='服务重启，任务已中断，请在网页重新发起' WHERE status='running'")
+                settings.apply()
+                clear_caches()
+            except Exception:
+                self.error = "加载云盘数据失败，请重新连接或检查备份"
+                raise
+
+    def connect(self):
+        self.lock.acquire()
+        try:
+            self.require()
+            return Connection(self)
+        except Exception:
+            self.lock.release()
+            raise
+
+    def commit(self):
+        self.require()
+        self.memory.commit()
+        data = self.memory.serialize()
+        if data == self.durable:
+            return
+        try:
+            self.client.save_primary(data)
+        except Exception:
+            self.restore_memory()
+            self.error = "云盘保存未确认成功，读写已暂停；请点击重新连接核对云端状态"
+            raise Unavailable(self.error) from None
+        self.durable = data
+        self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+    def restore_memory(self):
+        self.memory.rollback()
+        if self.durable:
+            self.memory.deserialize(self.durable[:18] + b"\x01\x01" + self.durable[20:])
+        else:
+            self.memory.close()
+            self.memory = self.database()
+
+    def status(self):
+        with self.lock:
+            return dict(backend="drive", ready=not self.error and self.memory is not None and not self.maintenance,
+                        error=self.error, saved_at=self.saved_at, bytes=len(self.durable),
+                        backup_error=self.backup_error, last_backup=self.last_backup,
+                        recovery_available=bool(self.client and self.client.folder), active_tasks=self.active_tasks,
+                        folder_url=(f"https://drive.google.com/drive/folders/{self.client.folder}" if self.client else ""),
+                        authorized=bool(credentials.get("google_refresh_token")))
+
+    def backup(self, tag="manual"):
+        with self.lock:
+            self.require()
+            self.commit()
+            kind = "auto-backup" if tag == "auto" else "backup"
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+            try:
+                item = self.client.create(f"novel-blind-eval-{stamp}-{tag}.sqlite", self.durable, kind)
+            except Exception:
+                self.backup_error = "最近一次云盘备份失败，请检查连接并重试"
+                raise
+            self.backup_error = ""
+            self.last_backup = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            if tag == "auto":
+                for old in self.client.files(kind)[max(1, config.BACKUP_KEEP):]:
+                    self.client.trash(old["id"])
+            return item
+
+    def restore(self, data):
+        from . import db
+        candidate = self.database(data)
+        candidate.close()
+        with self.lock:
+            if self.active_tasks or self.maintenance:
+                raise Unavailable("请等后台任务结束再恢复数据")
+            if not self.client or not self.client.folder:
+                raise Unavailable("请先授权 Google Drive 并连接工作目录")
+            if self.error:
+                previous = self.client.open()
+                if previous:
+                    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+                    self.client.create(f"novel-blind-eval-{stamp}-before-recovery.sqlite", previous, "backup")
+                self.durable = b""
+            else:
+                if self.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
+                    raise Unavailable("请等后台任务结束再恢复数据")
+                self.backup("before-restore")
+            if self.memory:
+                self.memory.close()
+            self.memory = self.database(data)
+            self.error = ""
+            try:
+                db.init()
+                with db.connect() as c:
+                    c.execute("UPDATE jobs SET status='interrupted', message='从备份恢复，原任务已中断，请重新发起' WHERE status='running'")
+                self.commit()
+                settings.apply()
+                clear_caches()
+            except Exception:
+                self.restore_memory()
+                raise
+
+
+class Connection:
+    def __init__(self, owner):
+        self.owner = owner
+        self.closed = False
+
+    def __getattr__(self, name):
+        return getattr(self.owner.memory, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        try:
+            if kind is None:
+                self.commit()
+            else:
+                self.rollback()
+        finally:
+            self.close()
+
+    def commit(self):
+        self.owner.commit()
+
+    def rollback(self):
+        self.owner.restore_memory()
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.owner.lock.release()
+
+
+store = Store()
+
+
+class Settings:
+    # Non-secret settings are part of the database on Drive, never a local JSON file.
+    fields = {"SITE_NAME": str, "ACCESS_TOKEN": str, "LLM_BASE_URL": str, "LLM_MODEL": str,
+              "LLM_TEMPERATURE": float, "LLM_CONCURRENCY": int, "LLM_TIMEOUT": int,
+              "CHAPTER_CHARS": int, "EXCERPT_CHARS": int, "CONTEXT_CHARS": int, "CONT_MAX_CHARS": int,
+              "BACKUP_EVERY_HOURS": float, "BACKUP_KEEP": int, "REVEAL_AFTER": int,
+              "ARENA_MIN_SECONDS": int, "SUBMIT_LIMIT_PER_DAY": int, "RATE_LIMIT_PER_MIN": int,
+              "ARENA_REVEAL": bool, "REVEAL_DETAIL": str, "GITHUB_REPOSITORY": str, "GITHUB_REF": str}
+
+    def read(self):
+        from . import db
+        with db.connect() as c:
+            return json.loads(db.get_meta(c, "web_settings") or "{}")
+
+    def public(self):
+        saved = self.read()
+        values = {key: saved.get(key, getattr(config, key, "main" if key == "GITHUB_REF" else "")) for key in self.fields}
+        values.pop("ACCESS_TOKEN", None)
+        return dict(values=values, reader_password_set=bool(config.ACCESS_TOKEN), llm_key_set=bool(config.LLM_API_KEY),
+                    github_key_set=bool(credentials.get("github_token")))
+
+    def update(self, values):
+        from . import db
+        if not isinstance(values, dict) or set(values) - self.fields.keys():
+            raise ValueError("设置包含不支持的字段")
+        clean = {}
+        for key, value in values.items():
+            typ = self.fields[key]
+            if typ is bool:
+                if type(value) is not bool:
+                    raise ValueError("开关设置必须为布尔值")
+            elif typ in (int, float):
+                value = typ(value)
+                if not 0 <= value <= 100000:
+                    raise ValueError("数字设置超出范围")
+            else:
+                value = str(value).strip()
+                if len(value) > 2000:
+                    raise ValueError("设置内容太长")
+            clean[key] = value
+        for key, low, high in [("LLM_CONCURRENCY", 1, 10), ("LLM_TIMEOUT", 10, 600), ("LLM_TEMPERATURE", 0, 2),
+                               ("CHAPTER_CHARS", 200, 10000), ("EXCERPT_CHARS", 100, 5000),
+                               ("CONTEXT_CHARS", 100, 20000), ("CONT_MAX_CHARS", 200, 20000),
+                               ("BACKUP_KEEP", 1, 100), ("RATE_LIMIT_PER_MIN", 10, 10000)]:
+            if key in clean and not low <= clean[key] <= high:
+                raise ValueError(f"{key} 需要在 {low} 到 {high} 之间")
+        if "REVEAL_DETAIL" in clean and clean["REVEAL_DETAIL"] not in ("kind", "name"):
+            raise ValueError("揭晓方式不正确")
+        if config.STORAGE_BACKEND == "drive" and clean.get("BACKUP_EVERY_HOURS", 0) > 0:
+            raise ValueError("Google Drive 定期备份暂不开放，需先确认 Google 的书面许可；主文件仍在每次修改后立即保存")
+        if "ACCESS_TOKEN" in clean and not clean["ACCESS_TOKEN"].isascii():
+            raise ValueError("读者口令请使用 ASCII 字符")
+        if clean.get("LLM_BASE_URL"):
+            from urllib.parse import urlsplit
+            parsed = urlsplit(clean["LLM_BASE_URL"])
+            if not parsed.hostname or parsed.username or parsed.password or (parsed.scheme != "https" and not (parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"))):
+                raise ValueError("模型地址需要使用 HTTPS（本机模型可以使用 HTTP）")
+        with db.connect() as c:
+            saved = json.loads(db.get_meta(c, "web_settings") or "{}")
+            saved.update(clean)
+            db.set_meta(c, "web_settings", json.dumps(saved, ensure_ascii=False))
+        self.apply()
+
+    def apply(self):
+        for key, value in self.read().items():
+            if key in self.fields and not key.startswith("GITHUB_"):
+                setattr(config, key, value)
+        config.PRIVATE = bool(config.ACCESS_TOKEN)
+        config.LLM_API_KEY = credentials.get("llm_api_key", config.LLM_API_KEY)
+
+
+settings = Settings()
+
+
+def clear_caches():
+    from . import arena, stats
+    with stats._cache_lock:
+        stats._cache.update(key=None, value=None)
+    with arena._cache_lock:
+        arena._cache.clear()
+
+
+def bootstrap():
+    if credentials.get("google_refresh_token"):
+        try:
+            client = drive.Client()
+            recovery = os.environ.get("NOVEL_BLIND_EVAL_RECOVER_BACKUP")
+            if recovery:
+                client.open()
+                data = client.read_file(recovery, ("backup", "auto-backup"))
+                checked = Store.database(data)
+                checked.close()
+                client.save_primary(data)
+            store.attach(client)
+        except Exception:
+            store.error = "连接云盘失败，请在系统设置中重试连接或重新授权"

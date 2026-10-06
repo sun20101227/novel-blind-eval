@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>管理 · 人味擂台</title>
+<title>管理 · novel-blind-eval</title>
 <link rel="stylesheet" href="/static/app.css">
 <style>
 .tabs{display:flex; gap:.4rem; flex-wrap:wrap; margin:.5rem 0 1rem}
@@ -16,9 +16,10 @@
 <body>
 <main class="wrap">
   <h1>管理</h1>
+  <p><a href="/settings">系统设置：Google Drive、模型、导入、恢复与更新</a></p>
   <section id="login" class="card" style="max-width:26rem">
     <label class="f"><span>管理口令</span><input type="password" id="token" autocomplete="off"></label>
-    <p class="meta">口令在服务器的 .env 文件里（ADMIN_TOKEN）；没设置的话，启动时会在终端里打印一个临时口令。</p>
+    <p class="meta">使用首次安装时设置的管理口令。首次连接 Google Drive 请进入系统设置。</p>
     <button class="solid" id="loginBtn">进入</button>
   </section>
   <section id="panel" hidden>
@@ -30,14 +31,17 @@
 <script src="/static/app.js"></script>
 <script>
 header("");
-let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = null;
+let TOKEN = sessionStorage.getItem("novel-blind-eval_admin") || "", tab = "variants", OV = null;
 const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
 const TABS = [["variants","写法"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
 
 async function load(){
+  const system = await aapi("/api/admin/system");
+  if(!system.storage.ready){ location.href = "/settings"; return; }
   OV = await aapi("/api/admin/overview");
+  OV.storage = system.storage.backend;
   $("#login").hidden = true; $("#panel").hidden = false;
-  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：不能自动生成文章（在 .env 里设置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重启）";
+  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：请在系统设置中填写模型地址、密钥和名称。";
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
   await render();
 }
@@ -107,7 +111,7 @@ function rPremises(){
   $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
       <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
       <button class="solid" id="addP">添加</button></div>` +
-    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>` +
+    `<p class="meta">续写情境可以在<a href="/settings">系统设置</a>中上传小说并导入。</p>` +
     OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
       ${p.context ? '<span class="pill human">续写</span>' : ""}
       <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""}</span>
@@ -126,13 +130,17 @@ function rJobs(){
 async function rBanned(){
   const r = await aapi("/api/admin/banned");
   $("#body").innerHTML = `<div class="card"><p class="meta">AI 常用的套话，一行一个，# 后面是注释。写法的提示词里写 <code>{banned_words}</code> 会替换成这张表；排行榜的“套话/千字”也按它统计。
-      存在数据目录的 banned_words.txt 里。</p>
+      ${OV.storage === "drive" ? "保存在 Google Drive 的数据库中。" : "保存在本地禁用词文件中。"}</p>
     <textarea id="bw" rows="16" class="mono">${esc(r.text)}</textarea>
     <p style="margin:.6rem 0 0"><button class="solid" id="saveBw">保存</button> <span class="meta">当前 ${r.words.length} 个词</span></p></div>
     <div class="card"><b>候选</b> <span class="meta">读者在不止一篇文章里划成“像AI”的短句（点一下加进上面的表，记得保存）</span>
     <div class="btns" style="margin-top:.5rem">${r.candidates.map(x => `<button class="chip" data-addbw="${esc(x.quote)}">${esc(x.quote)}（${x.texts} 篇）</button>`).join("") || '<span class="meta">还没有。</span>'}</div></div>`;
 }
 function rExport(){
+  if(OV.storage === "drive"){
+    $("#body").innerHTML = `<div class="card"><p>完整数据、数据库备份均直接保存到你的个人 Google Drive。</p><button class="solid" id="expSave">完整导出到云盘</button> <button class="ghost" id="backupNow">立即备份到云盘</button><p><a href="/settings">查看云盘文件、恢复数据与设置自动备份</a></p></div>`;
+    return;
+  }
   $("#body").innerHTML = `<div class="card"><p>完整数据（包括还在测的文章和答案），用于你自己分析。不要公开发布，否则正在测的文章就被剧透了。</p>
     <button class="solid" id="exp">下载完整数据</button> <button class="ghost" id="expSave">在服务器上存一份到数据目录</button></div>
     <div class="card"><p>数据库会按设置自动备份到数据目录的 backups/ 里。改动大之前可以手动备份一次。</p>
@@ -143,7 +151,7 @@ function rExport(){
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if(!b) return;
   try{
-    if(b.id === "loginBtn"){ TOKEN = $("#token").value.trim(); sessionStorage.setItem("rw_admin", TOKEN); await load(); return; }
+    if(b.id === "loginBtn"){ TOKEN = $("#token").value.trim(); sessionStorage.setItem("novel-blind-eval_admin", TOKEN); await load(); return; }
     if(b.dataset.tab){ tab = b.dataset.tab; await load(); return; }
     if(b.dataset.st){ await aapi(`/api/admin/variants/${b.dataset.id}/status`, {method:"POST", body:{status:b.dataset.st}}); toast("已更新"); await load(); return; }
     if(b.dataset.gen){
@@ -179,11 +187,11 @@ document.addEventListener("click", async e => {
     if(b.id === "exp"){
       const data = await aapi("/api/admin/export");
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type:"application/json"}));
-      a.download = "renwei-full-data.json"; a.click(); return;
+      a.download = "novel-blind-eval-full-data.json"; a.click(); return;
     }
   }catch(err){ toast(err.message, 4000); if(/口令/.test(err.message)){ $("#login").hidden = false; $("#panel").hidden = true; } }
 });
-if(TOKEN) load().catch(() => {});
+if(TOKEN) load().catch(err => toast(err.message, 6000));
 </script>
 </body>
 </html>

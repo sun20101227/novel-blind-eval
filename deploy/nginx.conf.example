@@ -1,14 +1,21 @@
-# 放在 /etc/nginx/sites-available/renwei，再用 certbot 申请 HTTPS 证书
+# 放在 /etc/nginx/sites-available/novel-blind-eval，再用 certbot 申请 HTTPS 证书
 server {
     listen 80;
     server_name your-domain.example;
 
-    client_max_body_size 2m;
+    client_max_body_size 180m;
 
     location / {
         proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
         proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 300s;
+        # 小说和数据库上传不能缓冲到 nginx 临时文件。
+        proxy_request_buffering off;
+        proxy_buffering off;
+        # OAuth 回调 URL 含短期授权码，不写访问日志。
+        access_log off;
     }
 }

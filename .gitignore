@@ -1,4 +1,6 @@
 .env
+.secrets/
+.updates/
 # 数据目录：数据库、备份、导出、小说原文都不进仓库
 data/*
 !data/.gitkeep

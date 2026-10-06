@@ -1,11 +1,25 @@
 // 各页面共用的小工具
+// Migrate existing browser credentials and onboarding flags once after the rename.
+for(const [storageName, keys] of [["sessionStorage", ["admin"]], ["localStorage", ["access", "intro", "arena_intro"]]]){
+  try{
+    const storage = window[storageName];
+    for(const key of keys){
+      const oldKey = "rw_" + key, newKey = "novel-blind-eval_" + key;
+      const value = storage.getItem(oldKey);
+      if(value !== null){
+        if(storage.getItem(newKey) === null) storage.setItem(newKey, value);
+        storage.removeItem(oldKey);
+      }
+    }
+  }catch(e){}
+}
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(m, ms = 2800){
   let t = $("#toast"); if(!t){ t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
   t.textContent = m; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, ms);
 }
-function accessToken(){ try{ return localStorage.getItem("rw_access") || ""; }catch(e){ return ""; } }
+function accessToken(){ try{ return localStorage.getItem("novel-blind-eval_access") || ""; }catch(e){ return ""; } }
 async function api(path, opts = {}){
   for(let tries = 0; ; tries++){
     const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), ...(opts.headers || {})};
@@ -16,7 +30,7 @@ async function api(path, opts = {}){
     if(r.status === 403 && tries < 3){
       const t = prompt(tries ? "口令不对，请重新输入读者口令" : "这个网站只对受邀读者开放，请输入读者口令");
       if(t === null) throw new Error("需要读者口令");
-      try{ localStorage.setItem("rw_access", t.trim()); }catch(e){}
+      try{ localStorage.setItem("novel-blind-eval_access", t.trim()); }catch(e){}
       continue;
     }
     if(!r.ok) throw new Error(data.error || ("请求失败：" + r.status));
@@ -24,11 +38,28 @@ async function api(path, opts = {}){
   }
 }
 function header(current){
-  const links = [["/", "擂台对战"], ["/read", "单篇打分"], ["/results", "排行榜"], ["/submit", "提交写法"], ["/about", "关于"]];
+  current = current || location.pathname;
+  const icons = {
+    arena:'<path d="M4 5h6v14H4zM14 5h6v14h-6z"/>',
+    read:'<path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15"/>',
+    results:'<path d="M5 20V12h4v8M10 20V5h4v15M15 20V9h4v11"/>',
+    submit:'<path d="m5 16-1 4 4-1L20 7l-3-3ZM14 7l3 3"/>',
+    admin:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/>',
+    settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
+    about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
+  };
+  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
+  const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const el = document.createElement("header"); el.className = "top";
-  el.innerHTML = `<div class="in"><a class="brand" href="/" id="siteName">人味擂台</a>
-    <nav class="nav">${links.map(([h, l]) => `<a href="${h}" ${h === current ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>
-    <span class="grow"></span><span class="meta" id="topMeta"></span></div>`;
+  el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
+    <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="mainNav">菜单</button>
+    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}</nav>
+    <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
   document.body.prepend(el);
-  api("/api/config").then(c => { $("#siteName").textContent = c.site_name; document.title = document.title.replace("人味擂台", c.site_name); }).catch(() => {});
+  const main = document.querySelector("main");
+  if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
+  const toggle=el.querySelector(".menu-toggle");
+  toggle.addEventListener("click",()=>{const open=el.classList.toggle("menu-open");toggle.setAttribute("aria-expanded",String(open));});
+  el.addEventListener("keydown",e=>{if(e.key==="Escape"){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
+  api("/api/config").then(c => { $("#siteName").textContent = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
 }

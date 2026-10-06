@@ -1,0 +1,25 @@
+# 不用 Docker 时，可以用 systemd 让它开机自启、崩溃自动重启：
+# 复制到 /etc/systemd/system/novel-blind-eval.service，改好路径和用户后运行：
+#   sudo systemctl daemon-reload && sudo systemctl enable --now novel-blind-eval
+# 看日志：journalctl -u novel-blind-eval -f
+[Unit]
+Description=novel-blind-eval
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/novel-blind-eval
+Environment=PYTHONUTF8=1
+Environment=PYTHONUNBUFFERED=1
+Environment=STORAGE_BACKEND=drive
+Environment=SECRETS_FILE=/var/lib/novel-blind-eval-secrets/credentials.json
+Environment=UPDATES_DIR=/var/lib/novel-blind-eval-releases
+StateDirectory=novel-blind-eval-secrets novel-blind-eval-releases
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/novel-blind-eval/launcher.py
+Restart=always
+User=www-data
+LimitCORE=0
+MemorySwapMax=0
+
+[Install]
+WantedBy=multi-user.target

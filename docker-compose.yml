@@ -1,9 +1,24 @@
 services:
-  renwei:
+  novel-blind-eval:
     build: .
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file: .env
     volumes:
-      - ./data:/app/data
+      - credentials:/run/novel-blind-eval-secrets
+      - releases:/opt/novel-blind-eval-releases
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid
+    mem_limit: 1g
+    memswap_limit: 1g
+    ulimits:
+      core: 0
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  credentials:
+  releases:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>排行榜 · 人味擂台</title>
+<title>排行榜 · novel-blind-eval</title>
 <link rel="stylesheet" href="/static/app.css">
 <style>
 .bar{position:relative; height:16px; min-width:9rem; background:linear-gradient(90deg, var(--bad-bg), transparent 50%, var(--good-bg)); border-radius:3px}
@@ -64,11 +64,15 @@ td:last-child{white-space:nowrap}
     "套话/千字"是完整正文里禁用词表中的套话出现的密度，真人那一行可以当参照。
   </div>
   <p class="meta">划线句子只显示已经下线的文章，避免泄露正在测试的文章的答案。全部数据可以
-    <a href="/api/export" download="renwei-public-data.json">下载</a>（只包含已下线的文章，读者 ID 已匿名化），欢迎拿去做自己的分析。</p>
+    <button class="link" id="downloadPublic">下载</button>（只包含已下线的文章，读者 ID 已匿名化），欢迎拿去做自己的分析。</p>
 </main>
 <script src="/static/app.js"></script>
 <script>
 header("/results");
+$("#downloadPublic").onclick = async () => {
+  try { const data = await api("/api/export"); const url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type:"application/json"})); const a = document.createElement("a"); a.href=url; a.download="novel-blind-eval-public-data.json"; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  catch(e){ toast(e.message); }
+};
 const fmt = (v, d = 2) => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + v.toFixed(d);
 const pos = v => ((v + 2) / 4 * 100).toFixed(1) + "%";
 let VARS = {};

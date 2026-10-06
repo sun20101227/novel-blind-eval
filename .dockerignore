@@ -1,5 +1,7 @@
 .git
 .env
+.secrets
+.updates
 data/*
 !data/.gitkeep
 __pycache__

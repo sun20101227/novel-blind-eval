@@ -10,10 +10,10 @@ echo Python 3 not found. Please install it from https://www.python.org/
 goto end
 :usepython
 start "" http://localhost:8000/
-python run.py
+python -B launcher.py
 goto end
 :usepy
 start "" http://localhost:8000/
-py -3 run.py
+py -3 -B launcher.py
 :end
 pause

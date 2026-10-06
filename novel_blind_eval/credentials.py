@@ -1,0 +1,49 @@
+"""Only authentication credentials live on the host. Never store business data here."""
+import json
+import os
+import threading
+from pathlib import Path
+
+_lock = threading.RLock()
+ALLOWED = {"admin_token", "google_client_id", "google_client_secret", "google_refresh_token",
+           "github_token", "llm_api_key"}
+
+
+def path():
+    return Path(os.environ.get("SECRETS_FILE", str(Path(__file__).resolve().parent.parent / ".secrets" / "credentials.json"))).resolve()
+
+
+def read():
+    with _lock:
+        try:
+            result = json.loads(path().read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        if not isinstance(result, dict) or set(result) - ALLOWED:
+            raise RuntimeError("授权凭据文件格式不正确")
+        return result
+
+
+def get(key, default=""):
+    return read().get(key, default)
+
+
+def save(values):
+    if set(values) - ALLOWED:
+        raise ValueError("不能把业务数据写入服务器凭据文件")
+    with _lock:
+        current = read()
+        current.update(values)
+        dst = path()
+        dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = dst.with_suffix(".new")
+        fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                json.dump(current, out, ensure_ascii=False)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(temp, 0o600)
+            os.replace(temp, dst)
+        finally:
+            temp.unlink(missing_ok=True)

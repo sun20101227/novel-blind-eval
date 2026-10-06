@@ -1,0 +1,426 @@
+"""Drive durability, OAuth boundaries and update package validation; no real cloud account used."""
+import base64
+import io
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+# Importing tests must not create real credentials or user data.
+os.environ.setdefault("STORAGE_BACKEND", "local")
+os.environ.setdefault("ADMIN_TOKEN", "test-token")
+from novel_blind_eval import cloud, config, credentials, db, drive, server, textutil, updater
+import launcher
+
+
+class Remote:
+    def __init__(self):
+        self.data = None
+        self.version = 0
+        self.files = {}
+        self.fail = False
+        self.ambiguous = False
+
+
+class FakeDrive:
+    def __init__(self, remote):
+        self.remote = remote
+        self.version = 0
+        self.folder = "fake-folder"
+        self.file_id = "fake-database"
+
+    def open(self):
+        self.version = self.remote.version
+        return self.remote.data
+
+    def save_primary(self, data):
+        if self.remote.fail:
+            raise drive.DriveError("offline")
+        if self.version != self.remote.version:
+            raise drive.Conflict("changed")
+        self.remote.data = data
+        self.remote.version += 1
+        self.version = self.remote.version
+        if self.remote.ambiguous:
+            raise drive.DriveError("reply lost")
+
+    def create(self, name, data, kind):
+        fid = "file" + str(len(self.remote.files) + 1)
+        item = dict(id=fid, name=name, kind=kind, data=data, appProperties={"kind": kind})
+        self.remote.files[fid] = item
+        return {k: v for k, v in item.items() if k != "data"}
+
+    def files(self, kind):
+        return [{k: v for k, v in x.items() if k != "data"} for x in reversed(list(self.remote.files.values())) if x["kind"] == kind]
+
+    def trash(self, fid):
+        del self.remote.files[fid]
+
+    def read_file(self, fid, kinds):
+        value = self.remote.files[fid]
+        if value["kind"] not in kinds:
+            raise drive.DriveError("wrong type")
+        return value["data"]
+
+
+class CloudTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.remote = Remote()
+        self.store = cloud.Store()
+        self.patches = [patch.dict(config.__dict__, STORAGE_BACKEND="drive", ADMIN_TOKEN="test-token", PUBLIC_URL="http://localhost:8000",
+                                    DATA_DIR=self.root / "never-created", DB_PATH=self.root / "never-created" / "database.db", PRIVATE=False),
+                        patch.object(cloud, "store", self.store), patch.object(credentials, "path", return_value=self.root / "secrets" / "credentials.json"),
+                        patch.object(updater, "directory", return_value=self.root / "code-updates")]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        if self.store.memory:
+            self.store.memory.close()
+        for p in reversed(self.patches):
+            p.stop()
+        self.temp.cleanup()
+
+    def attach(self):
+        self.store.attach(FakeDrive(self.remote))
+
+    def test_round_trip_without_business_files(self):
+        self.attach()
+        with db.connect() as c:
+            db.set_meta(c, "business-marker", "persist on Drive")
+        self.assertTrue(self.remote.data.startswith(b"SQLite format 3"))
+        self.store.memory.close()
+        self.store.memory = None
+        self.attach()
+        with db.connect() as c:
+            self.assertEqual(db.get_meta(c, "business-marker"), "persist on Drive")
+        self.assertEqual(list(self.root.rglob("*")), [])
+
+    def test_read_only_requests_do_not_upload(self):
+        self.attach()
+        version = self.remote.version
+        for _ in range(3):
+            with db.connect() as c:
+                c.execute("SELECT * FROM variants").fetchall()
+        self.assertEqual(version, self.remote.version)
+
+    def test_failed_upload_blocks_and_reverts_memory(self):
+        self.attach()
+        before = self.remote.data
+        self.remote.fail = True
+        with self.assertRaises(cloud.Unavailable):
+            with db.connect() as c:
+                db.set_meta(c, "must-not-save", "x")
+        self.assertEqual(before, self.remote.data)
+        with self.assertRaises(cloud.Unavailable):
+            db.connect()
+        self.remote.fail = False
+        self.attach()
+        with db.connect() as c:
+            self.assertIsNone(db.get_meta(c, "must-not-save"))
+
+    def test_ambiguous_upload_reconciles_from_remote(self):
+        self.attach()
+        self.remote.ambiguous = True
+        with self.assertRaises(cloud.Unavailable):
+            with db.connect() as c:
+                db.set_meta(c, "unknown-outcome", "saved-remotely")
+        self.remote.ambiguous = False
+        self.attach()
+        with db.connect() as c:
+            self.assertEqual(db.get_meta(c, "unknown-outcome"), "saved-remotely")
+
+    def test_stale_instance_cannot_overwrite_remote(self):
+        self.attach()
+        saved = self.remote.data
+        self.remote.version += 1
+        with self.assertRaises(cloud.Unavailable):
+            with db.connect() as c:
+                db.set_meta(c, "stale", "no")
+        self.assertEqual(saved, self.remote.data)
+
+    def test_multiple_threads_keep_all_commits(self):
+        self.attach()
+        errors = []
+        def write(i):
+            try:
+                with db.write(), db.connect() as c:
+                    db.set_meta(c, "thread-" + str(i), i)
+            except Exception as e:
+                errors.append(e)
+        threads = [threading.Thread(target=write, args=(i,)) for i in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(5)
+        self.assertFalse(errors)
+        with db.connect() as c:
+            self.assertEqual(c.execute("SELECT count(*) FROM meta WHERE key LIKE 'thread-%'").fetchone()[0], 12)
+
+    def test_banned_words_settings_backup_export_stay_in_drive(self):
+        self.attach()
+        with db.connect() as c:
+            db.set_meta(c, "banned_words", "test-word\n")
+            url = server.save_export(c)
+        cloud.settings.update({"SITE_NAME": "cloud site", "LLM_MODEL": "model", "ACCESS_TOKEN": "reader"})
+        self.assertEqual(textutil.load_banned(config.BANNED_WORDS_FILE), ["test-word"])
+        item = self.store.backup()
+        self.assertIn(item["id"], self.remote.files)
+        self.assertIn("drive.google.com", url)
+        self.attach()
+        self.assertEqual(config.SITE_NAME, "cloud site")
+        self.assertTrue(config.PRIVATE)
+        self.assertEqual(list(self.root.rglob("*")), [])
+
+    def test_restore_validates_before_overwriting(self):
+        self.attach()
+        before = self.remote.data
+        with self.assertRaises(cloud.Unavailable):
+            self.store.restore(b"not a database")
+        self.assertEqual(before, self.remote.data)
+        with db.connect() as c:
+            db.set_meta(c, "later-change", "yes")
+        self.store.restore(before)
+        with db.connect() as c:
+            self.assertIsNone(db.get_meta(c, "later-change"))
+        self.assertTrue(any(f["name"].endswith("before-restore.sqlite") for f in self.remote.files.values()))
+
+    def test_corrupt_main_database_can_be_restored_without_disk(self):
+        self.attach()
+        good = self.remote.data
+        self.remote.data = b"corrupt remote database"
+        with self.assertRaises(cloud.Unavailable):
+            self.attach()
+        self.assertTrue(self.store.status()["recovery_available"])
+        self.assertFalse(self.store.status()["ready"])
+        self.store.restore(good)
+        self.assertTrue(self.store.status()["ready"])
+        self.assertTrue(self.remote.data.startswith(b"SQLite format 3"))
+        self.assertEqual(list(self.root.rglob("*")), [])
+
+    def test_reconnect_and_restore_wait_for_active_workers_even_after_failure(self):
+        self.attach()
+        self.store.begin_task()
+        self.store.error = "offline"
+        with self.assertRaises(cloud.Unavailable):
+            self.attach()
+        with self.assertRaises(cloud.Unavailable):
+            self.store.restore(self.remote.data)
+        self.store.end_task()
+        self.attach()
+        self.assertTrue(self.store.status()["ready"])
+
+    def test_restore_marks_orphaned_jobs_interrupted(self):
+        self.attach()
+        with db.connect() as c:
+            c.execute("INSERT INTO jobs(status) VALUES('running')")
+        snapshot = self.remote.data
+        with db.connect() as c:
+            c.execute("UPDATE jobs SET status='finished'")
+        self.store.restore(snapshot)
+        with db.connect() as c:
+            self.assertEqual(c.execute("SELECT status FROM jobs").fetchone()[0], "interrupted")
+
+    def test_credentials_allow_only_secrets(self):
+        credentials.save({"google_refresh_token": "refresh", "github_token": "github"})
+        self.assertEqual(credentials.get("github_token"), "github")
+        with self.assertRaises(ValueError):
+            credentials.save({"novel": "business content"})
+        self.assertEqual(set(credentials.read()), {"google_refresh_token", "github_token"})
+
+    def test_drive_schedule_is_not_enabled_through_web_settings(self):
+        self.attach()
+        before = self.remote.data
+        with self.assertRaises(ValueError):
+            cloud.settings.update({"BACKUP_EVERY_HOURS": 1})
+        self.assertEqual(self.remote.data, before)
+        self.assertNotIn("BACKUP_EVERY_HOURS", cloud.settings.read())
+
+    def test_oauth_pkce_cookie_and_single_use(self):
+        oauth = drive.OAuth()
+        url, browser = oauth.start("client.apps.googleusercontent.com", "secret", "https://example.com/api/oauth/callback")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        self.assertEqual(query["access_type"], ["offline"])
+        self.assertEqual(query["code_challenge_method"], ["S256"])
+        self.assertNotIn("secret", url)
+        result = dict(access_token="access", refresh_token="refresh", scope=drive.SCOPE)
+        with patch.object(drive, "token_exchange", return_value=result) as exchange:
+            auth = oauth.finish(query["state"][0], "code", browser)
+            self.assertEqual(auth["google_refresh_token"], "refresh")
+            self.assertTrue(exchange.call_args.args[0]["code_verifier"])
+            with self.assertRaises(drive.DriveError):
+                oauth.finish(query["state"][0], "code", browser)
+
+    def test_oauth_rejects_wrong_browser_before_exchange(self):
+        oauth = drive.OAuth()
+        url, _ = oauth.start("client.apps.googleusercontent.com", "secret", "https://example.com/api/oauth/callback")
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["state"][0]
+        with patch.object(drive, "token_exchange") as exchange:
+            with self.assertRaises(drive.DriveError):
+                oauth.finish(state, "code", "different-browser")
+            exchange.assert_not_called()
+
+    def test_conditional_drive_upload_sends_etag(self):
+        client = drive.Client({})
+        client.file_id, client.etag = "file1", '"revision1"'
+        with patch.object(client, "call", return_value=(b'{"id":"file1","etag":"revision2"}', {})) as call:
+            client.save_primary(b"database")
+            self.assertEqual(call.call_args.kwargs["headers"]["If-Match"], '"revision1"')
+            self.assertEqual(client.etag, "revision2")
+
+    def test_rename_reuses_existing_drive_workspace(self):
+        for marker in ("renwei", "novel-blind-eval"):
+            with self.subTest(marker=marker):
+                client = drive.Client({})
+
+                def find(query):
+                    if "mimeType=" in query:
+                        return [{"id": "existing-folder"}] if f"key='{marker}'" in query else []
+                    self.assertIn("'existing-folder' in parents", query)
+                    return [{"id": "existing-database"}]
+
+                with patch.object(client, "find", side_effect=find), patch.object(client, "json") as create, \
+                        patch.object(client, "read_primary", return_value=b"existing-data"):
+                    self.assertEqual(client.open(), b"existing-data")
+                    self.assertEqual(client.file_id, "existing-database")
+                    create.assert_not_called()
+
+    def test_rename_rejects_duplicate_drive_workspaces(self):
+        client = drive.Client({})
+        with patch.object(client, "find", return_value=[{"id": "old"}, {"id": "new"}]), \
+                patch.object(client, "json") as create:
+            with self.assertRaises(drive.DriveError):
+                client.open()
+            create.assert_not_called()
+
+    def test_rename_preserves_participant_identity(self):
+        self.attach()
+        handler = object.__new__(server.Handler)
+        handler.headers = {}
+        with db.connect() as c:
+            pid = handler.participant(c)
+            count = c.execute("SELECT COUNT(*) FROM participants").fetchone()[0]
+            handler.headers = {"Cookie": "rw_pid=" + pid}
+            handler._set_cookie = None
+            self.assertEqual(handler.participant(c), pid)
+            self.assertTrue(handler._set_cookie.startswith("novel-blind-eval_pid=" + pid + ";"))
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM participants").fetchone()[0], count)
+            handler.headers = {"Cookie": f"novel-blind-eval_pid={pid}; rw_pid={'0' * 32}"}
+            handler._set_cookie = None
+            self.assertEqual(handler.participant(c), pid)
+            self.assertIsNone(handler._set_cookie)
+
+    def test_pre_authorization_routes_and_permissions(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        def call(path, admin=False):
+            req = urllib.request.Request(base + path, headers={"X-Admin-Token": "test-token"} if admin else {})
+            try:
+                with urllib.request.urlopen(req) as r:
+                    return r.status, json.load(r)
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, json.load(e)
+        try:
+            self.assertEqual(call("/api/config")[0], 200)
+            self.assertEqual(call("/api/admin/system")[0], 401)
+            code, value = call("/api/admin/system", True)
+            self.assertEqual(code, 200)
+            self.assertFalse(value["storage"]["ready"])
+            self.assertEqual(call("/api/next")[0], 503)
+            self.assertEqual(call("/api/health")[0], 503)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    @staticmethod
+    def archive(files):
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream, "w") as out:
+            for path, text in files.items():
+                out.writestr(path, text)
+        return stream.getvalue()
+
+    def test_update_rejects_traversal_before_extraction(self):
+        data = self.archive({"repo/../../escape.py": "malicious"})
+        with self.assertRaises(ValueError):
+            updater.unpack(data, self.root / "release")
+        self.assertFalse((self.root / "release").exists())
+
+    def test_update_validates_protocol_and_skips_credentials(self):
+        data = self.archive({"repo/run.py": "print('ok')", "repo/novel_blind_eval/server.py": "pass", "repo/.novel-blind-eval-release.json": '{"protocol":1}',
+                             "repo/.env": "SECRET=wrong", "repo/.secrets/credentials.json": "{}", "repo/data/novel.txt": "private"})
+        updater.unpack(data, self.root / "release")
+        self.assertTrue((self.root / "release" / "run.py").exists())
+        self.assertFalse((self.root / "release" / ".env").exists())
+        self.assertFalse((self.root / "release" / ".secrets").exists())
+        self.assertFalse((self.root / "release" / "data").exists())
+
+    def test_redirect_does_not_forward_github_token(self):
+        req = urllib.request.Request("https://api.github.com/repos/a/b/zipball/a", headers={"Authorization": "Bearer secret"})
+        target = updater.GithubRedirect().redirect_request(req, None, 302, "", {}, "https://codeload.github.com/a/b/zip/a")
+        self.assertFalse(target.has_header("Authorization"))
+        with self.assertRaises(ValueError):
+            updater.GithubRedirect().redirect_request(req, None, 302, "", {}, "https://example.com/steal")
+
+    def test_supervisor_failed_release_rolls_back_with_cloud_recovery_id(self):
+        stable = self.root / "stable"
+        stable.mkdir()
+        release = updater.directory() / "releases" / "bad-release"
+        release.mkdir(parents=True)
+        updater.save_state(dict(current=str(release), sha="bad", previous=str(stable), previous_sha="old",
+                                pending=True, backup_id="cloud-snapshot"))
+        launches = []
+
+        class Process:
+            def __init__(self, args, **kwargs):
+                self.bad = "bad-release" in args[2]
+                launches.append((args, kwargs))
+            def poll(self):
+                return 1 if self.bad else None
+            def wait(self, **kwargs):
+                return 0
+
+        def health(*args, **kwargs):
+            return io.BytesIO(json.dumps(dict(ok=True, instance=launches[-1][1]["env"]["NOVEL_BLIND_EVAL_BOOT_ID"])).encode())
+
+        with patch.object(launcher, "__file__", str(stable / "launcher.py")), patch.object(config, "ROOT", stable), \
+             patch.object(config, "ADMIN_TOKEN_GENERATED", False), patch.object(sys, "argv", ["launcher.py"]), \
+             patch.dict(os.environ, {}, clear=False), patch.object(launcher.subprocess, "Popen", Process), \
+             patch.object(launcher.urllib.request, "urlopen", side_effect=health), patch.object(launcher.time, "sleep"):
+            launcher.main()
+        self.assertEqual(len(launches), 2)
+        self.assertEqual(launches[1][1]["env"]["NOVEL_BLIND_EVAL_RECOVER_BACKUP"], "cloud-snapshot")
+        result = updater.state()
+        self.assertEqual(result["current"], str(stable))
+        self.assertNotIn("recover_backup", result)
+        self.assertIn("已恢复", result["result"])
+
+    def test_bootstrap_restores_cloud_snapshot_before_loading(self):
+        self.attach()
+        backup = self.store.backup("before-update")
+        with db.connect() as c:
+            db.set_meta(c, "new-version-change", "bad migration")
+        credentials.save({"google_refresh_token": "test-refresh"})
+        self.store.memory.close()
+        self.store.memory = None
+        with patch.dict(os.environ, NOVEL_BLIND_EVAL_RECOVER_BACKUP=backup["id"]), patch.object(drive, "Client", return_value=FakeDrive(self.remote)):
+            cloud.bootstrap()
+        self.assertTrue(self.store.status()["ready"])
+        with db.connect() as c:
+            self.assertIsNone(db.get_meta(c, "new-version-change"))
+
+
+if __name__ == "__main__":
+    unittest.main()

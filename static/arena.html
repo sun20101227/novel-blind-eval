@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>擂台对战 · 人味擂台</title>
+<title>擂台对战 · novel-blind-eval</title>
 <link rel="stylesheet" href="/static/app.css">
 <style>
 .arena{max-width:84rem; margin:0 auto; padding:1rem 1.25rem 9rem}
@@ -297,13 +297,13 @@ $("#howOk").addEventListener("click", () => $("#howDlg").close());
 $("#start").addEventListener("click", async () => {
   const nick = $("#nick").value.trim();
   if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});
-  try{ localStorage.setItem("rw_arena_intro", "1"); }catch(e){}
+  try{ localStorage.setItem("novel-blind-eval_arena_intro", "1"); }catch(e){}
   $("#intro").hidden = true; next().catch(e => toast(e.message));
 });
 
 (async () => {
   try{ CFG = await api("/api/config"); }catch(e){ toast(e.message); return; }
-  let seen = false; try{ seen = !!localStorage.getItem("rw_arena_intro"); }catch(e){}
+  let seen = false; try{ seen = !!localStorage.getItem("novel-blind-eval_arena_intro"); }catch(e){}
   if(seen) next().catch(e => toast(e.message)); else $("#intro").hidden = false;
 })();
 </script>
