@@ -17,7 +17,12 @@ const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function toast(m, ms = 2800){
   let t = $("#toast"); if(!t){ t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
-  t.textContent = m; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, ms);
+  const same=!t.hidden&&t.textContent===m;
+  t.setAttribute('role','status');t.textContent=m;t.hidden=false;clearTimeout(t._h);
+  if(!same)Motion.animate(t,[{opacity:0,translate:'0 6px'},{opacity:1,translate:'0 0'}],'toast');
+  else Motion.cancel(t);
+  const message=Symbol();t._message=message;
+  t._h=setTimeout(async()=>{const done=await Motion.animate(t,[{opacity:1},{opacity:0}],'exit');if(done&&t._message===message)t.hidden=true;},ms);
 }
 function accessToken(){ try{ return localStorage.getItem("novel-blind-eval_access") || ""; }catch(e){ return ""; } }
 let sessionState = {user:null, csrf:""};
@@ -67,8 +72,7 @@ function header(current){
   const existing = document.querySelector('.top');
   if(existing){
     existing.hidden=false;
-    existing.classList.remove('menu-open');
-    existing.querySelector('.menu-toggle').setAttribute('aria-expanded','false');
+    Motion.resetMenu(existing);
     existing.querySelectorAll('a').forEach(a=>{const url=new URL(a.href);if(['/','/read','/results','/admin'].includes(url.pathname)){url.search=evaluationSearch(url.pathname);a.href=url.href;}if(url.pathname===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
     const main=document.querySelector('#pageView main');if(main)main.id ||= 'mainContent';
     return;
@@ -97,8 +101,9 @@ function header(current){
   const main = document.querySelector("main");
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
   const toggle=el.querySelector(".menu-toggle");
-  toggle.addEventListener("click",()=>{const open=el.classList.toggle("menu-open");toggle.setAttribute("aria-expanded",String(open));});
-  el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
+  toggle.addEventListener("click",()=>Motion.menu(el,toggle.getAttribute("aria-expanded")!=="true"));
+  matchMedia('(max-width:1000px)').addEventListener('change',()=>Motion.resetMenu(el));
+  el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){Motion.menu(el,false);toggle.focus();}});
   const configReady = api("/api/config");
   configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   sessionReady.then(({user}) => {
@@ -118,7 +123,7 @@ function header(current){
 const App = (()=>{
   const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/participate']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
-  let active=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
+  let active=null, activeMotion=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');
   const revision=document.querySelector('meta[name="app-revision"]')?.content || '';
   function root(){
@@ -139,13 +144,20 @@ const App = (()=>{
     }});
     lifetime.signal.addEventListener('abort',()=>{timers.forEach(id=>{clearTimeout(id);clearInterval(id);});r.querySelectorAll('dialog[open]').forEach(d=>d.close());});
     const schedule=(fn,delay,repeat)=>{const id=(repeat?window.setInterval:window.setTimeout)(()=>{if(!lifetime.signal.aborted)fn();},delay);timers.add(id);return id;};
-    const scopedApi=async(path,opts={})=>{const result=await api(path,{...opts,signal:opts.signal || lifetime.signal});if(lifetime.signal.aborted)throw new DOMException('Page left','AbortError');return result;};
+    activeMotion=Motion.scope(r,lifetime.signal);
+    const scopedApi=async(path,opts={})=>{
+      const button=opts.method&&opts.method!=='GET'&&document.activeElement?.matches('button')?document.activeElement:null;
+      const busy=button?setTimeout(()=>{if(!lifetime.signal.aborted){button.classList.add('request-pending');button.setAttribute('aria-busy','true');}},250):null;
+      try{const result=await api(path,{...opts,signal:opts.signal || lifetime.signal});if(lifetime.signal.aborted)throw new DOMException('Page left','AbortError');return result;}
+      finally{clearTimeout(busy);button?.classList.remove('request-pending');button?.removeAttribute('aria-busy');}
+    };
     on(r,'input',e=>{if(e.target.closest('[data-unsaved]'))dirty.add(e.target);});
     document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css'))e.dataset.pageStyle='';});
-    const context={$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
+    const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
       setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),
       toast:(...args)=>{if(!lifetime.signal.aborted)toast(...args);},signal:lifetime.signal};
-    Promise.resolve(controller(context)).catch(e=>{if(e.name!=='AbortError'&&!lifetime.signal.aborted)toast(e.message,6000);});
+    const controlled=controller(context);activeMotion.enter(r.querySelector('main'),'page');
+    Promise.resolve(controlled).catch(e=>{if(e.name!=='AbortError'&&!lifetime.signal.aborted)toast(e.message,6000);});
   }
   async function template(url){
     const key=url.pathname+url.search;
@@ -165,14 +177,14 @@ const App = (()=>{
     if(url.origin!==location.origin||!routes.has(url.pathname)){location.assign(url.href);return;}
     if(dirty.size && !confirm('当前页面有尚未保存的设置，离开此页？'))return false;
     const turn=++sequence;
-    document.documentElement.classList.add('page-loading');
+    const loading=setTimeout(()=>{if(turn===sequence)document.documentElement.classList.add('page-loading');},250);
     try{
       // Check authentication/version even when the page template came from memory.
       const [next,authResponse]=await Promise.all([template(url),fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'})]);
       if(turn!==sequence)return;
       if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
-      sessionState=await authResponse.json();
+      const nextSession=await authResponse.json();if(turn!==sequence)return;sessionState=nextSession;
       if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
       if(['/admin','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
       if(turn!==sequence)return;
@@ -182,7 +194,7 @@ const App = (()=>{
         const src=s.getAttribute('src');
         if(!src)return s.textContent;
         const path=new URL(src,location.href).pathname;
-        if(path==='/static/app.js'||path==='/static/mail-settings.js' && typeof MailSettingsEditor!=='undefined')return '';
+        if(path==='/static/app.js'||path==='/static/motion.js'||path==='/static/mail-settings.js' && typeof MailSettingsEditor!=='undefined')return '';
         if(controllersCache.has(src))return controllersCache.get(src);
         const response=await fetch(src);if(!response.ok)throw new Error('页面脚本加载失败，请刷新重试');
         const code=await response.text();controllersCache.set(src,code);return code;
@@ -201,7 +213,7 @@ const App = (()=>{
       window.scrollTo(0,0);
       const heading=view.querySelector('h1');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
       return true;
-    }catch(e){if(turn===sequence){if(e.login)location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));else if(e.updated)location.assign(url.href);else toast(e.message,6000);}}finally{if(turn===sequence)document.documentElement.classList.remove('page-loading');}
+    }catch(e){if(turn===sequence){if(e.login)location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));else if(e.updated)location.assign(url.href);else toast(e.message,6000);}}finally{clearTimeout(loading);if(turn===sequence)document.documentElement.classList.remove('page-loading');}
   }
   document.addEventListener('click',e=>{
     const link=e.target.closest('a[href]');if(!link||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||link.target||link.hasAttribute('download'))return;
@@ -211,5 +223,5 @@ const App = (()=>{
   document.addEventListener('pointerover',e=>{const link=e.target.closest('.top a[href]');if(!link)return;const url=new URL(link.href);if(routes.has(url.pathname)&&url.origin===location.origin)template(url).catch(()=>{});});
   window.addEventListener('popstate',async e=>{if(restoring){restoring=false;return;}const target=e.state?.appIndex;if(target===undefined){location.reload();return;}const previous=index;const changed=await navigate(location.href,{pop:true});if(changed)index=target;else if(previous!==target){restoring=true;history.go(previous-target);}});
   window.addEventListener('beforeunload',e=>{if(dirty.size){e.preventDefault();e.returnValue='';}});
-  return {mount,navigate,saved:(scope)=>{for(const el of dirty)if(!scope||scope.contains(el))dirty.delete(el);},get signal(){return active?.signal;}};
+  return {mount,navigate,get motion(){return activeMotion;},saved:(scope)=>{for(const el of dirty)if(!scope||scope.contains(el))dirty.delete(el);},get signal(){return active?.signal;}};
 })();

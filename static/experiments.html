@@ -8,7 +8,7 @@
 <p id="empty" class="note" hidden>尚未导入带来源书籍的情境。请先到内容管理的云端素材导入同一题材的小说，并准备 20 个情境及真人对照。</p><label class="f">开发情境（选 10 个）<select id="development" multiple size="8"></select></label>
 <label class="f">留出情境（选 10 个，来源书籍不得与开发集重复）<select id="holdout" multiple size="8"></select></label>
 <button class="solid" id="create">创建批次</button></section>
-<div id="batches"></div><section id="report" class="card" hidden></section></main><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+<div id="batches"></div><section id="report" class="card" hidden></section></main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header('/experiments');
 let batches = [], variants = [];
@@ -18,10 +18,11 @@ const sc = n => n == null ? '—' : (n >= 0 ? '+' : '') + n.toFixed(2);
 const ci = (xs, f) => xs ? xs.map(f).join(' ～ ') : '相关有效读者或可比较样本不足';
 function showReport(r){
   $('#report').hidden = false;
-  if(!r.preference){$('#report').innerHTML = `<p>${esc(r.message)}</p>`;return;}
+  if(!r.preference){$('#report').innerHTML = `<p>${esc(r.message)}</p>`;App.motion.enter($('#report'));return;}
   $('#report').innerHTML = `<h2>${esc(r.status)}</h2><p>阅读偏好得分率：<b>${pc(r.preference.score)}</b>；95% 区间：${ci(r.preference.ci95, pc)}。有效读者 ${r.preference.readers} 人，票数 ${r.preference.votes}，“都不行” ${pc(r.preference.bad_rate)}。</p><p>像人均分差：<b>${sc(r.human_likeness.difference)}</b>；95% 区间：${ci(r.human_likeness.ci95, sc)}。有效读者 ${r.human_likeness.readers} 人，可配对情境 ${r.human_likeness.paired_premises} 个。</p><p>已分组 ${r.recruited} 人，目标 ${r.target_readers} 人。区间按读者整体抽样。</p><p class="note">${esc(r.limitation)}</p>`;
   if(r.configurations)$('#report').insertAdjacentHTML('beforeend',`<details><summary>本批固定的模型配置及参数</summary><pre class="prompt">${esc(JSON.stringify(r.configurations,null,2))}</pre></details>`);
   $('#report').scrollIntoView();
+  App.motion.enter($('#report'));
 }
 async function load(){
   const [ov, list] = await Promise.all([api('/api/admin/overview'), api('/api/admin/batches')]);

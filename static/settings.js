@@ -15,6 +15,7 @@ const fields = [
 ];
 
 function showSection(name, updateUrl=false){
+  const previous=$('[data-section][aria-current]')?.dataset.section;
   if(name==='import'){App.navigate('/library');return;}
   const tab=[...document.querySelectorAll('[data-section]')].find(el=>el.dataset.section===name);
   if(!tab || tab.disabled)name='storage';
@@ -23,6 +24,7 @@ function showSection(name, updateUrl=false){
   const selected=$('[data-section][aria-current]'), nav=$('.settings-nav');
   nav.scrollLeft += selected.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth-selected.offsetWidth)/2;
   if(updateUrl)history.replaceState(history.state,'','#'+name);
+  if(previous!==name)App.motion.enter($('[data-panel="'+name+'"]'));
 
 
 }

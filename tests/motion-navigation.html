@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><title>Navigation fixture</title><main><h1>Initial</h1></main>
+<script src="/static/motion.js"></script>
+<script>
+const waits=new Map();let fail=false,holdAuth=false;
+const auth={user:{role:'admin',username:'fixture'},csrf:'fixture'};
+const response=(url,text,json=auth)=>({ok:true,url:location.origin+url,headers:new Headers(),text:async()=>text,json:async()=>json});
+window.fetch=async path=>{
+  if(path==='/api/auth/me'){if(holdAuth){holdAuth=false;return {...response(path),json:()=>new Promise(r=>waits.set('auth',()=>r(auth)))};}return response(path);}
+  if(path==='/api/config')return response(path,'',{site_name:'Fixture',storage_backend:'drive'});
+  if(fail)throw new Error('synthetic network failure');
+  return new Promise(r=>waits.set(path,()=>r(response(path,`<!doctype html><title>${path}</title><main><h1>${path}</h1><input data-unsaved></main><script>App.mount(()=>{});<\/script>`))));
+};
+</script>
+<script src="/static/app.js"></script>
+<script>
+(async()=>{
+  const assert=(ok,message)=>{if(!ok)throw new Error(message);};
+  const until=async(fn)=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw new Error('wait timeout');};
+  try{
+    App.mount(()=>{});await sessionReady;
+    const first=App.navigate('/workspace'),second=App.navigate('/jobs');await until(()=>waits.has('/jobs'));
+    waits.get('/jobs')();await second;waits.get('/workspace')();await first;
+    assert(location.pathname==='/jobs'&&document.querySelector('h1').textContent==='/jobs','old template overwrote last click');
+    holdAuth=true;const old=App.navigate('/about');await until(()=>waits.has('/about'));waits.get('/about')();await until(()=>waits.has('auth'));
+    const latest=App.navigate('/account');await until(()=>waits.has('/account'));waits.get('/account')();await latest;waits.get('auth')();await old;
+    assert(location.pathname==='/account','old auth JSON overwrote last click');
+    fail=true;await App.navigate('/experiments');assert(location.pathname==='/account'&&document.querySelector('h1').textContent==='/account','failed navigation replaced page');fail=false;
+    const input=document.querySelector('input');input.value='draft';input.dispatchEvent(new Event('input',{bubbles:true}));window.confirm=()=>false;
+    assert(await App.navigate('/jobs')===false&&input.isConnected,'unsaved cancellation ignored');App.saved();
+    await App.navigate('/jobs');history.back();await until(()=>location.pathname==='/account'&&document.querySelector('h1').textContent==='/account');history.forward();await until(()=>location.pathname==='/jobs'&&document.querySelector('h1').textContent==='/jobs');
+    assert(document.activeElement===document.querySelector('h1'),'heading focus lost');
+    parent.postMessage({type:'navigation-check',ok:true},location.origin);
+  }catch(e){parent.postMessage({type:'navigation-check',ok:false,error:e.stack},location.origin);}
+})();
+</script>

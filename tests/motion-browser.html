@@ -1,0 +1,58 @@
+<!doctype html><meta charset="utf-8"><title>Motion browser regression</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>body{padding:24px}.fixture{position:relative;width:360px}pre{max-height:60px;overflow:auto}iframe{width:500px;height:220px}li{white-space:pre-wrap}</style>
+<h1>Motion browser regression</h1><p>Only synthetic DOM and stubbed requests. No business API calls.</p>
+<button id="run">Run checks</button><ol id="results"></ol><div id="fixtures"></div>
+<script src="/static/motion.js"></script>
+<script>
+const results=document.querySelector('#results');
+function assert(ok,message){if(!ok)throw new Error(message);}
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function check(name,fn){const li=document.createElement('li');results.append(li);try{await fn();li.textContent='PASS '+name;}catch(e){li.textContent='FAIL '+name+': '+e.message;}}
+document.querySelector('#run').onclick=async()=>{
+  results.replaceChildren();
+  const root=document.createElement('div');root.className='fixture';document.querySelector('#fixtures').replaceChildren(root);
+  const c=new AbortController(),motion=Motion.scope(root,c.signal);
+  const html=(text='first',extra='')=>`<article data-motion-key="a"><details><summary>Details</summary><input name="draft" value="server"><select name="route"><option value="a">A</option><option value="b">B</option>${extra}</select><pre>${(text+'\n').repeat(100)}</pre><span class="status">${text}</span></details></article><article data-motion-key="b">Second</article>`;
+  await check('polling keeps identity, expanded details, draft, focus, selection and scroll',async()=>{
+    motion.patch(root,html());const row=root.firstElementChild,details=row.querySelector('details'),input=row.querySelector('input'),pre=row.querySelector('pre');
+    await motion.disclosure(details,true);input.value='unsaved';input.focus();input.setSelectionRange(1,4);pre.scrollTop=20;
+    motion.patch(root,html('changed','<option value="c">C</option>'));
+    assert(root.firstElementChild===row,'row replaced');assert(details.open,'details collapsed');assert(document.activeElement===input&&input.value==='unsaved'&&input.selectionStart===1,'input interaction lost');assert(pre.scrollTop===20,'scroll lost');
+    assert(pre.textContent.startsWith('first'),'reading text replaced');assert(row.querySelectorAll('option').length===3,'new routing option missing');
+    input.blur();await motion.disclosure(details,false);assert(pre.textContent.startsWith('changed'),'pending text did not apply');
+  });
+  await check('live preview changes immediately; text selection defers only until released',async()=>{
+    motion.patch(root,'<details data-motion-key="live" open><summary>Live</summary><pre data-motion-live>one</pre></details>');const pre=root.querySelector('pre');
+    motion.patch(root,'<details data-motion-key="live" open><summary>Live</summary><pre data-motion-live>one two</pre></details>');assert(pre.textContent==='one two','live content frozen');
+    const range=document.createRange();range.selectNodeContents(pre);getSelection().removeAllRanges();getSelection().addRange(range);
+    motion.patch(root,'<details data-motion-key="live" open><summary>Live</summary><pre data-motion-live>one two three</pre></details>');assert(pre.textContent==='one two','selected text replaced');
+    getSelection().removeAllRanges();document.dispatchEvent(new Event('selectionchange'));assert(pre.textContent==='one two three','latest text missing');
+  });
+  await check('focused removed rows remain until blur, then newest refresh wins',async()=>{
+    motion.patch(root,'<article data-motion-key="old"><input></article><article data-motion-key="keep">keep</article>');const input=root.querySelector('input');input.focus();
+    motion.patch(root,'<article data-motion-key="keep">updated</article>');assert(input.isConnected&&document.activeElement===input,'focused node removed');
+    input.blur();await pause(520);assert(!input.isConnected,'removed row never flushed');assert(root.textContent==='updated','stale refresh applied');
+  });
+  await check('reordering records keeps active editing until blur',async()=>{
+    root.moveBefore=undefined; // Exercise browsers without state-preserving DOM moves too.
+    motion.patch(root,'<article data-motion-key="a"><input value="draft"></article><article data-motion-key="b">B</article>');const input=root.querySelector('input');input.focus();input.value='edited';
+    motion.patch(root,'<article data-motion-key="b">B2</article><article data-motion-key="a"><input value="server"></article>');assert(document.activeElement===input&&input.value==='edited','reorder interrupted editing');
+    input.blur();await pause(520);assert(root.firstElementChild.dataset.motionKey==='b'&&root.querySelector('input')===input&&input.value==='edited','deferred reorder lost draft');
+    input.focus();motion.patch(root,'<article data-motion-key="b">pending removal</article>');motion.patch(root,'<article data-motion-key="b">latest</article><article data-motion-key="a"><input></article>');input.blur();await pause(520);assert(input.isConnected&&root.firstElementChild.textContent==='latest','obsolete deferred refresh overwrote newest state');
+  });
+  await check('modal interruption, native Esc/form close, focus return and page cleanup',async()=>{
+    root.innerHTML='<button id="trigger">Open</button><dialog><form method="dialog"><button value="saved">Save</button></form></dialog>';
+    const trigger=root.querySelector('button'),dialog=root.querySelector('dialog');trigger.focus();
+    const a=motion.openDialog(dialog),b=motion.closeDialog(dialog),d=motion.openDialog(dialog);await Promise.all([a,b,d]);assert(dialog.open,'stale close won');
+    dialog.dispatchEvent(new Event('cancel',{cancelable:true}));await pause(250);assert(!dialog.open&&document.activeElement===trigger,'Esc/focus failed');
+    await motion.openDialog(dialog);dialog.querySelector('button').click();await pause(250);assert(!dialog.open&&dialog.returnValue==='saved','form close failed');
+    await motion.openDialog(dialog);const exit=motion.closeDialog(dialog);c.abort();await exit;assert(!dialog.open,'page cleanup left modal');
+  });
+  await check('navigation races, failure recovery, history and unsaved cancellation',async()=>{
+    const frame=document.createElement('iframe');frame.src='/__motion-navigation';document.querySelector('#fixtures').append(frame);
+    const outcome=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('navigation fixture timeout')),10000);const receive=e=>{if(e.source!==frame.contentWindow||e.data?.type!=='navigation-check')return;clearTimeout(timer);removeEventListener('message',receive);resolve(e.data);};addEventListener('message',receive);});
+    assert(outcome.ok,outcome.error||'navigation failure');
+  });
+};
+</script>

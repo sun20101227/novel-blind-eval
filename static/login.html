@@ -20,7 +20,7 @@
     <details><summary>忘记密码</summary><form id="resetForm"><label class="f"><span>已绑定的邮箱</span><input type="email" id="resetEmail" required></label><button type="button" class="ghost" id="sendReset">发送找回验证码</button><label class="f"><span>验证码</span><input type="text" id="resetCode" inputmode="numeric" maxlength="6"></label><label class="f"><span>新密码</span><input type="password" id="resetPassword" autocomplete="new-password" minlength="8" maxlength="128"></label><button class="solid">重设密码</button><p id="resetStatus" role="status"></p></form></details>
   </section>
 </main>
-<script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+<script src="/static/motion.js"></script><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 let mode = 'login', verificationRequired = true;
 api('/api/config').then(c=>{verificationRequired=c.email_verification_required!==false;setMode(mode);}).catch(()=>{});
@@ -28,6 +28,7 @@ async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#r
 $('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();return resetAction('reset');};
 function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
 function setMode(next){
+  const changed=next!==mode;
   if(next!==mode)$('#password').value='';
   mode=next; $('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mode===mode)));
@@ -42,6 +43,7 @@ function setMode(next){
   $('#subtitle').textContent={login:'登录，继续你的阅读。',register:'建立账户，让每一次选择都有迹可循。',verify:'输入邮件中的 6 位验证码，10 分钟内有效。'}[mode];
   $('#submitBtn').textContent={login:'登录',register:verificationRequired?'创建账户并发送验证码':'创建账户',verify:'验证邮箱'}[mode];
   $('#formNote').textContent=verificationRequired?(registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。'):'本站允许注册后直接登录。邮箱验证可用于日后找回密码；密码至少 8 位。';
+  if(changed)App.motion?.enter($('#authForm'));
 }
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 $('#authForm').addEventListener('submit', async e=>{

@@ -116,8 +116,8 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
   <p style="text-align:right;margin:0"><button class="solid" id="revealOk">继续读</button></p>
 </dialog>
 
-<script src="/static/app.js"></script>
-<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+<script src="/static/motion.js"></script><script src="/static/app.js"></script>
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on, signal }) => {
 
 header("/read");
 let CFG = {good:[], bad:[]}, cur = null, choice = {}, hls = [], tags = {good:[], bad:[]}, shownAt = 0, pop = null, comment = "";
@@ -161,7 +161,7 @@ async function next(){
     if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; return; }
     cur = r.text; choice = {}; hls = []; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
     $("#reader").hidden = false; $("#done").hidden = true;
-    renderText(); renderTray(); paint();
+    renderText(); renderTray(); paint(); App.motion.enter($("#text"));
     const me = await api("/api/me");
     $("#progress").textContent = `你已经读了 ${me.judged} 篇` + (r.remaining ? `，还有 ${r.remaining} 篇没读` : "");
     window.scrollTo(0, 0);
@@ -193,7 +193,7 @@ function showReveal(items){
     ${it.right === null ? "" : it.right ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}</li>`).join("");
   const dec = items.filter(i => i.right !== null), right = dec.filter(i => i.right).length;
   $("#revealSum").textContent = dec.length ? `这一批你判对了 ${right} / ${dec.length} 篇。` : "";
-  $("#revealDlg").showModal();
+  App.motion.openDialog($("#revealDlg"));
 }
 
 /* ---------- 划线 ---------- */
@@ -279,13 +279,13 @@ document.querySelectorAll(".scale").forEach(sc => sc.addEventListener("click", e
   const b = e.target.closest("button"); if(!b || sending) return; choice[sc.dataset.q] = +b.dataset.v; paint();
 }));
 $("#submit").addEventListener("click", submit);
-$("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; $("#commentDlg").showModal(); });
-$("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); $("#commentDlg").close(); paint(); });
-$("#howBtn").addEventListener("click", () => $("#howDlg").showModal());
-$("#howOk").addEventListener("click", () => $("#howDlg").close());
-$("#revealOk").addEventListener("click", () => $("#revealDlg").close());
+$("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; App.motion.openDialog($("#commentDlg")); });
+$("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); App.motion.closeDialog($("#commentDlg")); paint(); });
+$("#howBtn").addEventListener("click", () => App.motion.openDialog($("#howDlg")));
+$("#howOk").addEventListener("click", () => App.motion.closeDialog($("#howDlg")));
+$("#revealOk").addEventListener("click", () => App.motion.closeDialog($("#revealDlg")));
 // 按钮、Esc、手机返回手势关掉揭晓弹窗都会触发 close：统一在这里进入下一篇，只进一次
-$("#revealDlg").addEventListener("close", () => next().catch(e => toast(e.message)));
+$("#revealDlg").addEventListener("close", () => {if(!signal.aborted)next().catch(e => toast(e.message));});
 $("#start").addEventListener("click", async () => {
   const nick = $("#nick").value.trim();
   if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});

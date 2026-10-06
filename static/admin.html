@@ -46,7 +46,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
   </div>
   <div class="btns"><button type="button" class="solid" id="vSave">保存</button><button type="button" class="ghost" id="vCancel">取消</button></div>
 </dialog>
-<script src="/static/app.js"></script>
+<script src="/static/motion.js"></script><script src="/static/app.js"></script>
 <script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header("");
@@ -148,7 +148,7 @@ function openEditor(v, copy){
   document.querySelectorAll(".vPost").forEach((t, i) => t.value = (v.post_steps || [])[i] || "");
   $("#vProfile").innerHTML='<option value="">保持原配置 / 仅编辑写法</option>'+modelProfiles.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.model)}</option>`).join('');
 
-  $("#ved").showModal();
+  App.motion.openDialog($("#ved"));
 }
 async function saveEditor(){
   const body = {name: $("#vName").value, description: $("#vDesc").value};
@@ -157,7 +157,7 @@ async function saveEditor(){
     model_profile_id: $("#vProfile").value, workflow: $('#vWorkflow').value});
   if(EDIT.id){ const r = await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body}); EDIT.id = r.id || EDIT.id; }
   else EDIT.id = (await aapi("/api/admin/variants", {method:"POST", body:{...body, kind:"prompt", parent_id:EDIT.parent}})).id;
-  $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
+  App.motion.closeDialog($("#ved")); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
 }
 async function rTexts(vid){
   const my = ++VIEW;
@@ -296,7 +296,7 @@ document.addEventListener("click", async e => {
     if(b.dataset.goto){ tab = "variants"; await load(); document.getElementById("v" + b.dataset.goto)?.scrollIntoView(); return; }
     if(b.dataset.edit || b.dataset.copy){ openEditor(OV.variants.find(v => String(v.id) === (b.dataset.edit || b.dataset.copy)), !!b.dataset.copy); return; }
     if(b.id === "vSave"){ await saveEditor(); return; }
-    if(b.id === "vCancel"){ $("#ved").close(); return; }
+    if(b.id === "vCancel"){ App.motion.closeDialog($("#ved")); return; }
     if(b.id === "saveBw"){ const r = await aapi("/api/admin/banned", {method:"PUT", body:{text:$("#bw").value}}); toast(`已保存，共 ${r.words} 个词`); return; }
     if(b.dataset.addbw){ $("#bw").value = $("#bw").value.replace(/\s*$/, "\n") + b.dataset.addbw + "\n"; b.remove(); return; }
     if(b.id === "expSave"){ const r = await aapi("/api/admin/export_save", {method:"POST"}); toast("已保存到 " + r.path, 6000); return; }

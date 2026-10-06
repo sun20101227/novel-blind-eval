@@ -122,7 +122,25 @@ h2{font-weight:500;font-size:17px;letter-spacing:-.02em}
 .skip-link{position:fixed;left:250px;top:-100px;z-index:100;background:var(--sheet);padding:10px 16px}
 .skip-link:focus{top:10px}
 @media(hover:hover){.nav a:hover{background:color-mix(in srgb,var(--ink) 5%,transparent)}.ghost:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}.solid:hover{opacity:.88}}
-@media(prefers-reduced-motion:no-preference){button{transition:transform 120ms ease-out}button:active:not(:disabled){transform:scale(.98)}}
+/* Shared motion tokens. Content is always visible when scripting is unavailable. */
+:root{--motion-ease:cubic-bezier(.22,1,.36,1);--motion-page:200ms;--motion-panel:160ms;--motion-open:220ms;--motion-close:160ms;--motion-fold:220ms;--motion-status:140ms;--motion-toast:180ms;--motion-exit:140ms}
+button,.nav a,.settings-nav button,.segmented button,input,select,textarea,.pill,.mini-badge{transition:background-color 140ms var(--motion-ease),border-color 140ms var(--motion-ease),color 140ms var(--motion-ease),opacity 140ms var(--motion-ease)}
+button{transition:transform 140ms var(--motion-ease),background-color 140ms var(--motion-ease),border-color 140ms var(--motion-ease),color 140ms var(--motion-ease),opacity 140ms var(--motion-ease)}
+html[data-input=pointer] button:active:not(:disabled){transform:scale(.98);transition-duration:90ms}
+details>summary{cursor:pointer;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary::after{content:"";display:inline-block;width:7px;height:7px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin:0 .5em .1em .8em;flex:none;transition:transform 220ms var(--motion-ease)}
+details[open]>summary::after,details[data-expanded=true]>summary::after{transform:rotate(45deg)}
+details[data-expanded=false]>summary::after{transform:rotate(-45deg)}
+.motion-detail-body{display:flow-root;min-width:0}
+dialog::backdrop{transition:background-color var(--motion-open) var(--motion-ease)}
+@starting-style{dialog[open]::backdrop{background-color:transparent}}
+dialog.motion-closing::backdrop{background-color:transparent;transition-duration:var(--motion-close)}
+.request-pending{cursor:progress}
+.request-pending::after{content:"";display:inline-block;vertical-align:middle;width:11px;height:11px;margin-left:8px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;animation:motion-spinner .8s linear infinite}
+@keyframes motion-spinner{to{rotate:360deg}}
+@media(prefers-reduced-motion:reduce){button,.nav a,.settings-nav button,.segmented button,input,select,textarea{transition-duration:0ms}html[data-input=pointer] button:active:not(:disabled){transform:none}details>summary::after{transition:none}dialog[open]::backdrop{transition-duration:80ms}.request-pending::after{animation:none;border-style:dotted}}
+html[data-input=keyboard] button:active{transform:none}html[data-input=keyboard] details>summary::after{transition:none}html[data-input=keyboard] dialog::backdrop{transition:none}
 @media(max-width:1000px){
  body{padding-left:0;padding-top:64px}.top{inset:0 0 auto;width:auto;height:64px;border-right:0;border-bottom:1px solid var(--rule)}
  .top .in{padding:0 20px;overflow:visible;flex-direction:row;align-items:center;gap:15px}.brand{font-size:22px;flex:0 1 auto}.workspace-label,.sidebar-foot{display:none}

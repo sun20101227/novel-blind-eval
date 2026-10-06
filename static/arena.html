@@ -132,7 +132,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
   <p style="text-align:right;margin:0"><button class="solid" id="howOk">知道了</button></p>
 </dialog>
 
-<script src="/static/app.js"></script>
+<script src="/static/motion.js"></script><script src="/static/app.js"></script>
 <script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header("/");
@@ -185,6 +185,7 @@ function show(r){
   $("#stage").hidden = false; $("#bar").hidden = false; $("#done").hidden = true;
   $("#voteBox").hidden = false; $("#revealBox").hidden = true;
   for(const s of ["a", "b"]){ $("#who-" + s).textContent = ""; $("#who-" + s).className = "who"; $("#side-" + s).classList.remove("win"); renderSide(s); }
+  App.motion.enter($("#stage"));
   $("#ctxSum").textContent = cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
   $("#ctx").textContent = (cur.continuation ? "……" : "") + cur.intro;
   $("#ctxBox").open = false;
@@ -319,10 +320,10 @@ document.addEventListener("keydown", e => {
   const w = {a: "a", ArrowLeft: "a", d: "b", ArrowRight: "b", s: "tie", x: "bad"}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if(w){ winner = w; paint(); }
 });
-$("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; $("#commentDlg").showModal(); });
-$("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); $("#commentDlg").close(); paint(); });
-$("#howBtn").addEventListener("click", () => $("#howDlg").showModal());
-$("#howOk").addEventListener("click", () => $("#howDlg").close());
+$("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; App.motion.openDialog($("#commentDlg")); });
+$("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); App.motion.closeDialog($("#commentDlg")); paint(); });
+$("#howBtn").addEventListener("click", () => App.motion.openDialog($("#howDlg")));
+$("#howOk").addEventListener("click", () => App.motion.closeDialog($("#howDlg")));
 $("#start").addEventListener("click", async () => {
   const nick = $("#nick").value.trim();
   if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});

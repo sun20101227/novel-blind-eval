@@ -12,7 +12,7 @@
 <p class="meta">连接后程序会在你的个人云盘根目录创建「novel-blind-eval训练成果」文件夹，文件夹 ID 不需要手工填写。</p>
 </section><button class="solid" id="saveBtn">保存设置</button><p id="saveStatus" role="status"></p></form>
 <section class="card"><h2>检查连接</h2><p class="meta">先保存设置，再进行检查。</p><label class="f"><span>接收测试邮件的邮箱</span><input type="email" id="testEmail"></label><div class="row"><button class="ghost" id="mailTest">发送测试邮件</button><button class="ghost" id="driveTest">检查云盘文件夹</button></div><p role="status" id="testStatus"></p></section>
-</main><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header('/integrations');
 const mailEditor = new MailSettingsEditor($('#mailSettings'), api);

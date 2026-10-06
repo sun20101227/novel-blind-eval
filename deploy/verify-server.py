@@ -35,7 +35,7 @@ def main():
             archive.extractall(base, filter="data")
         root = base / roots.pop()
         required = ("run.py", "launcher.py", "novel_blind_eval/server.py", "static/settings.html",
-                    "static/integrations.html", "static/fonts/fonts.css", "deploy/install.sh",
+                    "static/integrations.html", "static/motion.js", "static/fonts/fonts.css", "deploy/install.sh",
                     "deploy/novel-blind-eval.service.example", ".novel-blind-eval-release.json")
         for name in required:
             assert (root / name).is_file(), f"Missing {name}"
