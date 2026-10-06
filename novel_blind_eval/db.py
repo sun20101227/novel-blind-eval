@@ -311,6 +311,8 @@ def init():
         c.executescript(AUTOMATION_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
+        from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA
+        c.executescript(SELF_EVOLUTION_SCHEMA)
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
