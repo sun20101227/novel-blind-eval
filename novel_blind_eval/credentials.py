@@ -61,7 +61,10 @@ def model_secret(reference, value=None):
             return values.get(reference, "")
         if not isinstance(value, str) or len(value) > 4000 or any(ord(x) < 32 for x in value):
             raise ValueError("模型密钥格式无效")
-        values[reference] = value.strip()
+        if value.strip():
+            values[reference] = value.strip()
+        else:
+            values.pop(reference, None)
         dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp = dst.with_suffix(".new")
         fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

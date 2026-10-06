@@ -910,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
     def admin(self, c, method, parts, q):
         from . import management
         if parts and parts[0] in management.RESOURCES:
-            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT') else {})
+            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
         from . import model_diagnostics
         if parts == ['settings', 'model-test'] and method == 'GET':
             return model_diagnostics.get(q.get('task_id', [''])[0])

@@ -15,11 +15,11 @@ CREATE TABLE IF NOT EXISTS model_groups(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, protocol TEXT NOT NULL,
  secret_ref TEXT NOT NULL, endpoint_revision INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, enabled INTEGER DEFAULT 1,
  catalog TEXT DEFAULT '[]', catalog_revision INTEGER DEFAULT 0, discovered_at REAL DEFAULT 0,
- error TEXT DEFAULT '', created_at TEXT);
+ error TEXT DEFAULT '', created_at TEXT, deleted_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS model_profiles(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, group_id TEXT NOT NULL, model TEXT NOT NULL,
  revision INTEGER DEFAULT 1, enabled INTEGER DEFAULT 1, snapshot TEXT NOT NULL,
- tested_at TEXT, test_elapsed REAL, test_error TEXT DEFAULT '', created_at TEXT);
+ tested_at TEXT, test_elapsed REAL, test_error TEXT DEFAULT '', created_at TEXT, deleted_at TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS model_profile_versions(
  profile_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL,
  created_at TEXT, PRIMARY KEY(profile_id,revision));
@@ -72,12 +72,14 @@ def require(condition, message):
 def group(c, gid):
     row = c.execute("SELECT * FROM model_groups WHERE id=?", (gid,)).fetchone()
     require(row, "密钥分组不存在")
+    require(not row['deleted_at'], "密钥分组已删除，请选择新的模型方案")
     return dict(row)
 
 
 def profile(c, pid):
     row = c.execute("SELECT * FROM model_profiles WHERE id=?", (pid,)).fetchone()
     require(row, "模型绑定不存在")
+    require(not row['deleted_at'], "模型绑定已移除，请选择新的模型方案")
     return dict(row)
 
 
@@ -101,10 +103,60 @@ def profile_public(row):
 
 
 def settings(c):
+    profiles = []
+    for row in c.execute("SELECT * FROM model_profiles WHERE deleted_at='' ORDER BY created_at,id"):
+        item = profile_public(row)
+        try:
+            select_snapshot(c, item['id'])
+            item.update(available=True, unavailable_reason='')
+        except ValueError as exc:
+            item.update(available=False, unavailable_reason=str(exc))
+        profiles.append(item)
     return {"default_url": db.get_meta(c, "model_default_url") or DEFAULT_URL,
-            "groups": [group_public(r) for r in c.execute("SELECT * FROM model_groups ORDER BY created_at,id")],
-            "profiles": [profile_public(r) for r in c.execute("SELECT * FROM model_profiles ORDER BY created_at,id")],
+            "groups": [group_public(r) for r in c.execute("SELECT * FROM model_groups WHERE deleted_at='' ORDER BY created_at,id")],
+            "profiles": profiles,
+            "pending_cleanup": [dict(id=r['id'], name=r['name']) for r in c.execute("SELECT * FROM model_groups WHERE deleted_at<>''") if credentials.model_secret(r['secret_ref'])],
             "routing": json.loads(db.get_meta(c, "model_routing") or "{}")}
+
+
+def deletion_preview(c, kind, identifier):
+    require(kind in ('group', 'profile'), '删除对象无效')
+    table = 'model_groups' if kind == 'group' else 'model_profiles'
+    row = c.execute(f'SELECT * FROM {table} WHERE id=?', (identifier,)).fetchone()
+    require(row, '配置不存在，请刷新页面')
+    target = dict(row)
+    profiles = [dict(r) for r in c.execute("SELECT * FROM model_profiles WHERE group_id=? AND deleted_at='' ORDER BY id", (identifier,))] if kind == 'group' else [target]
+    ids = {p['id'] for p in profiles}
+    configured = json.loads(db.get_meta(c, 'model_routing') or '{}')
+    routes = {key: configured.get(key) or configured.get('generation') for key in ('generation', 'analysis', 'improvement')}
+    routes = {key: pid for key, pid in routes.items() if pid in ids}
+    schemes = sum(json.loads(r['model_snapshot'] or '{}').get('profile_id') in ids for r in c.execute('SELECT model_snapshot FROM variants'))
+    token = hashlib.sha256(encode([target, profiles, routes, schemes]).encode()).hexdigest()
+    return dict(kind=kind, id=identifier, name=target['name'], deleted=bool(target['deleted_at']),
+                profiles=[dict(id=p['id'], name=p['name']) for p in profiles], routes=list(routes), schemes=schemes, confirmation=token)
+
+
+def remove(kind, identifier, confirmation):
+    """Archive configuration, preserving immutable experiment and model history."""
+    with db.write():
+        with db.connect() as c:
+            impact = deletion_preview(c, kind, identifier)
+            require(impact['deleted'] or confirmation == impact['confirmation'], '配置已变化，请重新打开删除确认')
+            if kind == 'group':
+                ref = c.execute('SELECT secret_ref FROM model_groups WHERE id=?', (identifier,)).fetchone()[0]
+                c.execute("UPDATE model_groups SET enabled=0,deleted_at=?,catalog='[]',catalog_revision=0,revision=revision+1 WHERE id=? AND deleted_at=''", (db.now(), identifier))
+                c.execute("UPDATE model_profiles SET enabled=0,deleted_at=? WHERE group_id=? AND deleted_at=''", (db.now(), identifier))
+            else:
+                c.execute("UPDATE model_profiles SET enabled=0,deleted_at=? WHERE id=? AND deleted_at=''", (db.now(), identifier))
+        # Only erase the local secret after Drive has confirmed the deletion.
+        # The archived row retains the opaque reference so a failed cleanup can be retried.
+        warning = ''
+        if kind == 'group':
+            try:
+                credentials.model_secret(ref, '')
+            except (OSError, ValueError):
+                warning = '分组已删除并停止后续调用，但服务器凭据清理失败。请在模型服务中重试清理。'
+        return dict(ok=True, warning=warning)
 
 
 def save_group(data, gid=None):
@@ -153,8 +205,8 @@ def discover(gid):
     except Exception:
         found, error = None, "获取模型目录失败，请检查网络后刷新"
     with db.write(), db.connect() as c:
-        current = group(c, gid)
-        if current["revision"] != saved["revision"]:
+        current = c.execute('SELECT * FROM model_groups WHERE id=?', (gid,)).fetchone()
+        if not current or current['deleted_at'] or not current['enabled'] or current["revision"] != saved["revision"]:
             return {"stale": True}
         if found is not None:
             c.execute("UPDATE model_groups SET catalog=?,catalog_revision=?,discovered_at=?,error=? WHERE id=?",
@@ -236,8 +288,9 @@ def select_snapshot(c, pid):
 def validate_snapshot(c, snap):
     g = group(c, snap["group_id"])
     require(g["enabled"], "模型密钥分组已停用")
-    p = c.execute('SELECT enabled FROM model_profiles WHERE id=?', (snap.get('profile_id'),)).fetchone()
-    require(p and p['enabled'], "模型绑定已停用或不存在")
+    p = c.execute('SELECT enabled,deleted_at FROM model_profiles WHERE id=?', (snap.get('profile_id'),)).fetchone()
+    require(p and not p['deleted_at'], "模型绑定已移除或不存在")
+    require(p['enabled'], "模型绑定已停用")
     require(g["endpoint_revision"] == snap.get("endpoint_revision", 1) and g["base_url"] == snap["base_url"], "分组接口已变更，请创建新的评测方案")
     require(g["revision"] == g["catalog_revision"], "分组凭据已更换，请等待重新获取目录")
     require(snap["model"] in json.loads(g["catalog"]), "该模型已不在分组目录中，请选择新的模型方案")
