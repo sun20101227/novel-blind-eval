@@ -28,6 +28,7 @@
 | codex/fanqie-auto-download | 687c9e7：在现有合法 collector/bridge 队列上增加持久化启用/停用、dry-run 书单预览、URL 去重、后台限速、状态接口和脱敏管理员日志；保留人工重试、Drive 断点恢复与来源授权确认 | Python `test_downloads.py` 9/9；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
 | codex/fanqie-download-monitor | 增加下载任务授权确认时间与脱敏持久化事件日志、管理员任务日志接口和设置页查看按钮；修复取消/重试状态更新，并补齐 dry-run、失败恢复、权限边界和日志脱敏回归；未修改版本元数据、Release 或标签 | Python `test_downloads.py` 10/10；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；Playwright UI 用例因当前环境未安装 `playwright` 未运行；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
