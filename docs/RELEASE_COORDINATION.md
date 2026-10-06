@@ -24,6 +24,7 @@
 | codex/checkpoint-test-drain | 修复自动生成测试在任务终态早于 Drive 活动计数、后台池释放时的等待竞态；新增受控成功/失败清理边界回归，未修改运行时保护 | Python 全量 370 项：369 通过、1 个 Windows 符号链接跳过；Node 52 通过；自动生成专项 18 项通过；相关 3 用例重复 10 轮共 30 次通过；旧等待条件使新增 2 用例按预期失败；diff-check 通过 | Codex |
 | codex/admin-account-backend | e48f2a5：严格主管理员角色变更权限、角色审计、会话/CSRF 撤销、旧账户库幂等迁移与路径/字段校验；主账号保护和维护凭据边界 | 管理员专项 32/32 通过（本地与模拟 Drive）；账户云端专项 20/20；Node 60/60；Python 语法与 git diff --check 通过。Python 全量受共享 Drive/限流测试状态干扰，未作为通过依据 | Codex |
 | codex/admin-account-ui | 账户页管理员列表、主 admin 保护、服务端角色授权/撤销、会话撤销提示、失败重试和键盘/移动端布局；未显示密码或 API key | Node 全量 64 项通过（含管理员账户页 4 项）；inline JS 语法检查、diff-check 通过 | Codex |
+| codex/admin-account-security | 管理员账号安全审查：规范化 `/api/admin/users` 路径，拒绝别名/分号参数；新增本地与模拟 Drive 的角色越权、凭据混用、CSRF、会话撤销、字段注入、主账号保护、迁移与故障边界测试及审查文档；不包含角色管理后端实现 | 安全专项 32 项通过（本地与模拟 Drive）；路径专项 2 项通过；原有账户、云盘账户、管理员密钥、用户名和维护入口按模块独立运行 49 项通过；`diff --check` 通过 | Codex |
 
 
 ## 已合并功能记录
