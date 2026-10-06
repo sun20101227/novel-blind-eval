@@ -1,12 +1,15 @@
-App.mount(({ $, api, document, header, setInterval, toast })=>{
+App.mount(({ $, api, document, header, setInterval, toast, signal })=>{
   header(location.pathname);
   const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false,refreshing=false;
   const states={running:'执行中',finished:'已完成',failed:'需要处理',interrupted:'已中断',paused:'已暂停',waiting:'等待处理',satisfied:'目标已检查',cancelled:'已取消'};
   const when=s=>s?new Date(s).toLocaleString():'—';
   const dialog=document.createElement('dialog');dialog.className='auto-dialog';main.append(dialog);
   async function refresh(){
-    if(refreshing)return;refreshing=true;try{
+    if(refreshing||signal.aborted)return;
+    refreshing=true;
+    try{
     const [tasks,schedules]=await Promise.all([api('/api/admin/jobs'),api('/api/admin/generation-schedules')]);scheduleData=schedules;
+    if(signal.aborted||dialog.open)return;
     const expanded=new Set([...main.querySelectorAll('details[data-job-detail][open]')].map(d=>d.dataset.jobDetail));
     App.motion.patch($('#jobs'),tasks.jobs.map(j=>`<article class="job-row" data-motion-key="job-${j.id}"><div class="job-title"><h3>任务 #${j.id} · ${esc(j.scheme_name||'小说导入')}${j.model?' · '+esc(j.model):''}</h3><span class="pill">${states[j.status]||esc(j.status)}</span></div><p class="meta">完成 ${j.done}/${j.total} · 未完成 ${j.failed} · 请求 ${j.calls||0} 次 · 已报告 token ${j.tokens||0}${j.usage_unknown?'（部分用量未知）':''}</p>${Object.keys(j.failures||{}).length?`<p class="meta">${Object.entries(j.failures).map(([k,n])=>esc(({truncated:'截断',blocked:'拦截',empty:'空回复',uncertain:'结果未确认',failed:'服务错误'}[k]||k)+' '+n)).join(' · ')}</p>`:''}<p class="status">${esc(j.message||'')}</p>${j.live?.text?`<details data-key="live" open><summary>${esc(j.live.stage||'实时预览')} · 尚未确认保存</summary><pre class="job-output" data-motion-live>${esc(j.live.text)}</pre></details>`:''}${j.steps?.length?`<details data-job-detail="${j.id}" ${expanded.has(String(j.id))?'open':''}><summary>已保存 ${j.steps.length} 个步骤</summary>${j.steps.map(s=>`<p class="meta">情境 ${s.premise_id} · ${esc(s.stage)} · ${when(s.created_at)}</p>`).join('')}</details>`:''}<div class="studio-actions">${j.status==='running'?`<button class="ghost" data-cancel-job="${j.id}">取消本轮</button>`:j.status!=='finished'?`<button class="ghost" data-resume-job="${j.id}">确认并恢复</button>`:''}</div></article>`).join('')||'<p class="empty-state">还没有任务。从“全自动写小说”创建第一轮供稿。</p>');
     App.motion.patch($('#schedules'),schedules.schedules.map(s=>`<article class="job-row" data-motion-key="schedule-${s.id}"><div class="job-title"><h3>${esc(s.name)}</h3><span class="pill">${s.enabled?'已启用':'已暂停'}</span></div><p class="meta">${s.spec.start}—${s.spec.end} · UTC${s.spec.utc_offset>=0?'+':''}${s.spec.utc_offset/60} · 每情境每方案 ${s.spec.samples} 篇 · 窗口上限 ${s.spec.call_limit} 次</p><p class="meta">${s.next_window?(s.next_window.active?'当前窗口':'下次开始')+'：'+when(s.next_window.start):'启用后按设定时段运行'}</p><div class="studio-actions"><button class="ghost" data-toggle-schedule="${s.id}" data-enabled="${!s.enabled}">${s.enabled?'暂停':'启用'}</button><button class="ghost" data-edit-schedule="${s.id}">编辑计划</button></div></article>`).join('')||'<p class="empty-state">尚未启用自动计划。你可以先立即生成一次。</p>');
@@ -46,6 +49,7 @@ App.mount(({ $, api, document, header, setInterval, toast })=>{
     }catch(err){status.textContent=err.message;}finally{busy=false;b.disabled=false;}
   });
   async function init(){await refresh();if($('#studioSummary')){const r=await api('/api/admin/workspace');$('#studioSummary').innerHTML=`<div class="studio-stats"><div class="card"><span>已选模型</span><strong>${r.models}</strong></div><div class="card"><span>启用情境</span><strong>${r.premises}</strong></div><div class="card"><span>可评文章</span><strong>${r.texts}</strong></div></div>${!r.configured?'<p class="note">下一步：<a href="/settings#model">连接模型分组并设置默认用途</a></p>':''}<h2>实验进展</h2>${r.experiments.map(b=>`<p><a href="/experiments">${esc(b.name)}</a> · ${esc({development:'开发盲评',holdout:'留出验收',revealed:'已揭晓'}[b.status])}</p>`).join('')||'<p class="meta">准备好情境与方案后，可以创建第一批实验。</p>'}`;}}
-  init().catch(e=>$('#studioStatus').textContent=e.message);
-  setInterval(()=>{if(!document.hidden&&!dialog.open&&!busy)refresh().catch(e=>$('#studioStatus').textContent=e.message);},5000);
+  const report=e=>{if(!signal.aborted&&e.name!=='AbortError')$('#studioStatus').textContent=e.message;};
+  init().catch(report);
+  setInterval(()=>{if(!document.hidden&&!dialog.open&&!busy)refresh().catch(report);},5000);
 });

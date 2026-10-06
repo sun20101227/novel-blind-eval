@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS model_calls(
  job_id INTEGER, window_id TEXT, status TEXT NOT NULL, result TEXT DEFAULT '',
  metadata TEXT DEFAULT '{}', created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_call_replay ON model_calls(run_id,request_hash,status);
+CREATE INDEX IF NOT EXISTS ix_call_job_status ON model_calls(job_id,status);
 """
 local = threading.local()
 _live, _lock = {}, threading.Lock()
