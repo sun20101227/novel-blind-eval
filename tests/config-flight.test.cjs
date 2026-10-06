@@ -1,19 +1,19 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const ok=value=>({ok:true,status:200,json:async()=>value,headers:{get:()=>null}});
-function fixture({holdAuth=false}={}){
-  const calls=[],timers=new Map();let id=0,authResolve;
+function fixture({holdAuth=false,authBusy=false}={}){
+  const calls=[],timers=new Map();let id=0,authResolve,authCalls=0;
   const storage={getItem:()=>null,removeItem(){}};
   const context={document:{querySelector:()=>null},window:{localStorage:storage,sessionStorage:storage,requestAnimationFrame(){}},localStorage:storage,
     location:{search:'',pathname:'/about'},URLSearchParams,DOMException,AbortController,
     setTimeout(fn,ms){timers.set(++id,{fn,ms});return id;},clearTimeout(id){timers.delete(id);},
     fetch(path,opts){
-      if(path==='/api/auth/me')return holdAuth?new Promise(resolve=>{authResolve=resolve;}):Promise.resolve(ok({user:null,csrf:''}));
+      if(path==='/api/auth/me'){authCalls++;return holdAuth?new Promise(resolve=>{authResolve=resolve;}):Promise.resolve(authBusy?{...ok({}),ok:false,status:503}:ok({user:null,csrf:'confirmed-csrf'}));}
       return new Promise((resolve,reject)=>{calls.push({path,opts,resolve,reject});opts.signal.addEventListener('abort',()=>reject(new DOMException('aborted','AbortError')),{once:true});});
     }};
   const source=fs.readFileSync(require('node:path').join(__dirname,'../static/app.js'),'utf8');
-  vm.runInNewContext(source.slice(0,source.indexOf('function evaluationSearch'))+'\nthis.callApi=api;this.retryAfter=retryAfterMs;',context);
-  return {api:context.callApi,calls,timers,retryAfter:context.retryAfter,auth:()=>authResolve(ok({user:null,csrf:''})),timeout(ms){for(const t of [...timers.values()])if(t.ms===ms)t.fn();}};
+  vm.runInNewContext(source.slice(0,source.indexOf('function evaluationSearch'))+'\nthis.callApi=api;this.retryAfter=retryAfterMs;this.state=()=>({confirmed:sessionConfirmed,user:sessionState.user});this.accept=acceptSession;',context);
+  return {api:context.callApi,calls,timers,retryAfter:context.retryAfter,state:context.state,accept:context.accept,setAuthBusy:value=>authBusy=value,authCalls:()=>authCalls,auth:()=>authResolve(ok({user:null,csrf:''})),timeout(ms){for(const t of [...timers.values()])if(t.ms===ms)t.fn();}};
 }
 test('simultaneous config reads share a flight, never completed response data',async()=>{
   const f=fixture(),a=f.api('/api/config'),b=f.api('/api/config');await tick();
@@ -65,4 +65,15 @@ test('invalid JSON is an error; Retry-After seconds and dates remain available t
   await assert.rejects(busy,e=>e.status===503&&e.retryAfterMs===120000);assert.equal(f.calls.length,2);
   assert.equal(f.retryAfter(null),0);assert.equal(f.retryAfter('bad'),0);assert.equal(f.retryAfter('0'),0);
   const future=new Date(Date.now()+60000).toUTCString();assert.ok(f.retryAfter(future)>58000);
+});
+test('503 session lookup remains unconfirmed; a later manual write refreshes auth before sending exactly once',async()=>{
+  const f=fixture({authBusy:true});await tick();assert.equal(f.state().confirmed,false);
+  await assert.rejects(f.api('/api/auth/login',{method:'POST',body:{password:'synthetic'}}),{status:503});
+  assert.equal(f.calls.length,0);f.setAuthBusy(false);
+  const login=f.api('/api/auth/login',{method:'POST',body:{password:'synthetic'}});await tick();
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].opts.headers['X-CSRF-Token'],'confirmed-csrf');f.calls[0].resolve(ok({ok:true}));await login;
+});
+test('late initial auth lookup cannot erase a newer confirmed navigation session',async()=>{
+  const f=fixture({holdAuth:true});f.accept({user:{username:'new-session'},csrf:'new'});f.auth();await tick();
+  assert.equal(f.state().user.username,'new-session');assert.equal(f.state().confirmed,true);
 });

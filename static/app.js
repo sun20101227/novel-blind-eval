@@ -61,11 +61,20 @@ function retryAfterMs(value){
   const date=Date.parse(value);return Number.isFinite(date)?Math.max(0,date-Date.now()):0;
 }
 let sessionState = {user:null, csrf:""};
-const sessionReady = fetchDecoded('/api/auth/me', {credentials:'same-origin'},async r=>{
-  if(r.status===503)return sessionState;
-  if(!r.ok)throw new Error('无法读取登录状态');
-  return r.json();
-}).then(({data})=>{sessionState=data;return data;});
+let sessionConfirmed=false,sessionFlight=null,sessionRevision=0,updateHeaderSession=()=>{};
+function acceptSession(data){sessionState=data;sessionConfirmed=true;sessionRevision++;updateHeaderSession();return data;}
+function refreshSession(){
+  if(sessionFlight)return sessionFlight;
+  const revision=sessionRevision;
+  const flight=fetchDecoded('/api/auth/me', {credentials:'same-origin',cache:'no-store'},async r=>{
+    if(!r.ok){const error=new Error('暂时无法确认登录状态，请稍后重试；当前登录 Cookie 保留');error.status=r.status;throw error;}
+    return r.json();
+  }).then(({data})=>revision===sessionRevision?acceptSession(data):sessionState);
+  sessionFlight=flight;
+  const clear=()=>{if(sessionFlight===flight)sessionFlight=null;};flight.then(clear,clear);
+  return flight;
+}
+const sessionReady = refreshSession();
 sessionReady.catch(() => {});
 let configFlight=null;
 function api(path, opts = {}){
@@ -91,7 +100,7 @@ async function requestApi(path, opts = {}){
   const read=(opts.method||'GET').toUpperCase()==='GET';
   // Cookie authentication remains authoritative on the server. Only writes
   // need to wait for CSRF, so independent reads can start together.
-  if(!read)await sessionReady;
+  if(!read&&!sessionConfirmed)await refreshSession();
   checkActive(opts.signal);
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
@@ -223,11 +232,12 @@ function header(current){
   el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){Motion.menu(el,false);toggle.focus();}});
   const configReady = api("/api/config");
   configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
-  sessionReady.then(({user}) => {
+  updateHeaderSession=()=>{const {user}=sessionState;
     el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = user?.role !== 'admin');
     $('#accountNav').innerHTML = user ? `<a href="/uploads" ${current==='/uploads'?'aria-current="page"':''}>我的上传</a><a href="/account" ${current==='/account'?'aria-current="page"':''}><span class="account-name">${esc(user.username)}</span><span class="account-caption">账户设置</span></a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
-  }).catch(() => {});
+  };
+  sessionReady.then(updateHeaderSession).catch(()=>{});
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
     if(c.storage_backend === 'local' && user?.role === 'admin'){
       $('#localNav').hidden = false;
@@ -274,7 +284,7 @@ const App = (()=>{
     on(r,'close',e=>{if(e.target.tagName==='DIALOG')dirty.forEach(el=>{if(e.target.contains(el))dirty.delete(el);});},{capture:true});
     activeMotion=Motion.scope(r,lifetime.signal);
     document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(!e.hasAttribute('data-app-fonts')&&(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css')))e.dataset.pageStyle='';});
-    const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
+    const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionConfirmed?Promise.resolve(sessionState):refreshSession(),on,
       poll:(task,options={})=>createReadPoll(task,{...options,signal:lifetime.signal,document:localDocument}),pollStatus,
       setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),
       toast:(...args)=>{if(!lifetime.signal.aborted)toast(...args);},signal:lifetime.signal};
@@ -307,7 +317,7 @@ const App = (()=>{
       if(turn!==sequence)return;
       if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
-      if(turn!==sequence)return;sessionState=nextSession;
+      if(turn!==sequence)return;acceptSession(nextSession);
       if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
       if(['/admin','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
       if(turn!==sequence)return;

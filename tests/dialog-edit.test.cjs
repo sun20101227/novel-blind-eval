@@ -5,7 +5,7 @@ test('dialog cancel and close protect unsaved fields; save clears the leave warn
   const input={closest:()=>dialog};
   const root={addEventListener:(name,fn)=>listeners[name]=fn,querySelectorAll:()=>[],querySelector:()=>null};
   const context={history:{state:{},replaceState(){}},document:{querySelector:s=>s==='#pageView'?root:null,querySelectorAll:()=>[],addEventListener(){}},
-    window:{addEventListener:(name,fn)=>windowListeners[name]=fn},AbortController,sessionReady:Promise.resolve(),sessionState:{},header(){},
+    window:{addEventListener:(name,fn)=>windowListeners[name]=fn},AbortController,sessionReady:Promise.resolve(),sessionConfirmed:true,sessionState:{},header(){},
     Motion:{scope:()=>({enter(){}})},pollStatus(){},confirm:()=>{asked++;return answer;}};
   const source=fs.readFileSync(require('node:path').join(__dirname,'../static/app.js'),'utf8');
   vm.runInNewContext(source.slice(source.indexOf('const App = (()=>{'))+'\nthis.app=App;',context);

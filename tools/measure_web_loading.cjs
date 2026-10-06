@@ -78,7 +78,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     if(errors.length)throw new Error(errors.join('\n'));
     await context.close();
     const interactions=process.env.PERF_INTERACTIONS==='1'?await require('./measure_web_interactions.cjs')({browser,base,storageState,output:process.argv[2]}):null;
-    const output={baseline_ref:process.env.PERF_BASELINE_REF||null,browser:browser.version(),latency_ms:40,throughput_bytes_per_second:512*1024,runs,spa_navigation:'passed',interactions,results};
+    const sessions=process.env.PERF_SESSIONS==='1'?await require('./measure_web_sessions.cjs')({browser,base,storageState}):null;
+    const output={baseline_ref:process.env.PERF_BASELINE_REF||null,browser:browser.version(),latency_ms:40,throughput_bytes_per_second:512*1024,runs,spa_navigation:'passed',interactions,sessions,results};
     await fs.writeFile(process.argv[2]||path.join(temp,'result.json'),JSON.stringify(output,null,2));
   }finally{
     await browser?.close();child.kill();await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));
