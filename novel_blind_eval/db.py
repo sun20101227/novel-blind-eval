@@ -309,6 +309,8 @@ def init():
         c.executescript(generation_control.SCHEMA + schedules.SCHEMA)
         from .automation import SCHEMA as AUTOMATION_SCHEMA
         c.executescript(AUTOMATION_SCHEMA)
+        from .long_context_arena import SCHEMA as LONG_CONTEXT_SCHEMA
+        c.executescript(LONG_CONTEXT_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
         for table, col, decl in MIGRATIONS:
