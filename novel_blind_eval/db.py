@@ -67,6 +67,8 @@ CREATE TABLE IF NOT EXISTS participants(
 );
 CREATE TABLE IF NOT EXISTS judgments(
   id INTEGER PRIMARY KEY,
+  batch_id INTEGER,
+  split TEXT DEFAULT '',
   participant_id TEXT NOT NULL,
   text_id INTEGER NOT NULL,
   fast INTEGER DEFAULT 0,
@@ -107,6 +109,8 @@ CREATE TABLE IF NOT EXISTS jobs(
 -- 擂台对战：同一个情境下的两篇文章并排读，读者选哪篇更好。a 是左边、b 是右边（发给读者时随机左右）
 CREATE TABLE IF NOT EXISTS battles(
   id INTEGER PRIMARY KEY,
+  batch_id INTEGER,
+  split TEXT DEFAULT '',
   participant_id TEXT NOT NULL,
   premise_id INTEGER,
   text_a INTEGER NOT NULL,
@@ -138,6 +142,8 @@ CREATE TABLE IF NOT EXISTS summaries(
 -- 阅读时间也从发题时算：客户端上报的秒数只能比它短，不能比它长
 CREATE TABLE IF NOT EXISTS issues(
   id INTEGER PRIMARY KEY,
+  batch_id INTEGER,
+  split TEXT DEFAULT '',
   participant_id TEXT NOT NULL,
   mode TEXT NOT NULL CHECK(mode IN ('judge','battle')),
   text_a INTEGER NOT NULL,
@@ -169,8 +175,17 @@ SCHEMA += "\n".join(
     for table in ("judgments", "battles", "texts", "variants", "premises", "highlights")
     for action in ("INSERT", "UPDATE", "DELETE"))
 
+from .experiments import SCHEMA as EXPERIMENT_SCHEMA
+SCHEMA += "\n" + EXPERIMENT_SCHEMA
+
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("issues", "batch_id", "INTEGER"),
+    ("issues", "split", "TEXT DEFAULT ''"),
+    ("judgments", "batch_id", "INTEGER"),
+    ("judgments", "split", "TEXT DEFAULT ''"),
+    ("battles", "batch_id", "INTEGER"),
+    ("battles", "split", "TEXT DEFAULT ''"),
     ("premises", "bible", "TEXT DEFAULT ''"),
     ("judgments", "fast", "INTEGER DEFAULT 0"),
     ("judgments", "quality_source", "TEXT DEFAULT 'legacy'"),
@@ -235,6 +250,12 @@ def init():
             c.execute("INSERT INTO variants(kind,name,description,status,created_at) VALUES('human','真人作者',"
                       "'真人写的小说片段，作为对照。',"
                       "'approved',?)", (now(),))
+        from . import experiments
+        c.executescript(experiments.SCHEMA)
+        for table in ("batches", "batch_premises", "batch_variants", "batch_readers"):
+            for action in ("INSERT", "UPDATE", "DELETE"):
+                c.execute(f"CREATE TRIGGER IF NOT EXISTS revision_{table}_{action} AFTER {action} ON {table} "
+                          "BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='data_version'; END")
         _upgrade(c)
         from . import auth
         auth.init(c)
@@ -285,10 +306,10 @@ def revealed_texts(c, pid):
     return out
 
 
-def issue(c, pid, mode, a, b=0):
+def issue(c, pid, mode, a, b=0, batch_id=None, split=""):
     """记下发给这位读者的题（擂台是一对，a 在左）。同一题再发一次（比如刷新），保留第一次的发题时间。"""
-    c.execute("INSERT OR IGNORE INTO issues(participant_id,mode,text_a,text_b,issued_at) VALUES(?,?,?,?,?)",
-              (pid, mode, a, b, time.time()))
+    c.execute("INSERT OR IGNORE INTO issues(participant_id,mode,text_a,text_b,issued_at,batch_id,split) VALUES(?,?,?,?,?,?,?)",
+              (pid, mode, a, b, time.time(), batch_id, split))
 
 
 def issued(c, pid, mode, a, b=0):
@@ -410,8 +431,28 @@ def snapshot(c):
     return out
 
 
-def prepare_snapshot(c):
+def prepare_snapshot(c, purpose="ranking", batch_id=None, split=None):
+    from . import experiments
     archive_stale(c)
+    experiments.filter_snapshot(c, purpose, batch_id, split)
     c.commit()
     c.execute("PRAGMA query_only=ON")
+    c.prepared = True
     return c
+
+
+def analytical(purpose):
+    """Apply the same exclusion policy to internal feedback/training callers."""
+    def decorate(fn):
+        def call(c, *args, **kwargs):
+            if (isinstance(c, Snapshot) and getattr(c, "prepared", False)
+                    and isinstance(c.scope, tuple) and c.scope[0] == purpose):
+                return fn(c, *args, **kwargs)
+            snap = snapshot(c)
+            try:
+                prepare_snapshot(snap, purpose)
+                return fn(snap, *args, **kwargs)
+            finally:
+                snap.close()
+        return call
+    return decorate

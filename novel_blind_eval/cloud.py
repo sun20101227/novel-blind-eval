@@ -6,10 +6,11 @@ locks the store until a fresh download reconciles it. No disk fallback exists.
 import json
 import os
 import sqlite3
+import time
 import threading
 from datetime import datetime, timezone
 
-from . import config, credentials, drive
+from . import config, credentials, drive, logs
 
 
 class Unavailable(Exception):
@@ -77,11 +78,14 @@ class Store:
                     raise Unavailable("请等生成或导入任务结束再重新连接")
             data = client.open()
             self.client = client
+            memory = None
             try:
                 memory = self.database(data)
                 from .migration import sanitize
                 sanitize(memory)
             except Exception:
+                if memory is not None:
+                    memory.close()
                 self.error = "云盘数据库校验失败，请在本页选择云盘备份恢复"
                 raise Unavailable(self.error) from None
             if self.memory is not None:
@@ -115,11 +119,14 @@ class Store:
         data = self.memory.serialize()
         if data == self.durable:
             return
+        started = time.monotonic()
         try:
             self.client.save_primary(data)
-        except Exception:
+            logs.event("drive.commit", elapsed=time.monotonic() - started)
+        except Exception as exc:
+            number = logs.event("drive.commit", error=exc, elapsed=time.monotonic() - started)
             self.restore_memory()
-            self.error = "云盘保存未确认成功，读写已暂停；请点击重新连接核对云端状态"
+            self.error = "云盘保存未确认成功，读写已暂停；请点击重新连接核对云端状态（错误编号 " + number + "）"
             raise Unavailable(self.error) from None
         self.durable = data
         self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")

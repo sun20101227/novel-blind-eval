@@ -76,6 +76,20 @@ class GenerationTest(unittest.TestCase):
                 self.finish(job)
             self.assertEqual(gen.call_count, 1)
 
+    def test_changed_model_or_temperature_cannot_mix_with_existing_results(self):
+        with patch.object(llm, "generate", return_value=("片段", "正文", False)) as generate:
+            self.finish(llm.start_job(self.vid, [self.pids[0]]))
+            for key, value in (("LLM_MODEL", "different-model"), ("LLM_TEMPERATURE", .123)):
+                with self.subTest(setting=key), patch.object(config, key, value):
+                    self.assertTrue(self.plan()["configuration_changed"])
+                    with self.assertRaises(llm.ConfigurationChanged):
+                        llm.start_job(self.vid)
+            self.assertEqual(generate.call_count, 1)
+            self.assertFalse(self.plan()["configuration_changed"])
+            self.assertEqual(self.finish(llm.start_job(self.vid))["done"], 2)
+        with db.connect() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM texts WHERE archived=0").fetchone()[0], 3)
+
     def test_stale_articles_are_archived_then_replaced(self):
         with patch.object(llm, "generate", return_value=("片段", "正文", False)):
             self.finish(llm.start_job(self.vid))

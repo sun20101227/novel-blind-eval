@@ -85,7 +85,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 /* Quiet workspace shell, shared by reading and management. */
 body{padding-left:232px}
 .top{position:fixed;inset:0 auto 0 0;width:232px;border:0;border-right:1px solid var(--rule);background:var(--sidebar);z-index:15}
-.top .in{height:100%;padding:30px 18px 20px;display:flex;flex-direction:column;align-items:stretch;gap:0}
+.top .in{height:100%;padding:30px 18px 20px;display:flex;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;align-items:stretch;gap:0}
 .brand{font-family:"Source Serif 4",var(--serif);font-size:21px;font-weight:500;letter-spacing:-.06em;display:flex;gap:9px;align-items:center;white-space:nowrap}
 .brand svg{width:23px;height:23px;color:var(--accent);flex:none}
 .workspace-label{font-size:11px;color:var(--muted);margin:6px 0 34px 32px;letter-spacing:.08em}
@@ -127,7 +127,7 @@ h2{font-weight:500;font-size:17px;letter-spacing:-.02em}
 @media(prefers-reduced-motion:no-preference){button{transition:transform 120ms ease-out}button:active:not(:disabled){transform:scale(.98)}}
 @media(max-width:1000px){
  body{padding-left:0;padding-top:64px}.top{inset:0 0 auto;width:auto;height:64px;border-right:0;border-bottom:1px solid var(--rule)}
- .top .in{padding:0 20px;flex-direction:row;align-items:center;gap:15px}.brand{font-size:22px}.workspace-label,.sidebar-foot{display:none}
+ .top .in{padding:0 20px;overflow:visible;flex-direction:row;align-items:center;gap:15px}.brand{font-size:22px}.workspace-label,.sidebar-foot{display:none}
  .menu-toggle{display:block;margin-left:auto;border:1px solid var(--rule);background:transparent;border-radius:8px;padding:5px 11px;font-size:13px}
  .nav{display:none;position:absolute;left:0;right:0;top:63px;padding:10px 20px 20px;background:var(--sidebar);border-bottom:1px solid var(--rule);max-height:calc(100vh - 64px);overflow:auto}
  .top.menu-open .nav{display:flex}.nav-label{padding-top:12px}.wrap{padding:32px 24px 48px}body .bar{left:0}.skip-link{left:12px}

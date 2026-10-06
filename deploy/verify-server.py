@@ -1,4 +1,5 @@
 """Validate a built server archive and boot it without Google credentials."""
+import hashlib
 import argparse
 import json
 import os
@@ -82,7 +83,9 @@ def main():
                 assert request("/api/admin/system")[0] == 401, "Admin endpoint is not protected"
                 code, payload = request("/api/admin/system", admin=True)
                 assert code == 200 and not json.loads(payload)["storage"]["ready"]
-                assert request("/api/health")[0] == 503, "Unconnected Drive must not report ready"
+                code, health = request("/api/health")
+                assert code == 503, "Unconnected Drive must not report ready"
+                assert json.loads(health)["code_sha256"] == hashlib.sha256((root / "novel_blind_eval/server.py").read_bytes()).hexdigest(), "Loaded server differs from release"
                 assert not (base / "no-business-data").exists(), "Business data written locally"
                 assert not list(root.rglob("*.db")), "Database included or created on disk"
             finally:

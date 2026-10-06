@@ -272,6 +272,7 @@ def _standings(c, genre):
         "SELECT DISTINCT p.genre FROM battles b JOIN premises p ON p.id=b.premise_id WHERE p.genre != '' ORDER BY p.genre")]
     return dict(variants=out, matrix=matrix, genres=genres, genre=genre, totals=dict(
         battles=len(rows), counted=len(counted), fast=len(rows) - len(counted),
+        quality_sources=dict(Counter(r.get("quality_source") or "legacy" for r in counted)),
         participants=len({r["participant_id"] for r in rows}),
         readers=len(by_reader), min_readers=config.ARENA_MIN_READERS,   # 计分票的读者不到 min_readers 人时不给范围
         anchored=human in rating,                   # False：还没有真人参与的对战，暂时以平均分为 1000
@@ -300,11 +301,13 @@ def _key(x, y):
     return (x, y) if x < y else (y, x)
 
 
-def pick(c, pid, last_premise=None, rng=random):
+def pick(c, pid, last_premise=None, rng=random, allowed=None):
     """给这位读者挑下一场对战。返回 (premise_id, text_x, text_y) 或 None。"""
     texts = c.execute(
         "SELECT t.id, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
         "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
+    if allowed is not None:
+        texts = [t for t in texts if t["id"] in allowed]
     mine = c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)).fetchall()
     skipped = c.execute("SELECT text_a, text_b, premise_id, reason FROM skips WHERE participant_id=?", (pid,)).fetchall()
     # 跳过的这一对不再发；跳过的文章没揭晓，还能和别的文章配对，只是尽量先发新的

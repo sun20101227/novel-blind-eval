@@ -19,7 +19,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 </head>
 <body>
 <main class="wrap">
-  <h1>管理</h1>
+  <h1>管理</h1><p><a href="/experiments">管理实验批次、分组和验收报告</a></p>
   <p><a href="/settings">系统设置：Google Drive、模型、导入、恢复与更新</a></p>
   <section id="panel" hidden>
     <p class="meta" id="llmState"></p>
@@ -55,7 +55,7 @@ let tab = "variants", OV = null;
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
 let VIEW = 0;
 const aapi = api;
-const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"]];
+const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","诊断日志"]];
 
 async function load(){
   const my = ++VIEW;
@@ -69,7 +69,7 @@ async function load(){
 }
 function render(){
   VIEW++;
-  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport}[tab];
+  const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport, logs: rLogs}[tab];
   return f();
 }
 // AI 文章的生成质量：过期（情境或出题规则变了）、写短（不到目标字数七成）、续写时平均写到目标字数的几成
@@ -218,9 +218,16 @@ async function rBanned(){
     <div class="card"><b>候选</b> <span class="meta">读者在不止一篇文章里划成“像AI”的短句（点一下加进上面的表，记得保存）</span>
     <div class="btns" style="margin-top:.5rem">${r.candidates.map(x => `<button class="chip" data-addbw="${esc(x.quote)}">${esc(x.quote)}（${x.texts} 篇）</button>`).join("") || '<span class="meta">还没有。</span>'}</div></div>`;
 }
+async function rLogs(){
+  const my=++VIEW, r=await aapi('/api/admin/logs');
+  if(my!==VIEW) return;
+  $('#body').innerHTML='<div class="card"><p>最近 200 条运行诊断；重启后清空。按错误编号定位失败。</p><pre class="prompt">'+esc(r.lines.join('\n'))+'</pre></div>';
+}
 function rExport(){
+  const trainingLink = `<p><a href="/api/admin/training-export${new URLSearchParams(location.search).get('batch_id') ? '?batch_id='+encodeURIComponent(new URLSearchParams(location.search).get('batch_id')) : ''}">下载经过质量与留出过滤的训练数据</a></p>`;
+
   if(OV.storage === "drive"){
-    $("#body").innerHTML = `<div class="card"><p>完整数据、数据库备份均直接保存到你的个人 Google Drive。</p><button class="solid" id="expSave">完整导出到云盘</button> <button class="ghost" id="backupNow">立即备份到云盘</button><p><a href="/settings">查看云盘文件、恢复数据与保存方式</a></p></div>`;
+    $("#body").innerHTML = trainingLink + `<div class="card"><p>完整数据、数据库备份均直接保存到你的个人 Google Drive。</p><button class="solid" id="expSave">完整导出到云盘</button> <button class="ghost" id="backupNow">立即备份到云盘</button><p><a href="/settings">查看云盘文件、恢复数据与保存方式</a></p></div>`;
     return;
   }
   $("#body").innerHTML = `<div class="card"><p>完整数据（包括还在测的文章和答案），用于你自己分析。不要公开发布，否则正在测的文章就被剧透了。</p>

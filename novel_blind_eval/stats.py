@@ -139,12 +139,14 @@ def _leaderboard(c, words):
         "SELECT id,kind,name,description,author,parent_id FROM variants v WHERE " + db.pool(c))}
     judg = defaultdict(list)
     tinfo, readers_by_variant = {}, defaultdict(set)
-    for r in c.execute("SELECT j.participant_id, j.text_id, j.human, j.read, t.variant_id, t.premise_id "
+    quality = Counter()
+    for r in c.execute("SELECT j.participant_id, j.text_id, j.human, j.read, j.quality_source, t.variant_id, t.premise_id "
                        "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
                        "WHERE j.fast=0 AND t.archived=0 AND " + db.pool(c)):
         judg[r["participant_id"]].append((r["text_id"], r["human"], r["read"]))
         tinfo[r["text_id"]] = (r["variant_id"], r["premise_id"])
         readers_by_variant[r["variant_id"]].add(r["participant_id"])
+        quality[r["quality_source"]] += 1
     banned, n_texts = defaultdict(lambda: [0, 0]), Counter()
     for r in c.execute("SELECT variant_id, content, full_content FROM texts WHERE archived=0"):
         n_texts[r["variant_id"]] += 1
@@ -213,6 +215,7 @@ def _leaderboard(c, words):
     totals = dict(
         participants=len(board.readers), min_readers=config.ARENA_MIN_READERS,
         judgments=sum(len(values) for values in judg.values()),
+        quality_sources=dict(quality),
         texts=c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id "
                         "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c)).fetchone()["n"],
     )
@@ -223,6 +226,7 @@ def _leaderboard(c, words):
     return dict(variants=out, totals=totals)
 
 
+@db.analytical("feedback")
 def highlights(c, variant_id, only_retired=True, limit=30):
     """某种写法的文章里，读者最常划出来的句子。公开页面只显示已经下线的文章，避免泄露正在测的答案。"""
     q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
@@ -248,6 +252,7 @@ def _agg_highlights(rs, limit):
     return items[:limit]
 
 
+@db.analytical("feedback")
 def feedback(c, variant_id):
     """给“AI 起草改进版”用的反馈汇总：像人分、划线、整篇标签、备注。包括还在测的文章（只给管理员用）。"""
     hs = highlights(c, variant_id, only_retired=False, limit=200)
@@ -280,6 +285,7 @@ def feedback(c, variant_id):
                 bad_tags=bad_tags.most_common(8), comments=comments[-20:])
 
 
+@db.analytical("feedback")
 def preferences(c, limit=20):
     """把全体读者的选择汇总成“读者在意什么”：各写法得分、整篇标签、被划的句子、备注。
     给管理页面的「读者偏好」和“总结成新写法”用，包括还在测的文章（只给管理员看）。"""
@@ -321,6 +327,7 @@ def preferences(c, limit=20):
                 comments=comments[-30:])
 
 
+@db.analytical("feedback")
 def banned_candidates(c, words, limit=40):
     """读者划成“像 AI”的短句里，出现在多篇文章、还不在禁用词表里的，作为禁用词候选。"""
     seen = defaultdict(set)

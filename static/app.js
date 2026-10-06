@@ -29,6 +29,9 @@ const sessionReady = fetch('/api/auth/me', {credentials:'same-origin'}).then(asy
 sessionReady.catch(() => {});
 async function api(path, opts = {}){
   await sessionReady;
+  const batch = new URLSearchParams(location.search).get('batch_id');
+  if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
+    path += (path.includes('?') ? '&' : '?') + 'batch_id=' + batch;
   for(let tries = 0; ; tries++){
     const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), "X-CSRF-Token":sessionState.csrf, ...(opts.headers || {})};
     const r = await fetch(path, {...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin"});
@@ -42,7 +45,7 @@ async function api(path, opts = {}){
       continue;
     }
     if(r.status === 401 && !path.startsWith('/api/auth/') && location.pathname !== '/login' && location.pathname !== '/settings'){
-      location.replace('/login?next=' + encodeURIComponent(location.pathname));
+      location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search));
     }
     if(!r.ok){ const e = new Error(data.error || ("请求失败：" + r.status)); e.status = r.status; throw e; }
     return data;
@@ -59,13 +62,17 @@ function header(current){
     settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
   };
-  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
+  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/experiments", "实验批次", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="mainNav">菜单</button>
     <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}</nav>
     <div class="account-nav" id="accountNav"></div><div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
+  const batch = new URLSearchParams(location.search).get('batch_id');
+  if(batch && /^\d+$/.test(batch)){
+    el.querySelectorAll('a[href="/"],a[href="/read"],a[href="/results"],a[href="/admin"]').forEach(a => a.href += '?batch_id=' + batch);
+  }
   document.body.prepend(el);
   const main = document.querySelector("main");
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}

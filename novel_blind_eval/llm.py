@@ -38,6 +38,10 @@ class LLMError(Exception):
     pass
 
 
+class ConfigurationChanged(ValueError):
+    """Published generations require a new variant for changed model settings."""
+
+
 class JobRunning(ValueError):
     """同一写法的任务还在执行，拒绝重复排队。"""
 
@@ -217,6 +221,14 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
     if not v or v["kind"] != "prompt" or v["status"] != "approved":
         raise ValueError("只有已通过的提示词写法才能生成")
+    profile = generation_record(v, {"text": ""})
+    profile.pop("premise")
+    changed = False
+    for row in c.execute("SELECT generation FROM texts WHERE variant_id=? AND archived=0 AND generation!='{}'", (variant_id,)):
+        old_profile = json.loads(row[0])
+        old_profile.pop("premise", None)
+        if old_profile != profile:
+            changed = True
     prem = db.rows(c.execute("SELECT * FROM premises WHERE active=1 ORDER BY id"))
     if premise_ids is not None:
         wanted = set(premise_ids)
@@ -241,7 +253,7 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
                         (variant_id, cutoff)).fetchone()
     return dict(variant_id=variant_id, name=v["name"], mode=mode, samples=samples, total=total, steps=steps,
                 calls=total * steps, stale=stale, premises=items, running_job=running["id"] if running else None,
-                configured=enabled(v))
+                configured=enabled(v), configuration_changed=changed)
 
 
 def plan_brief(plan):
@@ -256,32 +268,36 @@ def generation_record(v, p):
     ep = v.get("_endpoint") or endpoint(v)
     return dict(variant=fields, model=ep["model"], base_url=ep["base_url"],
                 temperature=v.get("temperature", config.LLM_TEMPERATURE), premise=spec(p),
-                banned=v["_banned"] if "_banned" in v else textutil.load_banned(config.BANNED_WORDS_FILE))
+                banned=(v["_banned"] if "_banned" in v else textutil.load_banned(config.BANNED_WORDS_FILE)) if "{banned_words}" in describe(v) else [])
 
 
-def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
+def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None):
     with _jobs_lock:
         if config.STORAGE_BACKEND == "drive":
             from .cloud import store
             store.begin_task()
         try:
-            return _start_job(variant_id, premise_ids, samples, mode)
+            return _start_job(variant_id, premise_ids, samples, mode, batch_id)
         except BaseException:
             if config.STORAGE_BACKEND == "drive":
                 store.end_task()
             raise
 
 
-def _start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
+def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None):
     """检查任务、计算缺口、作废旧文章和创建任务在同一事务内完成，重复请求不会重复调用模型。"""
     with db.write(), db.connect() as c:
         c.execute("BEGIN IMMEDIATE")
         # 很久没心跳的“进行中”任务其实已经断了（服务重启、命令行被关掉），标成已中断，不再挡着补齐
         if config.STORAGE_BACKEND != "drive":
             c.execute("UPDATE jobs SET status='interrupted' WHERE status='running' AND updated_at<?", (_ago(JOB_STALE),))
+        from . import experiments
+        _, premise_ids = experiments.generation_request(c, batch_id, [variant_id], premise_ids)
         plan = generation_plan(c, variant_id, premise_ids, samples, mode)
         if plan["running_job"] is not None:
             raise JobRunning(f"已有任务 #{plan['running_job']} 在进行中，请等完成后再补齐")
+        if plan["total"] and plan["configuration_changed"]:
+            raise ConfigurationChanged("模型、采样参数或公共禁词已变更，请复制为新写法，避免与旧结果混算")
         if plan["total"] and not plan["configured"]:
             raise ValueError("还没有配置大模型，没法生成")
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())

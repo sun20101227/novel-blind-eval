@@ -174,13 +174,14 @@ async function loadArena(genre = ""){
   document.querySelectorAll(".minReaders").forEach(e => e.textContent = t.min_readers);
   const ai = AR.variants.filter(v => v.kind !== "human" && v.rating !== null);
   const top = ai[0];
-  const where = !top ? "" : !top.ci ? "范围还没出来" : top.ci[0] > 1000 ? "已经明显胜过真人" : top.ci[1] < 1000 ? "还不如真人" : "和真人还分不出高下";
+  const where = !top ? "" : !t.anchored ? "尚无真人连接，暂不能与真人比较" : !top.ci ? "范围还没出来" : top.ci[0] > 1000 ? "本批读者更偏好这一写法" : top.ci[1] < 1000 ? "本批读者更偏好真人对照" : "和真人还分不出高下";
   const side = t.left_win_rate === null ? "" : Math.abs(t.left_win_rate - .5) > .05 ? "（偏离 50%，读者可能爱选某一边）" : "";
-  $("#akpi").innerHTML = (top ? `<div class="lead-v"><span class="meta">领先的 AI 写法</span><b>${esc(top.name)}</b><span class="meta">对真人胜率 ${pct(top.p_beat_human)} · ${where}</span></div>` : "") +
+  $("#akpi").innerHTML = (top ? `<div class="lead-v"><span class="meta">领先的 AI 写法</span><b>${esc(top.name)}</b><span class="meta">${t.anchored ? '对真人预测胜率 '+pct(top.p_beat_human)+' · ' : ''}${where}</span></div>` : "") +
     `<div><span class="meta">计分对战</span><b>${t.counted}</b><span class="meta">另有 ${t.fast} 场读得太快</span></div>
      <div><span class="meta">读者</span><b>${t.readers}</b><span class="meta">投过计分票的</span></div>
      <div><span class="meta">左篇胜率</span><b>${pct(t.left_win_rate)}</b><span class="meta">${side || "应接近 50%"}</span></div>`;
   $("#abanner").innerHTML = !t.counted ? "" : [
+    t.quality_sources?.legacy && `<div class="note warn banner">当前统计包含 ${t.quality_sources.legacy} 场历史对战，未经过新发题机制的完整质量校验。首轮实验报告只使用新机制采集的有效票。</div>`,
     !t.anchored && '<div class="note warn banner">还没有真人参与的对战，暂时以平均分为 1000。</div>',
     t.readers < t.min_readers && `<div class="note warn banner">投过计分票的读者只有 ${t.readers} 位，不到 ${t.min_readers} 位：分数只能看个大概，暂不显示范围和名次范围。</div>`
   ].filter(Boolean).join("");
@@ -257,6 +258,7 @@ function paintSingle(){
     (t.crowd_accuracy !== undefined ? `<div><span class="meta">读者整体判对率</span><b>${pct(t.crowd_accuracy)}</b></div>` : "");
   $("#banner").innerHTML = t.judgments && t.participants < t.min_readers
     ? `<div class="note warn banner">打过分的读者只有 ${t.participants} 位，不到 ${t.min_readers} 位：结论不可靠，暂不显示范围。</div>` : "";
+  if(t.quality_sources?.legacy) $("#banner").innerHTML += `<div class="note warn banner">当前统计包含 ${t.quality_sources.legacy} 次历史评价，未经过新发题机制的完整质量校验。首轮实验报告只使用新机制采集的有效票。</div>`;
   paintSingle();
 })().catch(e => toast(e.message));
 $("#ssort").addEventListener("change", e => { SQ.sort = e.target.value; paintSingle(); });

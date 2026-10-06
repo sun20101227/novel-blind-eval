@@ -23,7 +23,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, db, llm, novel, textutil
+from . import config, db, llm, novel, textutil, experiments
 
 
 def _row(prompt, **kw):
@@ -88,7 +88,7 @@ def sft_from_books(files, eval_books, max_chapters, beats, log):
     rows, used = [], []
     for f in files:
         book = f.stem
-        if book in eval_books:
+        if experiments.book_key(book) in {experiments.book_key(x) for x in eval_books}:
             log(f"[跳过] {book}：这本书有章节导入成了擂台上的续写情境（评测书），不能再拿来训练")
             continue
         chs = novel.chapters(novel.decode(f.read_bytes()))
@@ -97,6 +97,8 @@ def sft_from_books(files, eval_books, max_chapters, beats, log):
             idx = sorted(random.Random(0).sample(idx, max_chapters))
         bodies = {i: chapter_body(chs[i][1]) for i in idx}
         bt = load_beats(book, chs, bodies, log) if beats else {}
+        with db.write(), db.connect() as c:
+            c.execute("INSERT OR IGNORE INTO book_usage VALUES(?,?,?)", (experiments.book_key(book), "training", db.now()))
         n = 0
         for i in idx:
             if beats and i not in bt:
@@ -116,6 +118,7 @@ def premise_group(p):
     return p["source"].rsplit("#", 1)[0] if p.get("source") else f"情境#{p['id']}"
 
 
+@db.analytical("training")
 def text_scores(c, min_judges):
     """被读过至少 min_judges 次的文章，带上读者的平均分。读者综合分 = 像人分（-2…+2）+ 想读分（-1…+1）。"""
     return [dict(r, score=r["human"] + r["read"]) for r in c.execute(
@@ -169,10 +172,11 @@ def run(paths=(), max_chapters=0, beats=True, min_judges=2, margin=0.5, min_huma
     files = [Path(p) for p in paths] or sorted(config.RAW_DIR.glob("*.txt"))
     with db.connect() as c:
         eval_books = {r["source"].rsplit("#", 1)[0] for r in c.execute("SELECT source FROM premises WHERE source != ''")}
+        eval_books |= experiments.heldout_books(c)
         premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises")}
         snap = db.snapshot(c)
     try:
-        db.prepare_snapshot(snap)
+        db.prepare_snapshot(snap, "training")
         texts = text_scores(snap, min_judges)
     finally:
         snap.close()

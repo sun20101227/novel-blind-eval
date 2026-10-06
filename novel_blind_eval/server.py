@@ -11,6 +11,7 @@ import uuid
 import html
 import os
 import io
+from pathlib import Path
 from collections import defaultdict
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,10 +24,11 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
+CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 class ApiError(Exception):
@@ -239,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
 
     def _dispatch(self, method):
-        from . import cloud, drive, system
+        from . import cloud, drive, system, experiments
         self._set_cookie = None
         self._user = None
         url = urlparse(self.path)
@@ -247,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/health" and method == "GET":
                 ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
-                return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID)}, 200 if ready else 503)
+                return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID), "code_sha256": CODE_SHA256, "protocol": 1}, 200 if ready else 503)
             if path == "/api/oauth/callback" and method == "GET":
                 return self.oauth_callback(parse_qs(url.query))
             if method == "GET":
@@ -280,8 +282,8 @@ class Handler(BaseHTTPRequestHandler):
                     name = PAGES.get(path) or path[len("/static/"):]
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
-                            return self.redirect("/login?next=" + quote(path, safe=""))
-                        if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html"):
+                            return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
+                        if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         return self.redirect("/settings")
@@ -334,6 +336,9 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 if path.startswith("/api/auth/"):
                     action = path[len("/api/auth/"):]
+                    if action == "register" and config.STORAGE_BACKEND == "drive":
+                        need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放注册", 503)
+                        need(self.has_access(), "需要读者口令", 403)
                     if method == "GET" and action == "me":
                         out = {"user": auth.user_info(self._user) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
@@ -349,6 +354,8 @@ class Handler(BaseHTTPRequestHandler):
                         need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
                     elif path != "/api/config":
                         need(self._user, "请先登录并验证邮箱", 401)
+                        if config.STORAGE_BACKEND == "drive" and not self.is_admin():
+                            need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放试用", 503)
                         need(self.has_access(), "需要读者口令", 403)
                     out = self.route(c, method, path, parse_qs(url.query))
             if isinstance(out, Deferred):
@@ -361,6 +368,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": str(e)}, e.status)
         except (cloud.Unavailable, drive.DriveError) as e:
             self.send_json({"error": str(e)}, 503)
+        except (experiments.ExperimentError, llm.ConfigurationChanged) as e:
+            self.send_json({"error": str(e)}, 400)
         except (ValueError, TypeError):
             self.send_json({"error": "输入格式不正确，请检查填写内容"}, 400)
         except Exception as e:  # noqa: BLE001
@@ -417,6 +426,18 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def route(self, c, method, path, q):
+        from . import experiments
+        raw_batch = self.body().get("batch_id") if method != "GET" else None
+        raw_batch = raw_batch or q.get("batch_id", [None])[0]
+        self._batch_id = int(raw_batch) if raw_batch else None
+        if path == "/api/batches":
+            need(method == "GET", "没有这个接口", 404)
+            return {"batches": db.rows(c.execute("SELECT id,name,status FROM batches ORDER BY id DESC"))}
+        if path == "/api/batch/join":
+            need(method == "POST" and self._batch_id, "请指定实验批次")
+            with db.tx(c):
+                mode = experiments.assign(c, self._batch_id, self.participant(c))
+            return {"mode": mode, "batch_id": self._batch_id}
         parts = path.split("/")[2:]             # /api/a/b/c -> [a, b, c]
         key = (method, parts[0] if parts else "")
         pub = {
@@ -464,7 +485,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_next(self, c, parts, q):
         pid = self.participant(c)
+        from . import experiments
         db.archive_stale(c)
+        allowed, split = experiments.issuance(c, self._batch_id, pid, "judge")
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
         # 打过分的不再发；擂台里揭晓过的也不发（否则读者已经知道答案）
@@ -472,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
         if config.ARENA_REVEAL:
             unseen += (" AND t.id NOT IN (SELECT text_a FROM battles WHERE participant_id=:pid)"
                        " AND t.id NOT IN (SELECT text_b FROM battles WHERE participant_id=:pid)")
-        where = "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND " + unseen
+        where = "WHERE t.active=1 AND t.archived=0 AND t.id IN (" + ",".join(map(str, sorted(allowed))) + ") AND " + db.pool(c) + " AND " + unseen
         cands = c.execute(
             "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
             "FROM texts t JOIN variants v ON v.id=t.variant_id " + where +
@@ -483,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
         remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id " + where,
                               {"pid": pid}).fetchone()["n"]
         with db.tx(c):
-            db.issue(c, pid, "judge", pick["id"])
+            db.issue(c, pid, "judge", pick["id"], batch_id=self._batch_id, split=split)
         return {"text": {"id": pick["id"], "content": pick["content"]}, "remaining": remaining}
 
     def api_judge(self, c, parts, q):
@@ -494,16 +517,21 @@ class Handler(BaseHTTPRequestHandler):
         need(human in (-2, -1, 0, 1, 2) and read in (-1, 0, 1), "打分不完整")
         tags = b.get("tags") or {}
         tags = {"good": [x for x in tags.get("good", []) if x in GOOD], "bad": [x for x in tags.get("bad", []) if x in BAD]}
+        from . import experiments
         with db.tx(c):
-            old = c.execute("SELECT human, read, seq, fast FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
+            db.archive_stale(c)
+            old = c.execute("SELECT human, read, seq, fast, batch_id FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
             if old:
                 # 同样的提交又来一次（比如网络断了重试）：返回原来的结果，不重复计；内容不一样就是想改分
                 need((old["human"], old["read"]) == (human, read), "这篇已经打过分了", 409)
                 seq = old["seq"]
                 fast = old["fast"]
+                batch_id = old["batch_id"]
             else:
                 iss = db.issued(c, pid, "judge", tid)
-                need(iss, "这篇不是发给你的，换一篇吧（一直出现的话，请允许本站保存 Cookie）", 410)
+                need(iss and not iss["used_at"], "这篇不是发给你的，换一篇吧（一直出现的话，请允许本站保存 Cookie）", 410)
+                experiments.validate_vote(c, iss)
+                batch_id = iss["batch_id"]
                 t = c.execute("SELECT t.content FROM texts t JOIN variants v ON v.id=t.variant_id "
                               "WHERE t.id=? AND t.active=1 AND t.archived=0 AND " + db.pool(c), (tid,)).fetchone()
                 need(t, "这篇文章已经下线了，换一篇吧", 410)
@@ -516,11 +544,12 @@ class Handler(BaseHTTPRequestHandler):
                                     clip(h.get("comment"), 500)))
                 seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
                 seconds = read_seconds(b, iss)
-                fast = int(seconds < config.JUDGE_MIN_SECONDS)
+                fast = int(seconds < max(config.JUDGE_MIN_SECONDS, 10 if batch_id else 0))
                 jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at,fast,quality_source) "
                                 "VALUES(?,?,?,?,?,?,?,?,?,?,'issued-v1')",
                                 (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
                                  seconds, seq, db.now(), fast)).lastrowid
+                c.execute("UPDATE judgments SET batch_id=?,split=? WHERE id=?", (batch_id, iss["split"], jid))
                 for quote, kind, tg, cm in hls:
                     c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
                               (jid, tid, pid, quote, kind, tg, cm))
@@ -528,7 +557,7 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
         out = {"ok": True, "judged": seq, "counted": not fast}
         n = config.REVEAL_AFTER
-        if n > 0 and seq and seq % n == 0:
+        if not batch_id and n > 0 and seq and seq % n == 0:
             rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
                            "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? AND j.seq<=? ORDER BY j.seq DESC LIMIT ?",
                            (pid, seq, n)).fetchall()
@@ -539,18 +568,18 @@ class Handler(BaseHTTPRequestHandler):
             out["reveal"] = items
         return out
 
-    def analysis(self, c, action, *args):
+    def analysis(self, c, action, *args, purpose="ranking", batch_id=None, split=None):
         snap = db.snapshot(c)
         def calculate():
             try:
-                db.prepare_snapshot(snap)
+                db.prepare_snapshot(snap, purpose, batch_id, split)
                 return action(snap, *args)
             finally:
                 snap.close()
         return Deferred(calculate)
 
     def api_results(self, c, parts, q):
-        return self.analysis(c, stats.leaderboard)
+        return self.analysis(c, stats.leaderboard, batch_id=self._batch_id)
 
     def api_variants(self, c, parts, q):
         vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id,created_at "
@@ -584,8 +613,15 @@ class Handler(BaseHTTPRequestHandler):
     def _dataset(self, c, only_retired):
         if not only_retired:
             return {table: db.rows(c.execute(f"SELECT * FROM {table}")) for table in
-                    ("premises", "variants", "texts", "participants", "judgments", "highlights", "battles", "jobs", "meta", "summaries", "issues")}
+                    ("premises", "variants", "texts", "participants", "judgments", "highlights", "battles", "jobs", "meta", "summaries", "issues", "skips", "batches", "batch_premises", "batch_variants", "batch_readers")}
         # 公开数据只放已下线、没作废的文章；完整数据带上作废标记，自己分析时再筛
+        if not isinstance(c, db.Snapshot):
+            snap = db.snapshot(c)
+            try:
+                db.prepare_snapshot(snap, "training")
+                return self._dataset(snap, only_retired)
+            finally:
+                snap.close()
         cond = " AND t.active=0 AND t.archived=0" if only_retired else ""
         texts = db.rows(c.execute(
             "SELECT t.id, t.premise_id, t.variant_id, v.name AS variant, v.kind, t.content, t.model, t.active, t.archived, "
@@ -594,13 +630,13 @@ class Handler(BaseHTTPRequestHandler):
         salt = config.ADMIN_TOKEN.encode()
         anon = lambda p: hashlib.sha256(salt + p.encode()).hexdigest()[:12]  # noqa: E731
         js = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
-            "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, seq, created_at FROM judgments").fetchall())
+            "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, seq, created_at FROM judgments WHERE fast=0").fetchall())
             if r["text_id"] in ids]
         hs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT judgment_id, battle_id, text_id, participant_id, quote, kind, tags, comment FROM highlights").fetchall()) if r["text_id"] in ids]
         bs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, premise_id, text_a, text_b, winner, ai_guess, seconds, fast, seq, comment, created_at "
-            "FROM battles").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
+            "FROM battles WHERE fast=0").fetchall()) if r["text_a"] in ids and r["text_b"] in ids]
         premises = {t["premise_id"] for t in texts}
         return dict(premises=[p for p in db.rows(c.execute("SELECT id,text,genre,target_chars FROM premises")) if p["id"] in premises],
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
@@ -610,17 +646,19 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 擂台
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
+        from . import experiments
         db.archive_stale(c)
+        allowed, split = experiments.issuance(c, self._batch_id, pid, "battle")
         last = c.execute("SELECT premise_id FROM battles WHERE participant_id=? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
         played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
-        got = arena.pick(c, pid, last["premise_id"] if last else None)
+        got = arena.pick(c, pid, last["premise_id"] if last else None, allowed=allowed)
         if not got:
             return {"done": True, "played": played}
         prem_id, x, y = got
         if random.random() < 0.5:                       # 左右随机，位置偏差在排行榜里单独统计
             x, y = y, x
         with db.tx(c):
-            db.issue(c, pid, "battle", x, y)
+            db.issue(c, pid, "battle", x, y, batch_id=self._batch_id, split=split)
         t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
         p = c.execute("SELECT text, context FROM premises WHERE id=?", (prem_id,)).fetchone()
         # 给读者看的情境：续写情境给前文末尾，普通情境给一句话设定。两篇共享，不泄露谁是谁
@@ -635,7 +673,9 @@ class Handler(BaseHTTPRequestHandler):
         winner, guess = b.get("winner"), b.get("ai_guess") or ""
         need(winner in ("a", "b", "tie", "bad"), "还没选哪篇更好")
         need(guess in ("", "a", "b", "both", "neither"), "“哪篇像 AI”的选项不对")
+        from . import experiments
         with db.tx(c):
+            db.archive_stale(c)
             old = c.execute("SELECT * FROM battles WHERE participant_id=? AND ((text_a=? AND text_b=?) OR (text_a=? AND text_b=?))",
                             (pid, ta, tb, tb, ta)).fetchone()
             if old:
@@ -645,6 +685,7 @@ class Handler(BaseHTTPRequestHandler):
             # 只认发给这位读者的这一对（左右也要一致），并且提交时文章还在池里、没在别处揭晓过
             iss = db.issued(c, pid, "battle", ta, tb)
             need(iss and not iss["used_at"], "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
+            experiments.validate_vote(c, iss)
             rows = {r["id"]: r for r in c.execute(
                 "SELECT t.id, t.content, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
                 "WHERE t.id IN (?,?) AND t.active=1 AND t.archived=0 AND " + db.pool(c), (ta, tb))}
@@ -660,11 +701,12 @@ class Handler(BaseHTTPRequestHandler):
                     hls.append((src["id"], quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
                                 clip(h.get("comment"), 500)))
             seconds = read_seconds(b, iss)
-            fast = int(seconds < config.ARENA_MIN_SECONDS)
+            fast = int(seconds < max(config.ARENA_MIN_SECONDS, 20 if iss["batch_id"] else 0))
             seq = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
             bid = c.execute("INSERT INTO battles(participant_id,premise_id,text_a,text_b,winner,ai_guess,seconds,fast,seq,comment,created_at,quality_source) "
                             "VALUES(?,?,?,?,?,?,?,?,?,?,?,'issued-v1')",
                             (pid, A["premise_id"], ta, tb, winner, guess, seconds, fast, seq, clip(b.get("comment"), 1000), db.now())).lastrowid
+            c.execute("UPDATE battles SET batch_id=?,split=? WHERE id=?", (iss["batch_id"], iss["split"], bid))
             for tid, quote, kind, tg, cm in hls:
                 c.execute("INSERT INTO highlights(judgment_id,battle_id,text_id,participant_id,quote,kind,tags,comment) VALUES(0,?,?,?,?,?,?,?)",
                           (bid, tid, pid, quote, kind, tg, cm))
@@ -692,7 +734,7 @@ class Handler(BaseHTTPRequestHandler):
     def _battle_result(self, c, bt):
         """记下的一票 → 给读者的结果。第一次提交和重发都用它，重发拿到的和第一次一样。"""
         out = {"ok": True, "played": bt["seq"], "counted": not bt["fast"], "winner": bt["winner"]}
-        if config.ARENA_REVEAL:
+        if config.ARENA_REVEAL and not bt["batch_id"]:
             kv = {r["id"]: r for r in c.execute("SELECT t.id, v.kind, v.name FROM texts t JOIN variants v ON v.id=t.variant_id "
                                                  "WHERE t.id IN (?,?)", (bt["text_a"], bt["text_b"]))}
             A, B = kv[bt["text_a"]], kv[bt["text_b"]]
@@ -707,7 +749,7 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def api_arena(self, c, parts, q):
-        return self.analysis(c, arena.standings, clip((q.get("genre") or [""])[0], 20))
+        return self.analysis(c, arena.standings, clip((q.get("genre") or [""])[0], 20), batch_id=self._batch_id)
 
     def api_export_public(self, c, parts, q):
         """公开数据：只包含已经下线的文章（还在测的文章不公开答案）。读者 ID 已经匿名化。"""
@@ -737,6 +779,53 @@ class Handler(BaseHTTPRequestHandler):
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
+        from . import experiments
+        if parts and parts[0] == "batches":
+            if len(parts) == 1 and method == "GET":
+                return {"batches": db.rows(c.execute("SELECT * FROM batches ORDER BY id DESC"))}
+            if len(parts) == 1 and method == "POST":
+                with db.tx(c):
+                    return experiments.create(c, b)
+            need(len(parts) in (2, 3), "批次接口不存在", 404)
+            bid = int(parts[1])
+            batch = experiments.get(c, bid)
+            if len(parts) == 2 and method == "GET":
+                return dict(batch=batch, premises=db.rows(c.execute("SELECT * FROM batch_premises WHERE batch_id=?", (bid,))),
+                            readers=db.rows(c.execute("SELECT mode,COUNT(*) count FROM batch_readers WHERE batch_id=? GROUP BY mode", (bid,))))
+            if parts[-1] == "candidate" and method == "POST":
+                with db.tx(c):
+                    return experiments.add_candidate(c, bid, b.get("variant_id"))
+            if parts[-1] == "freeze" and method == "POST":
+                with db.tx(c):
+                    return experiments.freeze(c, bid, b.get("candidate_id"))
+            if parts[-1] == "report" and method in ("GET", "POST"):
+                if batch["report"]:
+                    return json.loads(batch["report"])
+                if method == "GET" and batch["status"] != "revealed":
+                    return {"status": batch["status"], "message": "留出成绩在结束并揭晓后提供；揭晓后不能继续收票或将本批留出书籍作为未见验证集。"}
+                need(batch["status"] in ("holdout", "revealed"), "请先冻结候选并完成留出评价")
+                with db.tx(c):
+                    c.execute("UPDATE batches SET status='revealed',revealed_at=COALESCE(revealed_at,?) WHERE id=?", (db.now(), bid))
+                snap = db.snapshot(c)
+                def report():
+                    try:
+                        db.prepare_snapshot(snap, "ranking", bid, "holdout")
+                        result = experiments.dual_report(snap, bid)
+                    finally:
+                        snap.close()
+                    with db.write(), db.connect() as target:
+                        target.execute("UPDATE batches SET report=? WHERE id=?", (json.dumps(result, ensure_ascii=False), bid))
+                    return result
+                return Deferred(report)
+            raise ApiError(404, "批次接口不存在")
+        if parts == ["training-export"] and method == "GET":
+            from . import trainset
+            def training(snap):
+                premises = {r["id"]: dict(r) for r in snap.execute("SELECT * FROM premises")}
+                texts = trainset.text_scores(snap, 2)
+                return {"sft": trainset.sft_distill(texts, premises, .5), "dpo": trainset.dpo_pairs(texts, premises, .5),
+                        "policy": "排除留出书籍、快速票及过期文章；按来源书分组"}
+            return self.analysis(c, training, purpose="training", batch_id=self._batch_id)
         if parts == ["settings"]:
             if method == "GET":
                 out = integrations.public(c)
@@ -872,7 +961,8 @@ class Handler(BaseHTTPRequestHandler):
             old = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
             need(old and old["kind"] != "human", "写法不存在或不能修改")
             if fields and (c.execute("SELECT 1 FROM texts WHERE variant_id=?", (old["id"],)).fetchone()
-                           or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()):
+                           or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()
+                           or c.execute("SELECT 1 FROM batch_variants WHERE variant_id=?", (old["id"],)).fetchone()):
                 merged = variant_fields(old)
                 merged.update(fields)
                 return {"ok": True, "versioned": True, "id": insert_variant(c, merged, kind=old["kind"], status=old["status"], parent_id=old["id"])}
@@ -890,20 +980,30 @@ class Handler(BaseHTTPRequestHandler):
                                                      parent_id=int(parent) if str(parent or "").isdigit() else None)}
         if method == "GET" and parts == ["generation"]:
             vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")]
+            if self._batch_id and not q.get("variant_id"):
+                batch = experiments.get(c, self._batch_id)
+                vids = [batch["baseline_id"], *(batch["candidate_ids"] if batch["status"] == "development" else [batch["frozen_candidate"]])]
             mode, samples = q.get("mode", ["fill"])[0], int(q.get("samples", [1])[0])
             ids = [int(x) for x in q["premise_ids"][0].split(",")] if q.get("premise_ids") else None
+            vids, ids = experiments.generation_request(c, self._batch_id, vids, ids)
             return {"plans": [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]}
         if method == "POST" and (parts == ["generate-all"] or (len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate")):
             vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")] if parts == ["generate-all"] else [int(parts[1])]
             ids = [int(x) for x in b["premise_ids"]] if b.get("premise_ids") is not None else None
+            if self._batch_id and parts == ["generate-all"]:
+                batch = experiments.get(c, self._batch_id)
+                vids = [batch["baseline_id"], *(batch["candidate_ids"] if batch["status"] == "development" else [batch["frozen_candidate"]])]
+            vids, ids = experiments.generation_request(c, self._batch_id, vids, ids)
             samples, mode = int(b.get("samples", 1)), b.get("mode", "fill")
             need(parts != ["generate-all"] or mode == "fill", "批量生成仅支持补缺")
             # Validate the whole request before starting any paid work.
             plans = [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]
+            if any(p["total"] and p["configuration_changed"] for p in plans):
+                raise llm.ConfigurationChanged("生成参数已改变，请先复制为新写法")
             need(all(not p["total"] or p["configured"] for p in plans), "请先配置模型服务")
             def generate():
                 try:
-                    jobs = [llm.start_job(vid, ids, samples, mode) for vid in vids]
+                    jobs = [llm.start_job(vid, ids, samples, mode, batch_id=self._batch_id) for vid in vids]
                     return {"ok": True, "job_ids": jobs, "job_id": jobs[0] if len(jobs) == 1 else None}
                 except llm.JobRunning as e:
                     raise ApiError(409, str(e)) from None
@@ -987,16 +1087,21 @@ class Handler(BaseHTTPRequestHandler):
             need(llm.enabled(), "还没有配置大模型，没法起草")
             v = db.row(c.execute("SELECT * FROM variants WHERE id=? AND kind='prompt'", (int(parts[1]),)).fetchone())
             need(v, "只有提示词写法才能起草改进版")
-            fb = stats.feedback(c, v["id"])
-            need(fb["n"] >= 3, "这种写法的文章还没被读几次（至少 3 次），反馈太少，起草不出东西")
-            # 目前得分最高的另一种写法，给模型参考
-            board = [x for x in stats.leaderboard(c)["variants"] if x["kind"] == "prompt" and x["human"] is not None]
-            mine = next((x["human"] for x in board if x["id"] == v["id"]), None)
-            best = max((x for x in board if x["id"] != v["id"]), key=lambda x: x["human"], default=None)
-            rival = None
-            if best and (mine is None or best["human"] > mine):
-                rival = dict(db.row(c.execute("SELECT * FROM variants WHERE id=?", (best["id"],)).fetchone()), human=best["human"])
+            snap = db.snapshot(c)
             def draft():
+                try:
+                    db.prepare_snapshot(snap, "feedback", self._batch_id)
+                    fb = stats.feedback(snap, v["id"])
+                    need(fb["n"] >= 3, "这种写法的文章还没被读几次（至少 3 次），反馈太少，起草不出东西")
+                    # 目前得分最高的另一种写法，给模型参考
+                    board = [x for x in stats.leaderboard(snap)["variants"] if x["kind"] == "prompt" and x["human"] is not None]
+                    mine = next((x["human"] for x in board if x["id"] == v["id"]), None)
+                    best = max((x for x in board if x["id"] != v["id"]), key=lambda x: x["human"], default=None)
+                    rival = None
+                    if best and (mine is None or best["human"] > mine):
+                        rival = dict(db.row(snap.execute("SELECT * FROM variants WHERE id=?", (best["id"],)).fetchone()), human=best["human"])
+                finally:
+                    snap.close()
                 d = self._ask(llm.draft_improvement, v, fb, rival)
                 d = {"pre_steps": v.get("pre_steps") or [], "post_steps": v.get("post_steps") or [], **d}   # 没给就沿用原来的
                 d.update(name=d["name"] or v["name"] + "（AI改）", author="AI 根据读者反馈起草", model=v["model"], base_url=v["base_url"])
@@ -1006,19 +1111,24 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and parts == ["preferences"]:
             sums = db.rows(c.execute("SELECT s.*, v.name AS variant_name, v.status AS variant_status FROM summaries s "
                                      "LEFT JOIN variants v ON v.id=s.variant_id ORDER BY s.id DESC LIMIT 20").fetchall())
-            return dict(prefs=stats.preferences(c), summaries=sums, min_judgments=MIN_SUMMARY)
+            return self.analysis(c, lambda snap: dict(prefs=stats.preferences(snap), summaries=sums, min_judgments=MIN_SUMMARY), purpose="feedback", batch_id=self._batch_id)
         if method == "POST" and parts == ["summarize"]:
             # 根据全体读者的选择总结出读者偏好，再据此起草一种新写法（待审核，parent 指向目前得分最高的写法）
             need(llm.enabled(), "还没有配置大模型，没法总结")
-            prefs = stats.preferences(c)
-            need(prefs["n_ai_judgments"] >= MIN_SUMMARY,
-                 f"AI 写的文章一共才被读了 {prefs['n_ai_judgments']} 次，至少要 {MIN_SUMMARY} 次才总结得出东西")
-            score = {x["id"]: x["human"] for x in prefs["ranking"]}
-            full = {r["id"]: db.row(r) for r in c.execute(
-                f"SELECT * FROM variants WHERE id IN ({','.join('?' * len(score))})", tuple(score))} if score else {}
-            ranked = [dict(full[i], human=score[i]) for i in score if i in full]
-            top, bottom = ranked[:3], ranked[3:][-2:]
+            snap = db.snapshot(c)
             def summarize():
+                try:
+                    db.prepare_snapshot(snap, "feedback", self._batch_id)
+                    prefs = stats.preferences(snap)
+                    need(prefs["n_ai_judgments"] >= MIN_SUMMARY,
+                         f"AI 写的文章一共才被读了 {prefs['n_ai_judgments']} 次，至少要 {MIN_SUMMARY} 次才总结得出东西")
+                    score = {x["id"]: x["human"] for x in prefs["ranking"]}
+                    full = {r["id"]: db.row(r) for r in snap.execute(
+                        f"SELECT * FROM variants WHERE id IN ({','.join('?' * len(score))})", tuple(score))} if score else {}
+                    ranked = [dict(full[i], human=score[i]) for i in score if i in full]
+                    top, bottom = ranked[:3], ranked[3:][-2:]
+                finally:
+                    snap.close()
                 d = self._ask(llm.summarize, prefs, top, bottom)
                 d.update(name=d["name"] or "读者偏好总结版", author="AI 根据全体读者的选择总结")
                 with db.write(), db.connect() as target:
