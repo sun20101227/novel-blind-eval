@@ -19,6 +19,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+try:
+    from collector import fanqie
+except ImportError:  # Running /opt/collector/service.py directly in the image.
+    import fanqie
+
 REVISION = '76150dbd2827b4de97cde83cffb3ee367bc9be3a'
 MAX_BYTES = 16 * 1024 * 1024
 TIMEOUT = 600
@@ -154,6 +159,15 @@ def workspace_root():
 
 def download(url):
     validate_url(url)
+    if fanqie.is_book_url(url):
+        if not fanqie.enabled():
+            raise Error(403, 'Fanqie adapter is disabled')
+        if not LOCK.acquire(blocking=False):
+            raise Error(409, 'Collector busy')
+        try:
+            return fanqie.Client().download(url)
+        finally:
+            LOCK.release()
     if not LOCK.acquire(blocking=False):
         raise Error(409, 'Collector busy')
     try:
@@ -256,8 +270,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/health' and self.command == 'GET':
                 root = workspace_root()
                 source = Path(os.environ.get('SONOVEL_HOME', '/opt/sonovel'))
-                ready = root.is_dir() and (source / 'app.jar').is_file() and (source / 'rules').is_dir() and bool(allowed_hosts())
+                sonovel_ready = (source / 'app.jar').is_file() and (source / 'rules').is_dir() and bool(allowed_hosts())
+                fanqie_ready = fanqie.enabled() and fanqie.WEB_HOST in allowed_hosts()
+                ready = root.is_dir() and (sonovel_ready or fanqie_ready)
                 return self.reply(200, json.dumps(dict(engine='so-novel', protocol=1, revision=REVISION,
+                                                       engines=['so-novel', 'fanqie'], fanqie_enabled=fanqie.enabled(),
+                                                       fanqie_ready=fanqie_ready,
                                                        allowed_hosts=sorted(allowed_hosts()), ready=ready)).encode())
             if self.path != '/download' or self.command != 'POST':
                 raise Error(404, 'Not found')

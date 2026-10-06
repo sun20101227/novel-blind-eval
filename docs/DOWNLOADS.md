@@ -1,4 +1,4 @@
-# 平台内批量下载（So Novel）
+# 平台内批量下载（So Novel / 番茄适配器）
 
 入口：**系统设置 → 批量下载**（`/settings#downloads`），仅管理员、仅 Drive 模式。
 
@@ -9,18 +9,24 @@
 
 ## 首次部署
 
-平台依然只用 Python 标准库。Java 21、So Novel 运行于独立可选采集容器；不把它们装进平台。
+平台依然只用 Python 标准库。Java 21、So Novel 与可选的番茄适配器运行于独立采集容器；不把它们装进平台。
 
 1. 在 `.env` 中增加以下配置。两端必须使用同一个至少 24 位随机 ASCII 令牌；不要提交真实值。
 
    ```dotenv
    NOVEL_COLLECTOR_TOKEN=replace-with-at-least-24-random-ascii-characters
    COLLECTOR_ALLOWED_HOSTS=your-authorized-source.example
+   COLLECTOR_ENABLE_FANQIE=0
    ```
 
    `COLLECTOR_ALLOWED_HOSTS` 填你已确认有权访问、且 So Novel `main.json` 支持的**精确域名**，逗号分隔。
    示例域名只是占位符，不是可用书源。不支持通配符；重定向、章节域名和封面 CDN 若不同，需逐一审核添加。
    书源支持列表以固定版本 `/opt/sonovel/rules/main.json` 为准。
+
+   如需在同一下载页面提交番茄详情页（`https://fanqienovel.com/page/<数字>`），再设置
+   `COLLECTOR_ENABLE_FANQIE=1`，并把 `fanqienovel.com`（需要时同时加入
+   `www.fanqienovel.com`）加入精确白名单。适配器只使用书籍详情、目录、章节和
+   `registerkey` 接口；不会调用特权注入、登录绕过、排行榜搜索或付费解锁接口。
 
 2. 在仓库根目录启动：
 
@@ -48,7 +54,7 @@
 - `/work` 限制 256 MiB，JVM 堆 384 MiB，容器总内存 1 GiB，禁用容器 swap 和 core dump；tmpfs 需允许执行上游 Javet 原生库。宿主机仍应禁用交换分区与休眠快照。
 - 采集器启动默认检查 tmpfs，避免误把正文写盘。`COLLECTOR_ALLOW_DISK=1` **只用于合成测试开发**，会取消这一保证，生产不可使用。
 - 服务使用 Bearer 令牌；服务端只接收书籍 URL，不接收 shell 命令、任意配置路径或 Java 参数。
-- 入口 URL 精确域名白名单，拒绝私网/回环/链路本地地址。So Novel HTTP 客户端经 loopback 代理；每次 HTTP 请求及 HTTPS CONNECT 都重查域名和 DNS，并连接校验过的 IP，降低重定向与 DNS 重绑定风险。
+- 入口 URL 精确域名白名单，拒绝私网/回环/链路本地地址。So Novel HTTP 客户端经 loopback 代理；番茄适配器的官方 API 主机也固定在代码白名单内，禁止重定向，并对响应大小和超时设上限。
 - 运行时规则副本统一标记 `needProxy=true`，关闭跨站自动搜索替代封面；规则内并发/间隔覆盖为保守值，避免单站规则覆盖全局限速。原始上游源码与规则仍保留在镜像中。
 - 这些检查不是恶意 Java/书源脚本的完整沙箱。上游代码和规则属于**管理员信任的部署代码**，不要加载未经审核的规则；高风险部署应额外用宿主机网络策略阻断采集容器对内网、云元数据及其他服务的出站访问。
 - 页面/API 不向普通读者开放。只下载你有权保存的作品；网站可访问不等于获得转载、训练或公开评测授权。
@@ -64,7 +70,7 @@
 - 16 MiB 单本上限；内存目录用满、章节报错、没有生成唯一成品 TXT、空文本、错误编码、验证码 HTML 都不会报告正常入库。
 - 完整性判断依赖上游错误日志和输出检查，并不能证明每一章与源站完全一致；保存后仍需预览抽查。
 - 有效章节计数沿用平台规则：章标题格式且正文至少 800 字。短篇/非标准章标题可能显示 0；“续写情境”导入通常要求至少 5 章。下载入库不等于符合盲评导入条件。
-- 这一版按链接下载，不提供自动搜书、排行榜抓取、付费解锁、验证码绕过或跨站自动找替代源。
+- 这一版按链接下载，不提供自动搜书、排行榜抓取、付费解锁、验证码绕过或跨站自动找替代源。番茄适配器依赖官方接口当前仍接受的客户端参数，未在 CI 或生产环境进行真实请求验收；接口策略变化时任务会失败并保留为可重试状态。
 
 ## API
 
@@ -78,7 +84,7 @@
 | `POST /api/admin/system/downloads/{id}/retry` | 失败/中断/已取消任务重新排队 |
 | `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |
 
-采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
+采集器协议：认证的 `GET /health` 返回 protocol=1、`engines` 和番茄适配器状态；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。同一个接口按精确域名选择 So Novel 或番茄适配器。
 协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。
 
 ## 上游和许可证

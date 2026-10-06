@@ -86,7 +86,8 @@ def health():
     r = json.loads(request('/health'))
     require(isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1,
             '采集服务协议不兼容', 502)
-    return {k: r.get(k) for k in ('engine', 'protocol', 'revision', 'allowed_hosts', 'ready')}
+    return {k: r.get(k) for k in ('engine', 'engines', 'protocol', 'revision', 'allowed_hosts',
+                                  'fanqie_enabled', 'fanqie_ready', 'ready')}
 
 
 def normalize_url(value):
