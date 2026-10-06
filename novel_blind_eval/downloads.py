@@ -35,13 +35,20 @@ CREATE TABLE IF NOT EXISTS download_scheduler(
  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 1,
  paused INTEGER NOT NULL DEFAULT 0, interval_seconds INTEGER NOT NULL DEFAULT 0,
  last_run_at REAL NOT NULL DEFAULT 0, next_run_at REAL NOT NULL DEFAULT 0,
- revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+ revision INTEGER NOT NULL DEFAULT 1, failure_streak INTEGER NOT NULL DEFAULT 0,
+ failure_total INTEGER NOT NULL DEFAULT 0, last_failure_at REAL NOT NULL DEFAULT 0,
+ last_failure_code TEXT NOT NULL DEFAULT '', last_success_at REAL NOT NULL DEFAULT 0,
+ alert_threshold INTEGER NOT NULL DEFAULT 3, alert_active INTEGER NOT NULL DEFAULT 0,
+ alert_acknowledged_at REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
 INSERT OR IGNORE INTO download_scheduler(id,updated_at) VALUES(1,CURRENT_TIMESTAMP);
 """
 MAX_BATCH = 20
 MAX_PENDING = 100
 DEFAULT_SCHEDULE_INTERVAL = 0
 MAX_SCHEDULE_INTERVAL = 86400
+ALERT_THRESHOLD = 3
+EVENTS_PER_JOB = 100
+EVENTS_TOTAL = 5000
 _worker = None
 _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
@@ -57,6 +64,13 @@ def _record(job_id, event, message=''):
         with db.write(), db.connect() as c:
             c.execute('INSERT INTO download_events(job_id,event,message,created_at) VALUES(?,?,?,?)',
                       (str(job_id), str(event)[:40], str(message)[:240], db.now()))
+            # Keep task history useful without letting a long-running queue
+            # turn the Drive database into an unbounded event archive.
+            c.execute('DELETE FROM download_events WHERE job_id=? AND id NOT IN '
+                      '(SELECT id FROM download_events WHERE job_id=? ORDER BY id DESC LIMIT ?)',
+                      (str(job_id), str(job_id), EVENTS_PER_JOB))
+            c.execute('DELETE FROM download_events WHERE id NOT IN '
+                      '(SELECT id FROM download_events ORDER BY id DESC LIMIT ?)', (EVENTS_TOTAL,))
     except Exception:
         # A diagnostic event must never turn a confirmed queue transition into
         # a failed request. The in-memory diagnostic stream still records it.
@@ -112,20 +126,30 @@ def status():
     configured = bool(os.environ.get('NOVEL_COLLECTOR_URL') and os.environ.get('NOVEL_COLLECTOR_TOKEN'))
     return dict(configured=configured, enabled=enabled(), interval_seconds=interval_seconds(),
                 backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
-                max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES, schedule=schedule_status())
+                max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES, schedule=schedule_status(),
+                operations=operations_status())
 
 
 def schedule_status():
     """Return the durable queue scheduler state without exposing its lease."""
     try:
         with db.connect() as c:
-            row = c.execute('SELECT enabled,paused,interval_seconds,last_run_at,next_run_at,revision FROM download_scheduler WHERE id=1').fetchone()
+            row = c.execute('SELECT enabled,paused,interval_seconds,last_run_at,next_run_at,revision, '
+                            'failure_streak,failure_total,last_failure_at,last_failure_code,last_success_at, '
+                            'alert_threshold,alert_active,alert_acknowledged_at FROM download_scheduler WHERE id=1').fetchone()
         if not row:
             return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
-                        last_run_at=0, next_run_at=0, revision=0)
+                        last_run_at=0, next_run_at=0, revision=0, failure_streak=0,
+                        failure_total=0, last_failure_at=0, last_failure_code='', last_success_at=0,
+                        alert_threshold=ALERT_THRESHOLD, alert_active=False, alert_acknowledged_at=0)
         return dict(enabled=bool(row['enabled']), paused=bool(row['paused']),
                     interval_seconds=int(row['interval_seconds']), last_run_at=float(row['last_run_at']),
-                    next_run_at=float(row['next_run_at']), revision=int(row['revision']))
+                    next_run_at=float(row['next_run_at']), revision=int(row['revision']),
+                    failure_streak=int(row['failure_streak']), failure_total=int(row['failure_total']),
+                    last_failure_at=float(row['last_failure_at']), last_failure_code=row['last_failure_code'],
+                    last_success_at=float(row['last_success_at']), alert_threshold=int(row['alert_threshold']),
+                    alert_active=bool(row['alert_active']),
+                    alert_acknowledged_at=float(row['alert_acknowledged_at']))
     except Exception:
         # A missing/unavailable store must not make the health/status endpoint hang.
         return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
@@ -158,6 +182,79 @@ def set_scheduler_paused(value):
     _wake.set()
     logs.event('download.schedule.paused' if value else 'download.schedule.resumed')
     return schedule_status()
+
+
+def operations_status():
+    """Bounded scheduler diagnostics for administrators; never includes URLs or leases."""
+    schedule = schedule_status()
+    counts = {}
+    events = 0
+    oldest_event = ''
+    try:
+        with db.connect() as c:
+            counts = {str(row['status']): int(row['count']) for row in
+                      c.execute('SELECT status,COUNT(*) AS count FROM download_jobs GROUP BY status')}
+            events = int(c.execute('SELECT COUNT(*) FROM download_events').fetchone()[0])
+            oldest = c.execute('SELECT created_at FROM download_events ORDER BY id LIMIT 1').fetchone()
+            oldest_event = oldest[0] if oldest else ''
+    except Exception:
+        # The main status endpoint remains useful during a Drive outage; the
+        # existing storage readiness response still tells the operator why.
+        pass
+    return dict(worker_alive=bool(_worker and _worker.is_alive()), queue=counts,
+                events=dict(count=events, max=EVENTS_TOTAL, per_job=EVENTS_PER_JOB,
+                            oldest_at=oldest_event), scheduler=schedule,
+                alert=dict(active=schedule['alert_active'], threshold=schedule['alert_threshold'],
+                           streak=schedule['failure_streak'], total_failures=schedule['failure_total'],
+                           last_code=schedule['last_failure_code'], last_at=schedule['last_failure_at'],
+                           acknowledged_at=schedule['alert_acknowledged_at']))
+
+
+def acknowledge_alert():
+    with db.write(), db.connect() as c:
+        row = c.execute('SELECT last_failure_at FROM download_scheduler WHERE id=1').fetchone()
+        require(row, '下载调度器尚未初始化', 503)
+        c.execute('UPDATE download_scheduler SET alert_active=0,alert_acknowledged_at=?,updated_at=? WHERE id=1',
+                  (float(row['last_failure_at'] or 0), db.now()))
+    logs.event('download.alert.acknowledge')
+    return operations_status()
+
+
+def _failure_code(exc):
+    from .server import ApiError
+    if isinstance(exc, ApiError):
+        return 'http_' + str(max(400, min(599, int(exc.status))))
+    if isinstance(exc, (cloud.Unavailable, drive.DriveError)):
+        return 'drive_unavailable'
+    return 'collector_failure'
+
+
+def _scheduler_failure(code):
+    """Increment a redacted failure counter and activate the threshold alert."""
+    stamp = time.time()
+    try:
+        with db.write(), db.connect() as c:
+            row = c.execute('SELECT failure_streak,failure_total,alert_threshold,alert_acknowledged_at FROM download_scheduler WHERE id=1').fetchone()
+            if not row:
+                return
+            streak = int(row['failure_streak']) + 1
+            threshold = max(1, min(20, int(row['alert_threshold'] or ALERT_THRESHOLD)))
+            active = int(streak >= threshold and float(row['alert_acknowledged_at'] or 0) < stamp)
+            c.execute('UPDATE download_scheduler SET failure_streak=?,failure_total=?,last_failure_at=?,last_failure_code=?, '
+                      'alert_threshold=?,alert_active=?,updated_at=? WHERE id=1',
+                      (streak, int(row['failure_total']) + 1, stamp, str(code)[:40], threshold, active, db.now()))
+    except Exception:
+        return
+    logs.event('download.alert' if active else 'download.failure', category='download', stage=str(code)[:40])
+
+
+def _scheduler_success():
+    try:
+        with db.write(), db.connect() as c:
+            c.execute('UPDATE download_scheduler SET failure_streak=0,last_success_at=?,alert_active=0, '
+                      'alert_acknowledged_at=0,updated_at=? WHERE id=1', (time.time(), db.now()))
+    except Exception:
+        return
 
 
 def enabled():
@@ -315,6 +412,23 @@ def _schedule_due(c, now):
     return True
 
 
+def _reap_expired_leases(now):
+    """Fail closed on a dead worker lease before another worker claims work."""
+    try:
+        with db.write(), db.connect() as c:
+            rows = c.execute("SELECT id FROM download_jobs WHERE status='running' AND lease_until>0 AND lease_until<=?",
+                             (now,)).fetchall()
+            c.execute("UPDATE download_jobs SET status='interrupted',message='下载租约已过期，请由管理员恢复',"
+                      "checkpoint=CASE WHEN checkpoint IN ('collecting','validated') THEN checkpoint ELSE 'interrupted' END,"
+                      "lease_token='',lease_until=0,updated_at=? WHERE status='running' AND lease_until>0 AND lease_until<=?",
+                      (db.now(), now))
+    except Exception:
+        return
+    for row in rows:
+        _record(row['id'], 'lease_expired', '下载租约已过期，等待管理员恢复')
+        _scheduler_failure('lease_expired')
+
+
 from .runtime import periodic
 
 
@@ -328,6 +442,7 @@ def tick():
     try:
         cloud.store.begin_task()
         task = True
+        _reap_expired_leases(time.time())
         with db.write(), db.connect() as c:
             now = time.time()
             if not _schedule_due(c, now):
@@ -379,6 +494,7 @@ def tick():
             require(c.execute('SELECT changes()').fetchone()[0] == 1, '下载任务租约已失效，请检查云盘后恢复', 409)
         logs.event('download.saved', job_id=sid)
         _record(sid, 'saved', 'TXT 已校验并保存到云盘')
+        _scheduler_success()
         return True
     except (cloud.Unavailable, drive.DriveError) as exc:
         # An uncertain Drive commit closes the store. Reconnect runs recover().
@@ -390,6 +506,7 @@ def tick():
                 pass
         logs.event('download.save_failed', error=exc, job_id=sid)
         _record(sid, 'save_failed', '云盘保存未确认，请检查后重试')
+        _scheduler_failure(_failure_code(exc))
         return False
     except Exception as exc:
         if sid:
@@ -402,6 +519,7 @@ def tick():
                 pass
             logs.event('download.failed', error=exc, job_id=sid)
             _record(sid, 'failed', '采集失败，可修复后重试')
+            _scheduler_failure(_failure_code(exc))
         return False
     finally:
         if task:
@@ -447,6 +565,10 @@ def handle(handler, method, path):
         return set_scheduler_paused(True)
     if path == base + '/resume' and method == 'POST':
         return set_scheduler_paused(False)
+    if path == base + '/ops' and method == 'GET':
+        return operations_status()
+    if path == base + '/ops/ack-alert' and method == 'POST':
+        return acknowledge_alert()
     if path == base and method == 'POST':
         return submit(handler.body())
     parts = path[len(base):].strip('/').split('/')

@@ -1,5 +1,6 @@
 """Download queue/API with synthetic text and fake Drive; no real books or LLMs."""
 import json
+import concurrent.futures
 import os
 import threading
 import time
@@ -136,6 +137,52 @@ class DownloadTest(unittest.TestCase):
         with patch.object(downloads, 'request', return_value=TEXT):
             self.assertTrue(downloads.tick())
 
+    def test_operations_failure_alert_can_be_acknowledged_and_success_clears_streak(self):
+        sid = self.submit(books=[dict(url='https://books.example/alert')])
+        for attempt in range(3):
+            with patch.object(downloads, 'request', side_effect=RuntimeError('collector secret')):
+                self.assertFalse(downloads.tick())
+            if attempt < 2:
+                downloads.action(sid, 'retry')
+        ops = downloads.operations_status()
+        self.assertTrue(ops['alert']['active'])
+        self.assertEqual(ops['alert']['streak'], 3)
+        self.assertEqual(ops['alert']['total_failures'], 3)
+        self.assertEqual(ops['alert']['last_code'], 'collector_failure')
+        self.assertFalse(downloads.acknowledge_alert()['alert']['active'])
+        downloads.action(sid, 'retry')
+        with patch.object(downloads, 'request', return_value=TEXT):
+            self.assertTrue(downloads.tick())
+        ops = downloads.operations_status()
+        self.assertEqual(ops['alert']['streak'], 0)
+        self.assertEqual(ops['alert']['total_failures'], 3)
+        self.assertFalse(ops['alert']['active'])
+
+    def test_event_retention_and_expired_lease_are_bounded_and_fail_closed(self):
+        sid = self.submit(books=[dict(url='https://books.example/retention')])
+        with patch.object(downloads, 'EVENTS_PER_JOB', 3), patch.object(downloads, 'EVENTS_TOTAL', 4):
+            for i in range(10):
+                downloads._record(sid, 'synthetic-' + str(i), 'safe event')
+            self.assertEqual(len(downloads.job_log(sid)['events']), 3)
+            with db.connect() as c:
+                self.assertLessEqual(c.execute('SELECT COUNT(*) FROM download_events').fetchone()[0], 4)
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE download_jobs SET status='running',checkpoint='collecting',lease_token='expired',lease_until=? WHERE id=?",
+                      (time.time() - 1, sid))
+        with patch.object(downloads, 'request') as request:
+            self.assertFalse(downloads.tick())
+            request.assert_not_called()
+        self.assertEqual(downloads.listing()['items'][0]['status'], 'interrupted')
+
+    def test_concurrent_duplicate_submissions_share_one_durable_job(self):
+        body = dict(books=[dict(url='https://books.example/concurrent')], rights_confirmed=True)
+        def submit_once():
+            return downloads.submit(body)['items'][0]['id']
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            ids = list(pool.map(lambda _: submit_once(), range(8)))
+        self.assertEqual(len(set(ids)), 1)
+        self.assertEqual(len(downloads.listing()['items']), 1)
+
     def test_claim_lease_and_dedup_are_not_exposed(self):
         sid = self.submit(books=[dict(url='https://books.example/locked')])
         with patch.object(downloads, 'request', return_value=TEXT):
@@ -258,6 +305,11 @@ class DownloadTest(unittest.TestCase):
         code, schedule = client.call('PUT', base + '/schedule', {'enabled': True, 'interval_seconds': 30}, headers)
         self.assertEqual(code, 200, schedule)
         self.assertEqual(schedule['interval_seconds'], 30)
+        code, operations = client.call('GET', base + '/ops', headers=headers)
+        self.assertEqual(code, 200, operations)
+        self.assertIn('worker_alive', operations)
+        code, acknowledged = client.call('POST', base + '/ops/ack-alert', {}, headers)
+        self.assertEqual(code, 200, acknowledged)
         code, log = client.call('GET', f'{base}/{sid}/log', headers=headers)
         self.assertEqual(code, 200, log)
         self.assertEqual([e['event'] for e in log['events']], ['queued', 'running', 'saved'])
