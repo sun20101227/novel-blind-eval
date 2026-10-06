@@ -185,6 +185,7 @@ function createReadPoll(task,{signal,document:doc=document,interval=5000,maxDela
 }
 function pollStatus(element,{lastSuccess,nextAt,error}){
   if(!element)return;
+  element.dataset.motionQuiet='';
   element.textContent=error?`${error.message} · ${[401,403].includes(error.status)?'请重新登录后刷新页面':`${Math.max(1,Math.ceil((nextAt-Date.now())/1000))} 秒后重试`}${lastSuccess?' · 上次更新 '+new Date(lastSuccess).toLocaleTimeString():''}`:`已更新 ${new Date(lastSuccess).toLocaleTimeString()}`;
 }
 function evaluationSearch(path){
@@ -310,6 +311,17 @@ const App = (()=>{
     if(templates.size>=12)templates.delete(templates.keys().next().value);
     templates.set(key,value);return value;
   }
+  async function pageControllers(doc,signal){
+    return Promise.all([...doc.querySelectorAll('body script')].map(async script=>{
+      const src=script.getAttribute('src');if(!src)return script.textContent;
+      const path=new URL(src,location.href).pathname;
+      if(path==='/static/app.js'||path==='/static/motion.js'||path==='/static/mail-settings.js'&&typeof MailSettingsEditor!=='undefined')return '';
+      if(controllersCache.has(src))return controllersCache.get(src);
+      const {response,data:code}=await fetchDecoded(src,{signal},r=>r.text());
+      if(!response.ok)throw new Error('页面脚本加载失败，请刷新重试');
+      controllersCache.set(src,code);return code;
+    }));
+  }
   async function navigate(href,{replace=false,pop=false}={}){
     const url=new URL(href,location.href);
     if(url.origin!==location.origin||!routes.has(url.pathname)){location.assign(url.href);return;}
@@ -319,7 +331,8 @@ const App = (()=>{
     const loading=setTimeout(()=>{if(turn===sequence)document.documentElement.classList.add('page-loading');},250);
     try{
       // Check authentication/version even when the page template came from memory.
-      const [next,{response:authResponse,data:nextSession}]=await Promise.all([template(url,navSignal),fetchDecoded('/api/auth/me',{credentials:'same-origin',cache:'no-store',signal:navSignal})]);
+      const prepared=template(url,navSignal).then(async next=>({...next,controllers:await pageControllers(next.doc,navSignal)}));
+      const [next,{response:authResponse,data:nextSession}]=await Promise.all([prepared,fetchDecoded('/api/auth/me',{credentials:'same-origin',cache:'no-store',signal:navSignal})]);
       if(turn!==sequence)return;
       if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
@@ -329,15 +342,7 @@ const App = (()=>{
       if(turn!==sequence)return;
       const doc=next.doc.cloneNode(true), r=root();
       const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());
-      const controllers=await Promise.all(pageScripts.map(async s=>{
-        const src=s.getAttribute('src');
-        if(!src)return s.textContent;
-        const path=new URL(src,location.href).pathname;
-        if(path==='/static/app.js'||path==='/static/motion.js'||path==='/static/mail-settings.js' && typeof MailSettingsEditor!=='undefined')return '';
-        if(controllersCache.has(src))return controllersCache.get(src);
-        const {response,data:code}=await fetchDecoded(src,{signal:navSignal},r=>r.text());if(!response.ok)throw new Error('页面脚本加载失败，请刷新重试');
-        controllersCache.set(src,code);return code;
-      }));
+      const controllers=next.controllers;
       if(turn!==sequence)return;
       active?.abort();
       document.querySelectorAll('[data-page-style]').forEach(e=>e.remove());

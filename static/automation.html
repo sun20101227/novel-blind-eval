@@ -1,25 +1,25 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>自动导入与迭代 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/automation.css"></head>
-<body><main class="wrap"><h1>自动导入与迭代</h1><p>让外部程序提交文本，让读者的真实选择推动下一版写法。</p>
+<body><main class="wrap"><h1>自动导入与迭代</h1><p>依据读者反馈改写提示词，再生成新的对照版本。<a href="/jobs">已有情境的补缺与定时生成</a>请到生成任务页。</p>
 <ol class="automation-flow" aria-label="处理步骤"><li>原文存入云盘</li><li>分析与初稿</li><li>提炼提示词</li><li>重新创作</li><li>真人盲评</li><li>反馈生成新版本</li></ol>
 <p class="note">这里使用的是 AI 学习过原文的开发样本。结果不能代表未见书籍上的效果；已有留出书籍不会进入此流程。初稿只留档，最终稿才进入竞技场。</p>
 <p id="autoNotice" role="status" aria-live="polite">正在读取设置…</p>
-<div class="automation-grid"><section class="card" data-unsaved><h2>接收与预算</h2><label class="automation-check"><input type="checkbox" id="autoEnabled"><span>开启自动接收和后台处理</span></label>
+<div class="automation-grid"><section class="card" data-unsaved><h2>接收与预算</h2><label class="automation-check"><input type="checkbox" id="autoEnabled"><span>启用接收与后台队列（可能调用收费模型）</span></label>
 <label class="f">每天最多调用模型多少次<input type="number" id="autoDaily" min="1" max="10000" value="100"></label>
 <label class="f">最多排队任务数<input type="number" id="autoPending" min="1" max="1000" value="100"></label>
-<p class="meta" id="autoUsage"></p><button class="solid" id="autoSave">保存本页设置</button></section>
+<p class="meta" id="autoUsage"></p><p class="note" id="autoEnableWarning" hidden>启用后，已有排队任务也可能开始调用模型；达到每日预算后等待下一日。取消勾选并保存将暂停后续步骤，已发送的请求仍可能完成。</p><button class="solid" id="autoSave">保存接收开关与预算</button></section>
 <section class="card"><h2>外部程序上传入口</h2><p class="meta">POST JSON 到此地址；令牌放在 Authorization 请求头，不能放在网址里。每次请求带固定的 Idempotency-Key，超时后原样重试。</p>
 <label class="f">上传地址<input type="text" id="autoEndpoint" readonly></label><p id="autoTokenState" class="meta"></p><button class="ghost" id="autoToken">生成 / 更换专用令牌</button>
 <div id="autoTokenConfirm" class="note" hidden><p>更换后旧令牌立即失效，需要同步更新上传程序。</p><button id="autoTokenYes" class="solid">确认更换</button> <button id="autoTokenNo" class="ghost">取消</button></div>
 <div id="autoTokenResult" hidden><p class="meta">令牌只显示这一次，请保存到上传程序的环境变量。</p><code id="autoTokenValue" class="automation-token"></code></div>
 <p class="meta">仓库提供 tools/upload_text.py，可按目录顺序上传 UTF-8 TXT。接口说明见 docs/AUTOMATION.md。</p>
 <details><summary>接入 POf-L 番茄小说下载器</summary><p>让下载器将完成的 TXT 导出到专用目录，再运行 tools/fanqie_bridge.py。它会等待文件稳定后上传；也支持校验摘要的完成标记。</p><p class="meta">下载核心未公开，此方式只连接导出文件，不能在网页控制下载或抓取热门榜单。下载器端仍有导出文件，网站服务器只保存到云盘。完整步骤见 docs/FANQIE-BRIDGE.md。</p></details></section></div>
-<section class="card" data-unsaved><h2>从本页提交文本</h2><div class="automation-grid"><label class="f">书名<input type="text" id="autoTitle" maxlength="160" placeholder="作品名称"></label><label class="f">稳定来源编号<input type="text" id="autoSource" maxlength="200" placeholder="例如 fanqie:123456 或 own:my-book"></label>
+<section class="card" data-unsaved id="autoInput"><h2>准备一轮文本学习</h2><ol class="workflow-steps"><li>原文范围</li><li>默认模型</li><li>版本与预算</li><li>预览</li><li>启动或暂停</li></ol><h3>1 · 原文与抽样范围</h3><div class="automation-grid"><label class="f">书名<input type="text" id="autoTitle" maxlength="160" placeholder="作品名称"></label><label class="f">稳定来源编号<input type="text" id="autoSource" maxlength="200" placeholder="例如 fanqie:123456 或 own:my-book"></label>
 <label class="f">原文来源<select id="autoKind"><option value="">请选择，避免误标真人</option><option value="human">真人创作</option><option value="ai">AI 创作</option></select></label><label class="f">题材<input type="text" id="autoGenre" maxlength="20" placeholder="例如 悬疑"></label></div>
 <label class="f">选择 TXT（最多 16 MiB）<input id="autoFile" type="file" accept=".txt,text/plain"></label><label class="f">或直接粘贴文本<textarea id="autoText" rows="6" placeholder="完整小说会按章节抽样；无章节标题时按单篇处理。"></textarea></label>
-<div class="automation-grid automation-parameters"><label class="f">抽取章节数<input id="autoSamples" type="number" min="1" max="5" value="1"></label><label class="f">最多写法版本数<input id="autoRounds" type="number" min="1" max="5" value="3"></label><label class="f">每版所需有效读者<input id="autoReaders" type="number" min="3" max="50" value="5"></label></div>
-<label class="automation-check"><input id="autoImprove" type="checkbox" checked><span>达到读者门槛后自动改进，直至版本上限</span></label><p class="meta" id="autoEstimate"></p><button class="solid" id="autoSubmit">上传云盘并开始处理</button></section>
+<h3>2 · 本轮模型</h3><p class="meta" id="autoModels">预览时读取当前默认用途；任务创建后保留配置快照。<a href="/settings#model">设置默认模型</a></p><h3>3 · 数量、反馈门槛与预算</h3><div class="automation-grid automation-parameters"><label class="f">抽取章节数<input id="autoSamples" type="number" min="1" max="5" value="1"></label><label class="f">最多写法版本数<input id="autoRounds" type="number" min="1" max="5" value="3"></label><label class="f">每版所需有效读者<input id="autoReaders" type="number" min="3" max="50" value="5"></label></div>
+<label class="automation-check"><input id="autoImprove" type="checkbox"><span>允许达到反馈门槛后自动调用模型生成下一版（默认关闭）</span></label><p class="meta" id="autoEstimate"></p><p class="meta">不开启自动改进时，每一版都等管理员确认继续；原文与各版本结果保留，失败从已保存阶段恢复。</p><button class="ghost" id="autoPreviewBtn">4 · 预览模型与调用量（不收费）</button><div id="autoReview" class="note" hidden></div><p id="autoInputStatus" class="status" role="status"></p><button class="solid" id="autoSubmit" disabled>5 · 确认上传并启动本轮（可能计费）</button></section>
 <section class="card"><h2>任务记录</h2><p class="meta">显示最近 100 个任务；任务详情保留各版提示词、阶段结果、调用记录和有效反馈。</p><button class="ghost" id="autoRefresh">刷新</button><div id="autoTasks"></div></section>
 <section class="card automation-result" id="autoDetail" hidden></section>
 </main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/automation.js"></script></body></html>

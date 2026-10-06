@@ -202,3 +202,9 @@ html[data-input=keyboard] button:active{transform:none}html[data-input=keyboard]
 
 body:has(.auth-layout){padding:0}
 @media(max-width:700px){.auth-layout{display:flex;flex-direction:column;padding:1.4rem;gap:1.2rem;justify-content:center}.auth-intro>div,.auth-intro>span{display:none}.auth-card{padding:1.6rem}}
+
+/* Shared, compact task flow: stays readable without script or animation. */
+.workflow-steps{display:flex;flex-wrap:wrap;gap:.5rem 1rem;list-style-position:inside;padding:0;margin:1.2rem 0;color:var(--muted);font-size:12px}
+.workflow-steps li{min-width:0;padding:.4rem .65rem;border:1px solid var(--rule);border-radius:6px;background:var(--sheet)}
+.workflow-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto}
+[data-motion-quiet]{font-variant-numeric:tabular-nums}
