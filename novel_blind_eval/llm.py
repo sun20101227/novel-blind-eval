@@ -449,20 +449,25 @@ def generation_record(v, p):
 
 def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
     from .generation_control import guard
+    from .runtime import background
     guard()
-    with _jobs_lock:
-        if config.STORAGE_BACKEND == "drive":
-            from .cloud import store
-            store.begin_task()
-        try:
-            return _start_job(variant_id, premise_ids, samples, mode, batch_id, schedule_run_id)
-        except BaseException:
+    lease = background().reserve()
+    task = False
+    try:
+        with _jobs_lock:
             if config.STORAGE_BACKEND == "drive":
-                store.end_task()
-            raise
+                from .cloud import store
+                store.begin_task()
+                task = True
+            return _start_job(variant_id, premise_ids, samples, mode, batch_id, schedule_run_id, lease=lease)
+    except BaseException:
+        lease.close()
+        if task:
+            store.end_task()
+        raise
 
 
-def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
+def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None, *, lease):
     """检查任务、计算缺口、作废旧文章和创建任务在同一事务内完成，重复请求不会重复调用模型。"""
     with db.write(), db.connect() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -474,6 +479,8 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             raise JobRunning('此写法由自动导入任务管理，请到自动导入与迭代页续跑；用于其他情境时请先复制写法')
         _, premise_ids = experiments.generation_request(c, batch_id, [variant_id], premise_ids)
         plan = generation_plan(c, variant_id, premise_ids, samples, mode)
+        if plan['total'] > config.BACKGROUND_MAX_ARTICLES:
+            raise ValueError(f'单次任务最多生成 {config.BACKGROUND_MAX_ARTICLES} 篇，请减少情境或样本数')
         if plan["running_job"] is not None:
             raise JobRunning(f"已有任务 #{plan['running_job']} 在进行中，请等完成后再补齐")
         if plan["total"] and plan["configuration_changed"]:
@@ -515,6 +522,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 c.execute('UPDATE generation_runs SET last_job_id=? WHERE id=?', (job_id, rid))
     logs.event("generation_start")
     if not jobs:
+        lease.close()
         if config.STORAGE_BACKEND == "drive":
             from .cloud import store
             store.end_task()
@@ -582,8 +590,11 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         if config.STORAGE_BACKEND == "local":
             threading.Thread(target=beat, daemon=True).start()
         try:
-            with ThreadPoolExecutor(max_workers=max(1, config.LLM_CONCURRENCY)) as ex:
-                list(ex.map(one, jobs))
+            from .runtime import limited_futures
+            workers = max(1, min(10, config.LLM_CONCURRENCY))
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                for future in limited_futures(ex, one, jobs, workers):
+                    future.result()
         finally:
             stop.set()
             try:
@@ -601,7 +612,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                     store.end_task()
 
     try:
-        threading.Thread(target=run, daemon=True).start()
+        lease.pool.run(lease, run)
     except Exception:
         _active_jobs.discard(job_id)
         with db.write(), db.connect() as c:

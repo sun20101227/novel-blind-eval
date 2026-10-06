@@ -1,0 +1,2598 @@
+{
+  "environment": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "python": "3.14.4 (tags/v3.14.4:23116f9, Apr  7 2026, 14:10:54) [MSC v.1944 64 bit (AMD64)]",
+    "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "logical_cpus": 20,
+    "client_on_same_host": true
+  },
+  "settings": {
+    "levels": "10,100,500,1000",
+    "scenarios": "generation,slow,failure",
+    "rounds": 3,
+    "timeout_seconds": 3,
+    "minimum_seconds": 3,
+    "padding_mib": 4,
+    "model_concurrency": 10,
+    "model_seconds": {
+      "generation": 0.2,
+      "slow": 1,
+      "failure": 0.2
+    },
+    "drive_seconds": {
+      "generation": 0.01,
+      "slow": 0.15,
+      "failure": 0.01
+    }
+  },
+  "baseline": "d6c89e2e560f30ca613e21769d1c4255dd67d561",
+  "candidate_base": "3885f9eb2b14568170fff73873b184bf81d14792",
+  "rows": [
+    {
+      "clients": 10,
+      "seconds": 3.188,
+      "requests_per_second": 74.65,
+      "business": {
+        "n": 238,
+        "p50_ms": 119.19,
+        "p95_ms": 192.19,
+        "p99_ms": 222.66,
+        "success_p95_ms": 192.19,
+        "statuses": {
+          "200": 238
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 55,
+        "p50_ms": 2.85,
+        "p95_ms": 8.29,
+        "p99_ms": 24.44,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 55
+        },
+        "causes": {
+          "application_unavailable": 55
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 17,
+        "p50_ms": 134.28,
+        "p95_ms": 191.89,
+        "p99_ms": 191.89,
+        "success_p95_ms": 191.89,
+        "statuses": {
+          "200": 17
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 36,
+        "rss_bytes": 109072384,
+        "handles": 258
+      },
+      "runtime": {},
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 42,
+        "errors": 0
+      },
+      "uploads": 106
+    },
+    {
+      "clients": 10,
+      "seconds": 3.136,
+      "requests_per_second": 73.66,
+      "business": {
+        "n": 231,
+        "p50_ms": 126.21,
+        "p95_ms": 193.69,
+        "p99_ms": 221.33,
+        "success_p95_ms": 193.69,
+        "statuses": {
+          "200": 227,
+          "503": 4
+        },
+        "causes": {
+          "admission": 4
+        },
+        "rejection_pct": 1.73,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 47,
+        "p50_ms": 13.41,
+        "p95_ms": 19.33,
+        "p99_ms": 20.27,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 47
+        },
+        "causes": {
+          "application_unavailable": 47
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 17,
+        "p50_ms": 125.81,
+        "p95_ms": 174.84,
+        "p99_ms": 174.84,
+        "success_p95_ms": 174.84,
+        "statuses": {
+          "200": 17
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 47,
+        "p50_ms": 11.11,
+        "p95_ms": 17.73,
+        "p99_ms": 18.03,
+        "success_p95_ms": 17.73,
+        "statuses": {
+          "200": 47
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 102023168,
+        "handles": 266,
+        "queued_requests": 3,
+        "queued_jobs": 0,
+        "pending_headers": 4
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 10,
+            "rejected": 0
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 4
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 11,
+        "rejected": 4,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 41,
+        "errors": 0
+      },
+      "uploads": 104
+    },
+    {
+      "clients": 100,
+      "seconds": 3.957,
+      "requests_per_second": 103.61,
+      "business": {
+        "n": 410,
+        "p50_ms": 821.89,
+        "p95_ms": 1351.57,
+        "p99_ms": 2355.15,
+        "success_p95_ms": 1351.57,
+        "statuses": {
+          "200": 410
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 69,
+        "p50_ms": 2.6,
+        "p95_ms": 8.8,
+        "p99_ms": 57.32,
+        "success_p95_ms": 7.18,
+        "statuses": {
+          "503": 32,
+          "200": 37
+        },
+        "causes": {
+          "application_unavailable": 32
+        },
+        "rejection_pct": 46.38,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 5,
+        "p50_ms": 848.81,
+        "p95_ms": 893.37,
+        "p99_ms": 893.37,
+        "success_p95_ms": 893.37,
+        "statuses": {
+          "200": 5
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 126,
+        "rss_bytes": 119992320,
+        "handles": 710
+      },
+      "runtime": {},
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 28,
+        "errors": 0
+      },
+      "uploads": 63
+    },
+    {
+      "clients": 100,
+      "seconds": 3.303,
+      "requests_per_second": 888.03,
+      "business": {
+        "n": 2933,
+        "p50_ms": 80.2,
+        "p95_ms": 376.12,
+        "p99_ms": 456.95,
+        "success_p95_ms": 482.22,
+        "statuses": {
+          "503": 2731,
+          "200": 202
+        },
+        "causes": {
+          "admission": 2731
+        },
+        "rejection_pct": 93.11,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 21,
+        "p50_ms": 92.97,
+        "p95_ms": 143.75,
+        "p99_ms": 152.94,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 21
+        },
+        "causes": {
+          "application_unavailable": 21
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 10,
+        "p50_ms": 248.6,
+        "p95_ms": 339.18,
+        "p99_ms": 339.18,
+        "success_p95_ms": 339.18,
+        "statuses": {
+          "200": 10
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 26,
+        "p50_ms": 57.5,
+        "p95_ms": 121.16,
+        "p99_ms": 153.2,
+        "success_p95_ms": 121.16,
+        "statuses": {
+          "200": 26
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 98385920,
+        "handles": 354,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 102
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2036
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 695
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 102,
+        "rejected": 2731,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 41,
+        "errors": 0
+      },
+      "uploads": 100
+    },
+    {
+      "clients": 500,
+      "seconds": 9.211,
+      "requests_per_second": 162.85,
+      "business": {
+        "n": 1500,
+        "p50_ms": 3005.58,
+        "p95_ms": 3032.56,
+        "p99_ms": 3040.82,
+        "success_p95_ms": 2763.22,
+        "statuses": {
+          "200": 313,
+          "0": 1187
+        },
+        "causes": {
+          "connection_refused": 1,
+          "timeout": 1186
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 79.13
+      },
+      "health": {
+        "n": 145,
+        "p50_ms": 2.81,
+        "p95_ms": 8.36,
+        "p99_ms": 72.6,
+        "success_p95_ms": 7.74,
+        "statuses": {
+          "503": 24,
+          "200": 121
+        },
+        "causes": {
+          "application_unavailable": 24
+        },
+        "rejection_pct": 16.55,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 3,
+        "p50_ms": 3000.46,
+        "p95_ms": 3016.76,
+        "p99_ms": 3016.76,
+        "success_p95_ms": null,
+        "statuses": {
+          "0": 3
+        },
+        "causes": {
+          "timeout": 3
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 100.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 814,
+        "rss_bytes": 218767360,
+        "handles": 4150
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 53
+    },
+    {
+      "clients": 500,
+      "seconds": 3.779,
+      "requests_per_second": 926.26,
+      "business": {
+        "n": 3500,
+        "p50_ms": 312.02,
+        "p95_ms": 1312.15,
+        "p99_ms": 1902.14,
+        "success_p95_ms": 1789.3,
+        "statuses": {
+          "0": 6,
+          "503": 3294,
+          "200": 200
+        },
+        "causes": {
+          "ConnectionAbortedError": 6,
+          "admission": 3294
+        },
+        "rejection_pct": 94.11,
+        "error_pct": 0.17
+      },
+      "health": {
+        "n": 12,
+        "p50_ms": 22.92,
+        "p95_ms": 1235.76,
+        "p99_ms": 1235.76,
+        "success_p95_ms": 217.91,
+        "statuses": {
+          "200": 1,
+          "503": 11
+        },
+        "causes": {
+          "application_unavailable": 11
+        },
+        "rejection_pct": 91.67,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 6,
+        "p50_ms": 558.15,
+        "p95_ms": 1081.63,
+        "p99_ms": 1081.63,
+        "success_p95_ms": 1081.63,
+        "statuses": {
+          "200": 6
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 18,
+        "p50_ms": 18.04,
+        "p95_ms": 384.93,
+        "p99_ms": 384.93,
+        "success_p95_ms": 384.93,
+        "statuses": {
+          "200": 18
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 106786816,
+        "handles": 406,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2454
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 837
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 3300,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 46,
+        "errors": 0
+      },
+      "uploads": 115
+    },
+    {
+      "clients": 1000,
+      "seconds": 9.702,
+      "requests_per_second": 309.23,
+      "business": {
+        "n": 3000,
+        "p50_ms": 3009.6,
+        "p95_ms": 3200.6,
+        "p99_ms": 3231.8,
+        "success_p95_ms": 2672.71,
+        "statuses": {
+          "200": 216,
+          "0": 2784
+        },
+        "causes": {
+          "timeout": 2779,
+          "connection_refused": 5
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 92.8
+      },
+      "health": {
+        "n": 98,
+        "p50_ms": 3.25,
+        "p95_ms": 9.04,
+        "p99_ms": 1523.71,
+        "success_p95_ms": 9.04,
+        "statuses": {
+          "503": 19,
+          "200": 79
+        },
+        "causes": {
+          "application_unavailable": 19
+        },
+        "rejection_pct": 19.39,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 4,
+        "p50_ms": 3006.41,
+        "p95_ms": 3015.87,
+        "p99_ms": 3015.87,
+        "success_p95_ms": null,
+        "statuses": {
+          "0": 4
+        },
+        "causes": {
+          "timeout": 4
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 100.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 2415,
+        "rss_bytes": 437014528,
+        "handles": 12155
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 20,
+        "errors": 0
+      },
+      "uploads": 65
+    },
+    {
+      "clients": 1000,
+      "seconds": 4.284,
+      "requests_per_second": 962.07,
+      "business": {
+        "n": 4122,
+        "p50_ms": 459.71,
+        "p95_ms": 2206.4,
+        "p99_ms": 2468.88,
+        "success_p95_ms": 2389.77,
+        "statuses": {
+          "0": 272,
+          "503": 3628,
+          "200": 222
+        },
+        "causes": {
+          "ConnectionAbortedError": 15,
+          "admission": 3628,
+          "connection_refused": 257
+        },
+        "rejection_pct": 88.02,
+        "error_pct": 6.6
+      },
+      "health": {
+        "n": 16,
+        "p50_ms": 20.6,
+        "p95_ms": 1131.78,
+        "p99_ms": 1131.78,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 16
+        },
+        "causes": {
+          "application_unavailable": 16
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 9,
+        "p50_ms": 367.82,
+        "p95_ms": 756.8,
+        "p99_ms": 756.8,
+        "success_p95_ms": 756.8,
+        "statuses": {
+          "200": 9
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 25,
+        "p50_ms": 13.71,
+        "p95_ms": 385.94,
+        "p99_ms": 434.1,
+        "success_p95_ms": 385.94,
+        "statuses": {
+          "200": 25
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "generation",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 103383040,
+        "handles": 406,
+        "queued_requests": 11,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2713
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 912
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 3643,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 9,
+        "peak": 10,
+        "calls": 49,
+        "errors": 0
+      },
+      "uploads": 130
+    },
+    {
+      "clients": 10,
+      "seconds": 3.09,
+      "requests_per_second": 118.43,
+      "business": {
+        "n": 366,
+        "p50_ms": 78.07,
+        "p95_ms": 117.55,
+        "p99_ms": 251.94,
+        "success_p95_ms": 117.55,
+        "statuses": {
+          "200": 366
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 54,
+        "p50_ms": 2.36,
+        "p95_ms": 6.97,
+        "p99_ms": 16.86,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 54
+        },
+        "causes": {
+          "application_unavailable": 54
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 23,
+        "p50_ms": 79.43,
+        "p95_ms": 122.2,
+        "p99_ms": 123.49,
+        "success_p95_ms": 122.2,
+        "statuses": {
+          "200": 23
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 36,
+        "rss_bytes": 98861056,
+        "handles": 260
+      },
+      "runtime": {},
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 15,
+        "errors": 0
+      },
+      "uploads": 23
+    },
+    {
+      "clients": 10,
+      "seconds": 3.098,
+      "requests_per_second": 120.72,
+      "business": {
+        "n": 374,
+        "p50_ms": 77.01,
+        "p95_ms": 120.32,
+        "p99_ms": 137.14,
+        "success_p95_ms": 120.32,
+        "statuses": {
+          "200": 370,
+          "503": 4
+        },
+        "causes": {
+          "admission": 4
+        },
+        "rejection_pct": 1.07,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 48,
+        "p50_ms": 9.93,
+        "p95_ms": 18.81,
+        "p99_ms": 20.19,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 48
+        },
+        "causes": {
+          "application_unavailable": 48
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 23,
+        "p50_ms": 86.24,
+        "p95_ms": 103.61,
+        "p99_ms": 110.21,
+        "success_p95_ms": 103.61,
+        "statuses": {
+          "200": 23
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 49,
+        "p50_ms": 10.09,
+        "p95_ms": 17.65,
+        "p99_ms": 17.76,
+        "success_p95_ms": 17.65,
+        "statuses": {
+          "200": 49
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 97480704,
+        "handles": 268,
+        "queued_requests": 3,
+        "queued_jobs": 0,
+        "pending_headers": 11
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 10,
+            "rejected": 0
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 4
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 11,
+        "rejected": 4,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 23
+    },
+    {
+      "clients": 100,
+      "seconds": 3.715,
+      "requests_per_second": 124.1,
+      "business": {
+        "n": 461,
+        "p50_ms": 756.1,
+        "p95_ms": 1134.38,
+        "p99_ms": 2341.07,
+        "success_p95_ms": 1134.38,
+        "statuses": {
+          "200": 461
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 66,
+        "p50_ms": 2.29,
+        "p95_ms": 4.91,
+        "p99_ms": 53.86,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 66
+        },
+        "causes": {
+          "application_unavailable": 66
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 5,
+        "p50_ms": 688.93,
+        "p95_ms": 809.36,
+        "p99_ms": 809.36,
+        "success_p95_ms": 809.36,
+        "statuses": {
+          "200": 5
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "slow",
+      "db_bytes": 6160384,
+      "peaks": {
+        "python_threads": 126,
+        "rss_bytes": 112275456,
+        "handles": 709
+      },
+      "runtime": {},
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 17,
+        "errors": 0
+      },
+      "uploads": 27
+    },
+    {
+      "clients": 100,
+      "seconds": 3.181,
+      "requests_per_second": 1121.87,
+      "business": {
+        "n": 3569,
+        "p50_ms": 67.17,
+        "p95_ms": 244.19,
+        "p99_ms": 273.27,
+        "success_p95_ms": 291.35,
+        "statuses": {
+          "503": 3214,
+          "200": 355
+        },
+        "causes": {
+          "admission": 3214
+        },
+        "rejection_pct": 90.05,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 23,
+        "p50_ms": 71.88,
+        "p95_ms": 93.03,
+        "p99_ms": 102.45,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 23
+        },
+        "causes": {
+          "application_unavailable": 23
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 14,
+        "p50_ms": 152.57,
+        "p95_ms": 215.12,
+        "p99_ms": 215.12,
+        "success_p95_ms": 215.12,
+        "statuses": {
+          "200": 14
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 23,
+        "p50_ms": 68.14,
+        "p95_ms": 83.71,
+        "p99_ms": 89.34,
+        "success_p95_ms": 83.71,
+        "statuses": {
+          "200": 23
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "slow",
+      "db_bytes": 6160384,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 98357248,
+        "handles": 347,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 102
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2389
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 825
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 102,
+        "rejected": 3214,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 23
+    },
+    {
+      "clients": 500,
+      "seconds": 9.245,
+      "requests_per_second": 162.25,
+      "business": {
+        "n": 1500,
+        "p50_ms": 3004.61,
+        "p95_ms": 3014.61,
+        "p99_ms": 3019.22,
+        "success_p95_ms": 2827.71,
+        "statuses": {
+          "200": 343,
+          "0": 1157
+        },
+        "causes": {
+          "timeout": 1157
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 77.13
+      },
+      "health": {
+        "n": 140,
+        "p50_ms": 2.89,
+        "p95_ms": 8.31,
+        "p99_ms": 317.59,
+        "success_p95_ms": 7.19,
+        "statuses": {
+          "503": 92,
+          "200": 48
+        },
+        "causes": {
+          "application_unavailable": 92
+        },
+        "rejection_pct": 65.71,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 4,
+        "p50_ms": 3002.9,
+        "p95_ms": 3007.3,
+        "p99_ms": 3007.3,
+        "success_p95_ms": null,
+        "statuses": {
+          "0": 4
+        },
+        "causes": {
+          "timeout": 4
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 100.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 812,
+        "rss_bytes": 219598848,
+        "handles": 4141
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 53
+    },
+    {
+      "clients": 500,
+      "seconds": 3.472,
+      "requests_per_second": 956.84,
+      "business": {
+        "n": 3322,
+        "p50_ms": 349.26,
+        "p95_ms": 1040.67,
+        "p99_ms": 2144.66,
+        "success_p95_ms": 1631.68,
+        "statuses": {
+          "0": 37,
+          "503": 2964,
+          "200": 321
+        },
+        "causes": {
+          "ConnectionAbortedError": 18,
+          "admission": 2964,
+          "connection_refused": 19
+        },
+        "rejection_pct": 89.22,
+        "error_pct": 1.11
+      },
+      "health": {
+        "n": 11,
+        "p50_ms": 82.12,
+        "p95_ms": 1002.38,
+        "p99_ms": 1002.38,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 11
+        },
+        "causes": {
+          "application_unavailable": 11
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 6,
+        "p50_ms": 314.42,
+        "p95_ms": 1032.37,
+        "p99_ms": 1032.37,
+        "success_p95_ms": 1032.37,
+        "statuses": {
+          "200": 6
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 13,
+        "p50_ms": 18.44,
+        "p95_ms": 460.94,
+        "p99_ms": 460.94,
+        "success_p95_ms": 460.94,
+        "statuses": {
+          "200": 13
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 98926592,
+        "handles": 406,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2208
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 755
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 2982,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 25
+    },
+    {
+      "clients": 1000,
+      "seconds": 9.692,
+      "requests_per_second": 309.53,
+      "business": {
+        "n": 3000,
+        "p50_ms": 3009.12,
+        "p95_ms": 3081.42,
+        "p99_ms": 3090.46,
+        "success_p95_ms": 2847.77,
+        "statuses": {
+          "200": 251,
+          "0": 2749
+        },
+        "causes": {
+          "timeout": 2748,
+          "connection_refused": 1
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 91.63
+      },
+      "health": {
+        "n": 129,
+        "p50_ms": 3.6,
+        "p95_ms": 19.47,
+        "p99_ms": 553.28,
+        "success_p95_ms": 11.51,
+        "statuses": {
+          "503": 72,
+          "200": 57
+        },
+        "causes": {
+          "application_unavailable": 72
+        },
+        "rejection_pct": 55.81,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 4,
+        "p50_ms": 3007.72,
+        "p95_ms": 3011.22,
+        "p99_ms": 3011.22,
+        "success_p95_ms": null,
+        "statuses": {
+          "0": 4
+        },
+        "causes": {
+          "timeout": 4
+        },
+        "rejection_pct": 0.0,
+        "error_pct": 100.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 2364,
+        "rss_bytes": 475009024,
+        "handles": 11899
+      },
+      "runtime": {},
+      "model": {
+        "active": 4,
+        "peak": 10,
+        "calls": 16,
+        "errors": 0
+      },
+      "uploads": 45
+    },
+    {
+      "clients": 1000,
+      "seconds": 3.805,
+      "requests_per_second": 968.27,
+      "business": {
+        "n": 3684,
+        "p50_ms": 652.59,
+        "p95_ms": 2146.59,
+        "p99_ms": 2470.42,
+        "success_p95_ms": 2009.68,
+        "statuses": {
+          "0": 207,
+          "503": 3170,
+          "200": 307
+        },
+        "causes": {
+          "ConnectionAbortedError": 27,
+          "admission": 3170,
+          "connection_refused": 180
+        },
+        "rejection_pct": 86.05,
+        "error_pct": 5.62
+      },
+      "health": {
+        "n": 10,
+        "p50_ms": 88.16,
+        "p95_ms": 825.1,
+        "p99_ms": 825.1,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 10
+        },
+        "causes": {
+          "application_unavailable": 10
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 5,
+        "p50_ms": 633.75,
+        "p95_ms": 1315.78,
+        "p99_ms": 1315.78,
+        "success_p95_ms": 1315.78,
+        "statuses": {
+          "200": 5
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 13,
+        "p50_ms": 18.06,
+        "p95_ms": 654.87,
+        "p99_ms": 654.87,
+        "success_p95_ms": 654.87,
+        "statuses": {
+          "200": 13
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "slow",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 95150080,
+        "handles": 407,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 2358
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 811
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 3197,
+        "background": {
+          "active": 2,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 10,
+        "peak": 10,
+        "calls": 17,
+        "errors": 0
+      },
+      "uploads": 27
+    },
+    {
+      "clients": 10,
+      "seconds": 3.4,
+      "requests_per_second": 654.8,
+      "business": {
+        "n": 2226,
+        "p50_ms": 9.39,
+        "p95_ms": 15.86,
+        "p99_ms": 131.98,
+        "success_p95_ms": 165.11,
+        "statuses": {
+          "200": 68,
+          "503": 2158
+        },
+        "causes": {
+          "application_unavailable": 2158
+        },
+        "rejection_pct": 96.95,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 55,
+        "p50_ms": 9.5,
+        "p95_ms": 14.48,
+        "p99_ms": 15.14,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 55
+        },
+        "causes": {
+          "application_unavailable": 55
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 38,
+        "p50_ms": 22.44,
+        "p95_ms": 150.35,
+        "p99_ms": 158.14,
+        "success_p95_ms": 150.35,
+        "statuses": {
+          "200": 38
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 36,
+        "rss_bytes": 97509376,
+        "handles": 259
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 17,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 10,
+      "seconds": 3.01,
+      "requests_per_second": 510.68,
+      "business": {
+        "n": 1537,
+        "p50_ms": 14.66,
+        "p95_ms": 60.94,
+        "p99_ms": 138.66,
+        "success_p95_ms": 185.93,
+        "statuses": {
+          "200": 73,
+          "503": 1464
+        },
+        "causes": {
+          "admission": 8,
+          "application_unavailable": 1456
+        },
+        "rejection_pct": 95.25,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 46,
+        "p50_ms": 11.93,
+        "p95_ms": 21.28,
+        "p99_ms": 27.85,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 46
+        },
+        "causes": {
+          "application_unavailable": 46
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 37,
+        "p50_ms": 13.3,
+        "p95_ms": 129.12,
+        "p99_ms": 160.72,
+        "success_p95_ms": 129.12,
+        "statuses": {
+          "200": 37
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 48,
+        "p50_ms": 8.98,
+        "p95_ms": 17.47,
+        "p99_ms": 19.12,
+        "success_p95_ms": 17.47,
+        "statuses": {
+          "200": 48
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 97615872,
+        "handles": 267,
+        "queued_requests": 2,
+        "queued_jobs": 0,
+        "pending_headers": 12
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 10,
+            "rejected": 0
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 8
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 12,
+        "rejected": 8,
+        "background": {
+          "active": 0,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 20,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 100,
+      "seconds": 3.722,
+      "requests_per_second": 681.07,
+      "business": {
+        "n": 2535,
+        "p50_ms": 26.67,
+        "p95_ms": 803.55,
+        "p99_ms": 1051.28,
+        "success_p95_ms": 858.02,
+        "statuses": {
+          "200": 67,
+          "503": 2468
+        },
+        "causes": {
+          "application_unavailable": 2468
+        },
+        "rejection_pct": 97.36,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 39,
+        "p50_ms": 3.69,
+        "p95_ms": 80.2,
+        "p99_ms": 1043.99,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 39
+        },
+        "causes": {
+          "application_unavailable": 39
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 33,
+        "p50_ms": 30.51,
+        "p95_ms": 70.45,
+        "p99_ms": 962.04,
+        "success_p95_ms": 56.52,
+        "statuses": {
+          "503": 1,
+          "200": 32
+        },
+        "causes": {
+          "application_unavailable": 1
+        },
+        "rejection_pct": 3.03,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "failure",
+      "db_bytes": 6160384,
+      "peaks": {
+        "python_threads": 119,
+        "rss_bytes": 109924352,
+        "handles": 671
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 10,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 100,
+      "seconds": 3.042,
+      "requests_per_second": 1155.8,
+      "business": {
+        "n": 3516,
+        "p50_ms": 80.93,
+        "p95_ms": 111.57,
+        "p99_ms": 342.74,
+        "success_p95_ms": 413.4,
+        "statuses": {
+          "503": 3456,
+          "200": 60
+        },
+        "causes": {
+          "admission": 952,
+          "application_unavailable": 2504
+        },
+        "rejection_pct": 98.29,
+        "error_pct": 0.0
+      },
+      "health": {
+        "n": 19,
+        "p50_ms": 78.86,
+        "p95_ms": 136.65,
+        "p99_ms": 136.65,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 19
+        },
+        "causes": {
+          "application_unavailable": 19
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 15,
+        "p50_ms": 100.11,
+        "p95_ms": 281.45,
+        "p99_ms": 281.45,
+        "success_p95_ms": 281.45,
+        "statuses": {
+          "200": 15
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 23,
+        "p50_ms": 60.44,
+        "p95_ms": 87.23,
+        "p99_ms": 91.86,
+        "success_p95_ms": 87.23,
+        "statuses": {
+          "200": 23
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 98480128,
+        "handles": 353,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 101
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 665
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 287
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 102,
+        "rejected": 952,
+        "background": {
+          "active": 0,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 18,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 500,
+      "seconds": 4.807,
+      "requests_per_second": 617.63,
+      "business": {
+        "n": 2969,
+        "p50_ms": 373.9,
+        "p95_ms": 2029.99,
+        "p99_ms": 2045.78,
+        "success_p95_ms": 777.54,
+        "statuses": {
+          "200": 33,
+          "503": 2830,
+          "0": 106
+        },
+        "causes": {
+          "application_unavailable": 2830,
+          "connection_refused": 106
+        },
+        "rejection_pct": 95.32,
+        "error_pct": 3.57
+      },
+      "health": {
+        "n": 28,
+        "p50_ms": 3.49,
+        "p95_ms": 1013.94,
+        "p99_ms": 1048.9,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 28
+        },
+        "causes": {
+          "application_unavailable": 28
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 33,
+        "p50_ms": 10.69,
+        "p95_ms": 541.36,
+        "p99_ms": 1139.64,
+        "success_p95_ms": 358.11,
+        "statuses": {
+          "503": 1,
+          "200": 32
+        },
+        "causes": {
+          "application_unavailable": 1
+        },
+        "rejection_pct": 3.03,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 514,
+        "rss_bytes": 174317568,
+        "handles": 2651
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 12,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 500,
+      "seconds": 3.388,
+      "requests_per_second": 967.48,
+      "business": {
+        "n": 3278,
+        "p50_ms": 366.05,
+        "p95_ms": 1303.54,
+        "p99_ms": 1920.24,
+        "success_p95_ms": 919.4,
+        "statuses": {
+          "0": 15,
+          "503": 3225,
+          "200": 38
+        },
+        "causes": {
+          "ConnectionAbortedError": 15,
+          "admission": 677,
+          "application_unavailable": 2548
+        },
+        "rejection_pct": 98.38,
+        "error_pct": 0.46
+      },
+      "health": {
+        "n": 10,
+        "p50_ms": 300.67,
+        "p95_ms": 413.45,
+        "p99_ms": 413.45,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 10
+        },
+        "causes": {
+          "application_unavailable": 10
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 9,
+        "p50_ms": 369.32,
+        "p95_ms": 568.34,
+        "p99_ms": 568.34,
+        "success_p95_ms": 568.34,
+        "statuses": {
+          "200": 9
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 12,
+        "p50_ms": 68.94,
+        "p95_ms": 328.85,
+        "p99_ms": 328.85,
+        "success_p95_ms": 328.85,
+        "statuses": {
+          "200": 12
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 96354304,
+        "handles": 406,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 480
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 197
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 692,
+        "background": {
+          "active": 0,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 16,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 1000,
+      "seconds": 5.268,
+      "requests_per_second": 692.66,
+      "business": {
+        "n": 3649,
+        "p50_ms": 759.03,
+        "p95_ms": 2043.01,
+        "p99_ms": 2207.95,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 3560,
+          "0": 89
+        },
+        "causes": {
+          "application_unavailable": 3560,
+          "connection_refused": 89
+        },
+        "rejection_pct": 97.56,
+        "error_pct": 2.44
+      },
+      "health": {
+        "n": 35,
+        "p50_ms": 2.39,
+        "p95_ms": 822.34,
+        "p99_ms": 2393.19,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 35
+        },
+        "causes": {
+          "application_unavailable": 35
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 28,
+        "p50_ms": 8.53,
+        "p95_ms": 852.42,
+        "p99_ms": 1471.83,
+        "success_p95_ms": 852.42,
+        "statuses": {
+          "200": 28
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {},
+      "late_close_resets": 0,
+      "kind": "before",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 951,
+        "rss_bytes": 246087680,
+        "handles": 4835
+      },
+      "runtime": {},
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 19,
+        "errors": 1
+      },
+      "uploads": 35
+    },
+    {
+      "clients": 1000,
+      "seconds": 3.977,
+      "requests_per_second": 1021.85,
+      "business": {
+        "n": 4064,
+        "p50_ms": 527.85,
+        "p95_ms": 2164.98,
+        "p99_ms": 2558.38,
+        "success_p95_ms": 883.19,
+        "statuses": {
+          "0": 308,
+          "503": 3724,
+          "200": 32
+        },
+        "causes": {
+          "ConnectionAbortedError": 22,
+          "admission": 549,
+          "application_unavailable": 3175,
+          "connection_refused": 286
+        },
+        "rejection_pct": 91.63,
+        "error_pct": 7.58
+      },
+      "health": {
+        "n": 12,
+        "p50_ms": 30.97,
+        "p95_ms": 1105.51,
+        "p99_ms": 1105.51,
+        "success_p95_ms": null,
+        "statuses": {
+          "503": 12
+        },
+        "causes": {
+          "application_unavailable": 12
+        },
+        "rejection_pct": 100.0,
+        "error_pct": 0.0
+      },
+      "maintenance": {
+        "n": 9,
+        "p50_ms": 95.23,
+        "p95_ms": 1154.76,
+        "p99_ms": 1154.76,
+        "success_p95_ms": 1154.76,
+        "statuses": {
+          "200": 9
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "rescue": {
+        "n": 17,
+        "p50_ms": 18.75,
+        "p95_ms": 507.11,
+        "p99_ms": 507.11,
+        "success_p95_ms": 507.11,
+        "statuses": {
+          "200": 17
+        },
+        "causes": {},
+        "rejection_pct": 0.0,
+        "error_pct": 0.0
+      },
+      "late_close_resets": 0,
+      "kind": "after",
+      "scenario": "failure",
+      "db_bytes": 6164480,
+      "peaks": {
+        "python_threads": 38,
+        "rss_bytes": 90976256,
+        "handles": 405,
+        "queued_requests": 10,
+        "queued_jobs": 0,
+        "pending_headers": 128
+      },
+      "runtime": {
+        "lanes": {
+          "read": {
+            "active": 0,
+            "queued": 0,
+            "workers": 8,
+            "queue_limit": 8,
+            "peak": 16,
+            "rejected": 371
+          },
+          "write": {
+            "active": 0,
+            "queued": 0,
+            "workers": 4,
+            "queue_limit": 8,
+            "peak": 0,
+            "rejected": 0
+          },
+          "cpu": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 2,
+            "peak": 4,
+            "rejected": 178
+          },
+          "control": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 4,
+            "peak": 1,
+            "rejected": 0
+          },
+          "health": {
+            "active": 0,
+            "queued": 0,
+            "workers": 2,
+            "queue_limit": 8,
+            "peak": 1,
+            "rejected": 0
+          },
+          "upload": {
+            "active": 0,
+            "queued": 0,
+            "workers": 1,
+            "queue_limit": 1,
+            "peak": 0,
+            "rejected": 0
+          }
+        },
+        "pending_headers": 0,
+        "peak_headers": 128,
+        "rejected": 571,
+        "background": {
+          "active": 0,
+          "queued": 0,
+          "workers": 2,
+          "queue_limit": 8,
+          "peak": 2,
+          "rejected": 0
+        }
+      },
+      "model": {
+        "active": 0,
+        "peak": 10,
+        "calls": 19,
+        "errors": 1
+      },
+      "uploads": 35
+    }
+  ]
+}

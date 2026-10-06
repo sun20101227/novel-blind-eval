@@ -527,6 +527,10 @@ def recover():
         c.execute("UPDATE automation_inputs SET status='interrupted',message='服务重启或重新连接，请确认后续跑' WHERE status='running'")
 
 
+from .runtime import periodic
+
+
+@periodic
 def tick():
     """One serial unit; separately callable with fake Drive/model in tests."""
     from .updater import draining, state

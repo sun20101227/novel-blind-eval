@@ -107,6 +107,14 @@ REVEAL_DETAIL = env("REVEAL_DETAIL", "kind") if env("REVEAL_DETAIL", "kind") in 
 ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1
 RATE_LIMIT_PER_MIN = env_int("RATE_LIMIT_PER_MIN", 120)
+# Bounded HTTP admission. Reserved slots are for health and administrator maintenance.
+HTTP_MAX_WORKERS = max(4, min(64, env_int("HTTP_MAX_WORKERS", 8)))
+HTTP_RESERVED_WORKERS = max(1, min(4, env_int("HTTP_RESERVED_WORKERS", 2)))
+HTTP_QUEUE_LIMIT = max(16, min(256, env_int("HTTP_QUEUE_LIMIT", 128)))
+HTTP_REQUEST_TIMEOUT = max(5, min(60, env_int("HTTP_REQUEST_TIMEOUT", 30)))
+BACKGROUND_MAX_JOBS = max(1, min(4, env_int("BACKGROUND_MAX_JOBS", 2)))
+BACKGROUND_QUEUE_LIMIT = max(0, min(16, env_int("BACKGROUND_QUEUE_LIMIT", 8)))
+BACKGROUND_MAX_ARTICLES = max(1, min(2000, env_int("BACKGROUND_MAX_ARTICLES", 500)))
 SUBMIT_LIMIT_PER_DAY = env_int("SUBMIT_LIMIT_PER_DAY", 5)
 MAX_BODY = 1_000_000
 BACKUP_EVERY_HOURS = env_float("BACKUP_EVERY_HOURS", 0)    # 默认关闭；Drive 定期备份尚未开放

@@ -10,6 +10,17 @@ import urllib.request
 from pathlib import Path
 
 
+def limit_child(process, mebibytes):
+    """Linux child-only ceiling; leave supervisor address space independent."""
+    if not mebibytes:
+        return
+    if sys.platform != 'linux' or mebibytes < 256:
+        raise ValueError('NOVEL_CHILD_MEMORY_MIB 仅支持 Linux，最少 256 MiB')
+    import resource
+    ceiling = mebibytes * 1024 * 1024
+    resource.prlimit(process.pid, resource.RLIMIT_AS, (ceiling, ceiling))
+
+
 def main():
     root = Path(__file__).resolve().parent
     os.environ.setdefault("UPDATES_DIR", str(root / ".updates"))
@@ -43,6 +54,14 @@ def main():
         import fcntl
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     proc = None
+    rescue = None
+    rescue_port = config.env_int('RESCUE_PORT', 0)
+    if rescue_port:
+        from novel_blind_eval.rescue import Service
+        control = Path(os.environ.get('NOVEL_RUNTIME_CONTROL', str(updater.directory() / 'control')))
+        rescue = Service(control, root, updater, rescue_port)
+        os.environ['NOVEL_RUNTIME_CONTROL'] = str(control.resolve())
+        print(f'独立救援监听 127.0.0.1:{rescue_port}，令牌文件位于配置的 control/token', flush=True)
     try:
         while True:
             current = updater.state()
@@ -56,6 +75,14 @@ def main():
             if current.get("recover_backup"):
                 env["NOVEL_BLIND_EVAL_RECOVER_BACKUP"] = current["recover_backup"]
             proc = subprocess.Popen([sys.executable, "-B", str(target / "run.py"), *sys.argv[1:]], cwd=target, env=env)
+            try:
+                limit_child(proc, config.env_int('NOVEL_CHILD_MEMORY_MIB', 0))
+            except Exception:
+                proc.terminate()
+                proc.wait(timeout=10)
+                raise
+            if rescue:
+                rescue.attach(proc, boot_id)
             if current.get("pending"):
                 healthy = False
                 deadline = time.monotonic() + 180
@@ -97,8 +124,17 @@ def main():
                     except (OSError, ValueError):
                         pass
                     time.sleep(2)
-            result = proc.wait()
-            if result == 0:
+            if rescue:
+                while True:
+                    rescue.poll()
+                    try:
+                        result = proc.wait(timeout=.25)
+                        break
+                    except subprocess.TimeoutExpired:
+                        pass
+            else:
+                result = proc.wait()
+            if result == 0 and not rescue:
                 return
             time.sleep(1)
     except KeyboardInterrupt:
@@ -106,6 +142,8 @@ def main():
             proc.terminate()
             proc.wait(timeout=10)
     finally:
+        if rescue:
+            rescue.close()
         lock.close()
 
 

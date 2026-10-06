@@ -9,6 +9,7 @@ import hashlib
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
+from .runtime import limited_futures
 from pathlib import Path
 
 from . import config, db, llm, textutil, logs
@@ -143,8 +144,8 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, rep
         return title
 
     ok = 0
-    with ThreadPoolExecutor(max(1, config.LLM_CONCURRENCY)) as ex:
-        for i, fut in zip(pick, [ex.submit(one, i) for i in pick]):
+    with ThreadPoolExecutor(max(1, min(10, config.LLM_CONCURRENCY))) as ex:
+        for i, fut in zip(pick, limited_futures(ex, one, pick, max(1, min(10, config.LLM_CONCURRENCY)))):
             try:
                 log(f"  ✓ {fut.result()}")
                 ok += 1
@@ -207,8 +208,8 @@ def fill_bibles(paths, force=False, log=print):
                 c.execute("UPDATE premises SET bible=? WHERE id=?", (card, p["id"]))
             return chs[i][0]
 
-        with ThreadPoolExecutor(max(1, config.LLM_CONCURRENCY)) as ex:
-            for p, fut in zip(todo, [ex.submit(one, p) for p in todo]):
+        with ThreadPoolExecutor(max(1, min(10, config.LLM_CONCURRENCY))) as ex:
+            for p, fut in zip(todo, limited_futures(ex, one, todo, max(1, min(10, config.LLM_CONCURRENCY)))):
                 try:
                     log(f"  ✓ {fut.result()}")
                     done += 1

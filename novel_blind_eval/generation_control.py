@@ -30,6 +30,9 @@ def context(job_id=None, run_id=None, window_id=None):
 
 
 def check(c, *, quota=True):
+    from .runtime import paused
+    if paused():
+        raise Paused('管理员已暂停后台任务；已保存步骤可恢复')
     from .updater import draining
     if draining.is_set():
         raise Paused("正在更新程序，已保存步骤将在启动检查成功后恢复")
@@ -46,6 +49,9 @@ def check(c, *, quota=True):
 
 
 def guard(*, confirmed=False):
+    from .runtime import paused
+    if paused():
+        raise Paused('管理员已暂停后台任务；已保存步骤可恢复')
     from .updater import draining
     if draining.is_set():
         raise Paused("正在更新程序，暂停启动新的模型请求")

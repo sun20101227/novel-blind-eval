@@ -9,6 +9,7 @@ from collections import deque
 from contextlib import contextmanager
 
 from . import config, credentials, db, model_transport as transport
+from .runtime import Pool, Busy, paused
 
 DEFAULT_URL = "https://api.yachiyo8000.cn"
 SCHEMA = """
@@ -35,6 +36,7 @@ _slots = threading.Condition()
 _inflight = 0
 _waiting = deque()
 _routing = threading.local()
+_discovery_pool = Pool(2, 4, 'model-discovery')
 
 
 def encode(value):
@@ -47,6 +49,8 @@ def slot():
     from . import generation_control as control
     ticket = object()
     with _slots:
+        if len(_waiting) >= 64:
+            raise Busy('模型等待队列已满，请稍后重试')
         _waiting.append(ticket)
     acquired = False
     try:
@@ -235,9 +239,12 @@ def discover(gid):
 
 
 def start_discovery(gid):
+    if paused():
+        raise Busy('管理员已暂停后台任务')
     with _discover_lock:
         if gid in _discovering:
             return
+        lease = _discovery_pool.reserve()
         _discovering.add(gid)
     def run():
         try:
@@ -249,7 +256,12 @@ def start_discovery(gid):
         finally:
             with _discover_lock:
                 _discovering.discard(gid)
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        _discovery_pool.run(lease, run)
+    except BaseException:
+        with _discover_lock:
+            _discovering.discard(gid)
+        raise
 
 
 def parameters(data):
