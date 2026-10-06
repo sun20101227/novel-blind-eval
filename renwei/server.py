@@ -24,6 +24,8 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
 PAGES = {"/": "arena.html", "/try": "try.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
 
 _rate = defaultdict(list)
+_action_rate = defaultdict(list)
+_trial_slots = threading.BoundedSemaphore(max(1, config.TRIAL_CONCURRENCY))
 
 
 class ApiError(Exception):
@@ -60,6 +62,12 @@ def read_seconds(b, iss):
 class Handler(BaseHTTPRequestHandler):
     server_version = "renwei-arena"
 
+    def setup(self):
+        super().setup()
+        # 不让慢速或断开的请求永久占住 ThreadingHTTPServer 的一个线程；
+        # 模型调用有自己的 LLM_TIMEOUT，不依赖这个连接超时。
+        self.connection.settimeout(60)
+
     # ------------------------------------------------------------ 基础
     def log_message(self, fmt, *args):
         pass                                    # 自带的访问日志不要；要记请求就开 ACCESS_LOG，见 dispatch
@@ -83,20 +91,44 @@ class Handler(BaseHTTPRequestHandler):
                 _rate.pop(k, None)
         return len(q) <= config.RATE_LIMIT_PER_MIN
 
+    def action_rate_ok(self, action, limit):
+        """给会消耗模型额度或磁盘空间的动作单独限速；普通页面请求仍使用 rate_ok。"""
+        key, now = (action, self.client_ip()), time.time()
+        q = [x for x in _action_rate[key] if now - x < 60]
+        q.append(now)
+        _action_rate[key] = q
+        if len(_action_rate) > 5000:
+            for k, values in list(_action_rate.items()):
+                if not values or now - values[-1] >= 60:
+                    _action_rate.pop(k, None)
+        return len(q) <= limit
+
+    def security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https":
+            self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
     def send_json(self, obj, status=200, extra_headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.security_headers()
         for k, v in (extra_headers or []):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        need(n <= config.MAX_BODY, "内容太大", 413)
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            raise ApiError(400, "格式不对") from None
+        need(0 <= n <= config.MAX_BODY, "内容太大", 413)
         if not n:
             return {}
         try:
@@ -178,6 +210,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-cache")
+        self.security_headers()
         self.end_headers()
         self.wfile.write(data)
 
@@ -233,6 +266,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_trial(self, c, parts, q):
         need(llm.enabled(), "试用调教暂时还没配置模型，请稍后再试", 503)
+        need(self.action_rate_ok("trial", max(1, config.TRIAL_RATE_PER_MIN)),
+             "试用请求太频繁了，请稍后再试", 429)
         pid = self.participant(c)
         b = self.body()
         source = textutil.normalize(textutil.clean(b.get("source") or ""))
@@ -243,12 +278,16 @@ class Handler(BaseHTTPRequestHandler):
         reward = growth.reward(c, pid)
         need(reward["trial_count_today"] < config.TRIAL_LIMIT_PER_DAY,
              "今天的试用次数已用完，参与人工评价或上传授权内容后可以继续体验", 429)
+        if not _trial_slots.acquire(blocking=False):
+            raise ApiError(429, "当前试用人数较多，请稍后再试")
         try:
             output = growth.transform(source, clip(b.get("genre"), 40))
         except llm.Blocked:
             raise ApiError(422, "这段内容被模型的内容审核拦下了，请换一段再试") from None
         except llm.LLMError as e:
             raise ApiError(502, str(e)) from e
+        finally:
+            _trial_slots.release()
         trial_id = uuid.uuid4().hex
         # 未勾选时不保存原文，只保留结果，方便解锁后查看；保存输入必须是明确选择。
         saved_source = source if b.get("save_input") is True else ""
@@ -271,6 +310,7 @@ class Handler(BaseHTTPRequestHandler):
                 "algorithm": growth.algorithm_card(), "reward": reward, "created_at": r["created_at"]}
 
     def api_contribution(self, c, parts, q):
+        need(self.action_rate_ok("contribution", 6), "上传请求太频繁了，请稍后再试", 429)
         pid = self.participant(c)
         b = self.body()
         title, genre = clip(b.get("title"), 80), clip(b.get("genre"), 40)
@@ -281,6 +321,10 @@ class Handler(BaseHTTPRequestHandler):
              f"上传内容最多 {config.TRIAL_UPLOAD_MAX_CHARS} 字")
         need(b.get("rights_confirmed") is True,
              "请确认这是你创作的内容，或你已经获得了使用和评测授权")
+        today = c.execute("SELECT COUNT(*) n FROM contributions WHERE participant_id=? AND status!='rejected' AND created_at>=?",
+                          (pid, db.now()[:10])).fetchone()["n"]
+        need(today < config.TRIAL_CONTRIBUTION_LIMIT_PER_DAY,
+             "今天已经提交过贡献了，请等待审核后再来", 429)
         with db.tx(c):
             cid = c.execute("INSERT INTO contributions(participant_id,title,genre,content,rights_confirmed,status,created_at) "
                             "VALUES(?,?,?,?,1,'pending',?)",
@@ -302,6 +346,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_next(self, c, parts, q):
         pid = self.participant(c)
+        outstanding = c.execute(
+            "SELECT i.id, i.text_a, t.content, t.premise_id FROM issues i JOIN texts t ON t.id=i.text_a "
+            "JOIN variants v ON v.id=t.variant_id WHERE i.participant_id=? AND i.mode='judge' AND i.used_at IS NULL "
+            "AND t.active=1 AND t.archived=0 AND " + db.pool(c) + " ORDER BY i.id DESC LIMIT 1", (pid,)).fetchone()
+        if outstanding and outstanding["text_a"] not in db.revealed_texts(c, pid):
+            where = "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND " + \
+                    "t.id NOT IN (SELECT text_id FROM judgments WHERE participant_id=:pid)"
+            remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id " + where,
+                                  {"pid": pid}).fetchone()["n"]
+            return {"text": {"id": outstanding["text_a"], "content": outstanding["content"],
+                              "premise_id": outstanding["premise_id"]}, "remaining": remaining}
+        if outstanding:
+            with db.tx(c):
+                c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), outstanding["id"]))
+            outstanding = None
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
         # 打过分的不再发；擂台里揭晓过的也不发（否则读者已经知道答案）
@@ -309,7 +368,7 @@ class Handler(BaseHTTPRequestHandler):
         if config.ARENA_REVEAL:
             unseen += (" AND t.id NOT IN (SELECT text_a FROM battles WHERE participant_id=:pid)"
                        " AND t.id NOT IN (SELECT text_b FROM battles WHERE participant_id=:pid)")
-        where = "WHERE t.active=1 AND " + db.pool(c) + " AND " + unseen
+        where = "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND " + unseen
         cands = c.execute(
             "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
             "FROM texts t JOIN variants v ON v.id=t.variant_id " + where +
@@ -428,9 +487,17 @@ class Handler(BaseHTTPRequestHandler):
         contributions = [] if only_retired else [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT id, participant_id, title, genre, content, rights_confirmed, status, created_at "
             "FROM contributions ORDER BY id").fetchall())]
-        # 设定卡是从原书整理出来的，和前文一样只放进完整数据，不公开
-        return dict(premises=db.rows(c.execute("SELECT id,text,genre,beats,source,target_chars" + ("" if only_retired else ",bible") +
-                                               " FROM premises").fetchall()),
+        # 公开导出只带已经公开文章所属的情境；否则 active 情境的剧情要点会被提前泄露。
+        premise_ids = sorted({t["premise_id"] for t in texts if t.get("premise_id") is not None})
+        premise_sql = "SELECT id,text,genre,beats,source,target_chars" + ("" if only_retired else ",bible") + " FROM premises"
+        premise_args = ()
+        if only_retired:
+            if premise_ids:
+                premise_sql += " WHERE id IN (" + ",".join("?" for _ in premise_ids) + ")"
+                premise_args = tuple(premise_ids)
+            else:
+                premise_sql += " WHERE 0"
+        return dict(premises=db.rows(c.execute(premise_sql, premise_args).fetchall()),
                     variants=db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id "
                                                "FROM variants WHERE status='approved'").fetchall()),
                     texts=texts, judgments=js, highlights=hs, battles=bs, skips=sk,
@@ -444,15 +511,31 @@ class Handler(BaseHTTPRequestHandler):
                          "UNION ALL SELECT premise_id, created_at FROM skips WHERE participant_id=:p) "
                          "ORDER BY created_at DESC LIMIT 1", {"p": pid}).fetchone()
         played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
-        got = arena.pick(c, pid, last["premise_id"] if last else None)
+        outstanding = c.execute(
+            "SELECT i.text_a, i.text_b, ta.premise_id, ta.content AS a_content, tb.content AS b_content "
+            "FROM issues i JOIN texts ta ON ta.id=i.text_a JOIN texts tb ON tb.id=i.text_b "
+            "JOIN variants va ON va.id=ta.variant_id JOIN variants vb ON vb.id=tb.variant_id "
+            "WHERE i.participant_id=? AND i.mode='battle' AND i.used_at IS NULL "
+            "AND ta.active=1 AND tb.active=1 AND ta.archived=0 AND tb.archived=0 "
+            "AND " + db.pool(c, "va") + " AND " + db.pool(c, "vb") + " ORDER BY i.id DESC LIMIT 1", (pid,)).fetchone()
+        if outstanding and ({outstanding["text_a"], outstanding["text_b"]} & db.revealed_texts(c, pid)):
+            with db.tx(c):
+                c.execute("UPDATE issues SET used_at=? WHERE participant_id=? AND mode='battle' AND text_a=? AND text_b=? AND used_at IS NULL",
+                          (db.now(), pid, outstanding["text_a"], outstanding["text_b"]))
+            outstanding = None
+        got = (outstanding["premise_id"], outstanding["text_a"], outstanding["text_b"]) if outstanding else \
+              arena.pick(c, pid, last["premise_id"] if last else None)
         if not got:
             return {"done": True, "played": played}
         prem_id, x, y = got
-        if random.random() < 0.5:                       # 左右随机，位置偏差在排行榜里单独统计
+        if not outstanding and random.random() < 0.5:   # 新题左右随机，位置偏差在排行榜里单独统计
             x, y = y, x
-        with db.tx(c):
-            db.issue(c, pid, "battle", x, y)
-        t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
+        if outstanding:
+            t = {x: outstanding["a_content"], y: outstanding["b_content"]}
+        else:
+            with db.tx(c):
+                db.issue(c, pid, "battle", x, y)
+            t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
         p = c.execute("SELECT text, context FROM premises WHERE id=?", (prem_id,)).fetchone()
         # 给读者看的情境：续写情境给前文末尾，普通情境给一句话设定。两篇共享，不泄露谁是谁
         intro = textutil.tail_chars(p["context"], 400) if p["context"] else p["text"]
@@ -627,6 +710,15 @@ class Handler(BaseHTTPRequestHandler):
             fields = variant_fields(b)
             if "name" in fields:
                 fields["name"] = fields["name"] or "未命名"
+            behavior = {"system_prompt", "pre_steps", "final_prefix", "post_steps", "model", "base_url"}
+            current = c.execute("SELECT status, kind, system_prompt, pre_steps, final_prefix, post_steps, model, base_url "
+                                "FROM variants WHERE id=?", (int(parts[1]),)).fetchone()
+            need(current, "写法不存在", 404)
+            changed_behavior = any(str(fields[k]) != str(current[k] or "") for k in behavior.intersection(fields))
+            if current["status"] == "approved" and changed_behavior:
+                n_texts = c.execute("SELECT COUNT(*) n FROM texts WHERE variant_id=? AND archived=0", (int(parts[1]),)).fetchone()["n"]
+                need(not n_texts,
+                     "这种写法已经有文章或历史结果，不能直接改提示词或模型；请复制为新写法再修改", 409)
             if fields:
                 with db.tx(c):
                     c.execute(f"UPDATE variants SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), int(parts[1])))

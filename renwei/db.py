@@ -154,6 +154,7 @@ CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
 CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
 CREATE INDEX IF NOT EXISTS ix_h_text ON highlights(text_id);
+CREATE INDEX IF NOT EXISTS ix_i_open ON issues(participant_id, mode, used_at);
 -- 公开试用：输出存下来，用户完成权益条件后可以查看完整结果；原文只有明确同意改进时才保存。
 CREATE TABLE IF NOT EXISTS trial_runs(
   id TEXT PRIMARY KEY,

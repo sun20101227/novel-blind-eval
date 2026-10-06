@@ -131,6 +131,8 @@ class FlowTest(unittest.TestCase):
         for p in ("/", "/try", "/results", "/submit", "/admin", "/about", "/static/app.css"):
             with urllib.request.urlopen(self.base + p) as r:
                 self.assertEqual(r.status, 200)
+                self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
+                self.assertEqual(r.headers.get("X-Frame-Options"), "DENY")
         s, cfg = c.call("GET", "/api/config")
         self.assertEqual(s, 200)
         self.assertTrue(cfg["llm"])
@@ -159,6 +161,19 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(s, 409)                          # 同一篇不能打两次分
         with db.connect() as conn:
             self.assertEqual(conn.execute("SELECT COUNT(*) n FROM highlights").fetchone()["n"], 4)  # 不在原文里的划线被丢掉
+
+    def test_2b_repeated_next_returns_one_outstanding_issue(self):
+        c = Client(self.base)
+        s, first = c.call("GET", "/api/next")
+        self.assertEqual(s, 200)
+        s, again = c.call("GET", "/api/next")
+        self.assertEqual(s, 200)
+        self.assertEqual(again["text"]["id"], first["text"]["id"])
+        s, _ = c.call("POST", "/api/judge", {"text_id": first["text"]["id"], "human": 0, "read": 0})
+        self.assertEqual(s, 200)
+        s, after = c.call("GET", "/api/next")
+        self.assertEqual(s, 200)
+        self.assertNotEqual(after.get("text", {}).get("id"), first["text"]["id"])
 
     def test_3_submit_approve_generate(self):
         c = Client(self.base)
@@ -218,9 +233,12 @@ class FlowTest(unittest.TestCase):
         c.call("POST", f"/api/admin/texts/{t['texts'][0]['id']}/active", {"active": 0}, admin=True)
         s, pub = c.call("GET", "/api/export")
         self.assertEqual(len(pub["texts"]), 1)
+        self.assertEqual({p["id"] for p in pub["premises"]}, {pub["texts"][0]["premise_id"]})
         self.assertTrue(all(len(j["participant_id"]) == 12 for j in pub["judgments"]))
         s, h = c.call("GET", f"/api/variants/{vid}/highlights")
         self.assertEqual(s, 200)
+        s, _ = c.call("PUT", f"/api/admin/variants/{vid}", {"system_prompt": "不能覆盖旧结果"}, admin=True)
+        self.assertEqual(s, 409)
 
     def test_6_blocked_generation(self):
         c = Client(self.base)
@@ -919,6 +937,8 @@ class FlowTest(unittest.TestCase):
         self.assertTrue(any(x["id"] == uploaded["id"] and x["status"] == "pending" for x in items["items"]))
         s, _ = c.call("POST", f"/api/admin/contributions/{uploaded['id']}", {"status": "accepted"}, admin=True)
         self.assertEqual(s, 200)
+        s, limited = u.call("POST", "/api/contributions", {"content": CHAPTER, "rights_confirmed": True})
+        self.assertEqual(s, 429, limited)
         s, public = c.call("GET", "/api/export")
         self.assertEqual(s, 200)
         self.assertEqual(public["contributions"], [])

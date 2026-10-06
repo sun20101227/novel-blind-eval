@@ -301,7 +301,7 @@ def pick(c, pid, last_premise=None, rng=random):
     """给这位读者挑下一场对战。返回 (premise_id, text_x, text_y) 或 None。"""
     texts = c.execute(
         "SELECT t.id, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.active=1 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
+        "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
     mine = c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)).fetchall()
     skipped = c.execute("SELECT text_a, text_b, premise_id, reason FROM skips WHERE participant_id=?", (pid,)).fetchall()
     # 跳过的这一对不再发；跳过的文章没揭晓，还能和别的文章配对，只是尽量先发新的
