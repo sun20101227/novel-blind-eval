@@ -16,6 +16,7 @@ async function fixture({seen = false, done = false} = {}) {
       hidden: true, disabled: false, value: '', dataset: {}, textContent: '', innerHTML: '', handlers: {},
       classList: {remove() {}, toggle() {}},
       setAttribute(k, v) {this[k] = v;}, addEventListener(k, fn) {this.handlers[k] = fn;},
+      focus() {this.focused = true;},
     });
     return elements.get(key);
   }
@@ -102,7 +103,10 @@ test('failed generation keeps the fragment and unlocks retry and mode selection'
 
 test('skip and expired vote return to setup with no stale keyboard vote or reveal state', async()=>{
   const f=await fixture();f.mode('human_ai');await f.generate();
-  f.$('#skipReason').value='没读完';await f.click('#skip');
+  f.click('#skip');assert.equal(f.$('#skipMenu').hidden,false);
+  await f.click('#skipMenu',{target:{closest:()=>({dataset:{reason:'没读完'}})}});
+  assert.equal(f.$('#skipMenu').hidden,true);
+  assert.equal(f.calls.find(c=>c.path==='/api/battle/skip').options.body.reason,'没读完');
   assert.equal(f.$('#intro').hidden,false);
   const n=f.calls.length;
   f.handlers.keydown({key:'Enter',target:{tagName:'BODY'},preventDefault(){}});
@@ -111,4 +115,28 @@ test('skip and expired vote return to setup with no stale keyboard vote or revea
   await f.click('#submit');assert.equal(f.$('#intro').hidden,false);
   f.failVote(null);await f.generate();f.choose();await f.click('#submit');
   assert.equal(f.$('#revealBox').hidden,false);
+});
+
+test('Enter on arena controls does not submit a vote; reading shortcut still does', async()=>{
+  const f=await fixture();f.mode('human_ai');await f.generate();f.choose();
+  for(const tagName of ['BUTTON','A','SUMMARY']){
+    f.handlers.keydown({key:'Enter',target:{tagName},preventDefault(){assert.fail('native activation was blocked');}});
+  }
+  assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,0);
+  f.handlers.keydown({key:'Enter',target:{tagName:'BODY'},preventDefault(){}});
+  await settle();
+  assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,1);
+});
+
+test('skip menu focuses its reasons and Escape closes it without voting', async()=>{
+  const f=await fixture();f.mode('human_ai');await f.generate();f.choose();
+  f.click('#skip');
+  assert.equal(f.$('#skipMenu [data-reason]').focused,true);
+  assert.equal(f.$('#skip')['aria-expanded'],'true');
+  f.handlers.keydown({key:'Enter',target:{tagName:'BUTTON'},preventDefault(){assert.fail('reason activation was blocked');}});
+  f.handlers.keydown({key:'Escape',target:{tagName:'BUTTON'},preventDefault(){}});
+  assert.equal(f.$('#skipMenu').hidden,true);
+  assert.equal(f.$('#skip').focused,true);
+  assert.equal(f.$('#skip')['aria-expanded'],'false');
+  assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,0);
 });

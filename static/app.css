@@ -105,6 +105,25 @@ body{padding-left:232px}
 .sidebar-foot strong{font-weight:500;color:var(--ink);display:block;font-size:12px}
 .preview-banner{font-size:11px;color:var(--muted);text-align:center;border-bottom:1px solid var(--rule);padding:6px 12px}
 .menu-toggle{display:none}
+/* Desktop sidebar can fold into an icon rail; the toggle sits on the sidebar edge. */
+.sidebar-toggle{position:absolute;top:30px;right:-12px;z-index:1;width:24px;height:24px;padding:0;display:grid;place-items:center;border:1px solid var(--rule);border-radius:50%;background:var(--sheet);color:var(--muted);box-shadow:0 1px 4px #0000000d}
+.sidebar-toggle svg{width:14px;height:14px;transition:rotate 200ms var(--motion-ease)}
+.sidebar-toggle:hover{color:var(--ink);border-color:var(--muted)}
+.nav a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:1001px){
+ html.sidebar-anim body,html.sidebar-anim .top,html.sidebar-anim body .bar{transition:padding-left 200ms var(--motion-ease),width 200ms var(--motion-ease),left 200ms var(--motion-ease)}
+ html.sidebar-collapsed body{padding-left:64px}
+ html.sidebar-collapsed .top{width:64px}
+ html.sidebar-collapsed .top .in{padding:26px 10px 18px}
+ html.sidebar-collapsed .brand{justify-content:center;margin-bottom:25px}
+ html.sidebar-collapsed .brand span,html.sidebar-collapsed .nav a span,html.sidebar-collapsed .workspace-label,html.sidebar-collapsed .account-nav,html.sidebar-collapsed .sidebar-foot{display:none}
+ html.sidebar-collapsed .nav-label{font-size:0;padding:0;margin:12px 8px;border-top:1px solid var(--rule)}
+ html.sidebar-collapsed .nav a{justify-content:center;padding:8px 0}
+ html.sidebar-collapsed .sidebar-toggle svg{rotate:180deg}
+ html.sidebar-collapsed body .bar{left:64px}
+ html.sidebar-collapsed .skip-link{left:82px}
+}
+@media(prefers-reduced-motion:reduce){html.sidebar-anim body,html.sidebar-anim .top,html.sidebar-anim body .bar,.sidebar-toggle svg{transition:none}}
 .page-loading::after{content:"";position:fixed;top:0;left:0;width:100%;height:3px;background:var(--accent);z-index:100;pointer-events:none}
 .wrap{max-width:1056px;padding:48px 48px 64px}
 body .arena{padding:32px 36px 190px}
@@ -153,6 +172,7 @@ html[data-input=keyboard] button:active{transform:none}html[data-input=keyboard]
 @media(max-width:1000px){
  body{padding-left:0;padding-top:64px}.top{inset:0 0 auto;width:auto;height:64px;border-right:0;border-bottom:1px solid var(--rule)}
  .top .in{padding:0 20px;overflow:visible;flex-direction:row;align-items:center;gap:15px}.brand{font-size:22px;flex:0 1 auto}.workspace-label,.sidebar-foot{display:none}
+ .sidebar-toggle{display:none}
  .menu-toggle{display:block;flex:none;margin-left:auto;border:1px solid var(--rule);background:transparent;border-radius:8px;padding:5px 11px;font-size:13px}
  .sidebar-nav{display:none;position:absolute;left:0;right:0;top:100%;padding:10px 20px 20px;background:var(--sidebar);border-bottom:1px solid var(--rule);max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);overflow-y:auto;overscroll-behavior:contain}
  .top.menu-open .sidebar-nav{display:flex}.nav{flex:none;overflow:visible}.nav-label{padding-top:12px}.wrap{padding:32px 24px 48px}body .bar{left:0}.skip-link{left:12px}
