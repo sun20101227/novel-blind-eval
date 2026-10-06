@@ -24,12 +24,14 @@ def models(endpoint):
 
 
 def start(endpoint):
+    from .generation_control import guard
+    guard()
     stream = config.LLM_STREAM
     fingerprint = hashlib.sha256(json.dumps([endpoint, stream], sort_keys=True).encode()).hexdigest()
     with _lock:
         now = time.monotonic()
         for key in list(_tasks):
-            if now - _tasks[key]['created'] > 600:
+            if _tasks[key]['status'] != 'running' and now - _tasks[key]['created'] > 600:
                 del _tasks[key]
         for key, task in _tasks.items():
             if task['fingerprint'] == fingerprint and task['status'] == 'running':
@@ -37,7 +39,7 @@ def start(endpoint):
         if sum(t['status'] == 'running' for t in _tasks.values()) >= 2:
             raise ValueError('已有模型连接测试在进行，请稍后重试')
         if len(_tasks) >= 32:
-            del _tasks[next(iter(_tasks))]
+            del _tasks[next(k for k, t in _tasks.items() if t['status'] != 'running')]
         key = secrets.token_urlsafe(18)
         _tasks[key] = dict(created=now, fingerprint=fingerprint, status='running', message='正在等待模型响应…')
 
@@ -51,7 +53,12 @@ def start(endpoint):
         with _lock:
             if key in _tasks:
                 _tasks[key].update(result)
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except BaseException:
+        with _lock:
+            _tasks.pop(key, None)
+        raise
     return get(key)
 
 

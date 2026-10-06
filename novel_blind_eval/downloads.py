@@ -165,6 +165,10 @@ def recover():
         c.execute("UPDATE download_jobs SET status='interrupted',message='服务重启或重新连接，请检查小说库后重试',updated_at=? WHERE status='running'", (db.now(),))
 
 
+from .runtime import periodic
+
+
+@periodic
 def tick():
     if config.STORAGE_BACKEND != 'drive' or not _tick_lock.acquire(blocking=False):
         return False

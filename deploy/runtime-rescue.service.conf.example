@@ -1,0 +1,8 @@
+# systemctl edit novel-blind-eval, after updating the stable launcher (see docs/RUNTIME_RESCUE.md).
+# Linux only; values are a starting point, not a production sizing guarantee.
+[Service]
+Environment=RESCUE_PORT=9001
+Environment=NOVEL_RUNTIME_CONTROL=/var/lib/novel-blind-eval-releases/control
+Environment=NOVEL_CHILD_MEMORY_MIB=2048
+StateDirectoryMode=0700
+LimitCORE=0

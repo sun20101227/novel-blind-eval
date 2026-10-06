@@ -9,6 +9,23 @@ from . import cloud, cloud_books, db, llm, models, novel, logs
 
 
 def start(file_id, count=20, genre='', request=None):
+    from .runtime import background
+    from .generation_control import guard
+    guard()
+    lease = background().reserve()
+    task = False
+    try:
+        cloud.store.begin_task()
+        task = True
+        return _start(file_id, count, genre, request, lease)
+    except BaseException:
+        lease.close()
+        if task:
+            cloud.store.end_task()
+        raise
+
+
+def _start(file_id, count, genre, request, lease):
     from .generation_control import guard
     guard()
     models.require(1 <= count <= 200, '每次导入 1 到 200 章')
@@ -19,7 +36,6 @@ def start(file_id, count=20, genre='', request=None):
         models.require(not c.execute("SELECT 1 FROM jobs WHERE variant_id IS NULL AND status='running'").fetchone(), '已有导入任务正在运行')
         jid = c.execute("INSERT INTO jobs(status,total,request,message,created_at,updated_at) VALUES('running',?,?,?, ?,?)",
                         (count, models.encode(specification), '正在读取云盘原文件', db.now(), db.now())).lastrowid
-    cloud.store.begin_task()
     def run():
         try:
             name, raw = cloud_books.read(file_id)
@@ -68,7 +84,7 @@ def start(file_id, count=20, genre='', request=None):
         finally:
             cloud.store.end_task()
     try:
-        threading.Thread(target=run, daemon=True).start()
+        lease.pool.run(lease, run)
     except BaseException:
         cloud.store.end_task()
         with db.connect() as c:

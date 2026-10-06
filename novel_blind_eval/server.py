@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
 from . import arena, auth, config, db, integrations, llm, stats, textutil, logs
+from .runtime import BoundedHTTPServer, Busy
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
@@ -96,6 +97,10 @@ def read_seconds(b, iss):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "novel-blind-eval"
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(config.HTTP_REQUEST_TIMEOUT)
 
     # ------------------------------------------------------------ 基础
     def log_message(self, fmt, *args):
@@ -322,7 +327,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.token_admin()
             if path == "/api/health" and method == "GET":
                 ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
-                return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID), "code_sha256": CODE_SHA256, "protocol": 1}, 200 if ready else 503)
+                runtime = self.server.runtime_metrics() if hasattr(self.server, "runtime_metrics") else {}
+                return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID),
+                                       "code_sha256": CODE_SHA256, "protocol": 1, "runtime": runtime}, 200 if ready else 503)
             if path == "/api/oauth/callback" and method == "GET":
                 return self.oauth_callback(parse_qs(url.query))
             if method == "GET":
@@ -503,6 +510,8 @@ class Handler(BaseHTTPRequestHandler):
                 out = out.run()
             headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
             self.send_json(out, extra_headers=headers)
+        except Busy as e:
+            self.send_json({"error": str(e)}, 503, [("Retry-After", "1")])
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
         except automation.Error as e:
@@ -1504,7 +1513,8 @@ def _auto_backup():
         if config.STORAGE_BACKEND == "drive" or config.BACKUP_EVERY_HOURS <= 0 or time.monotonic() - previous < config.BACKUP_EVERY_HOURS * 3600:
             continue
         try:
-            db.backup("auto")
+            from .runtime import periodic
+            periodic(db.backup)("auto")
             previous = time.monotonic()
         except Exception as e:  # noqa: BLE001
             pass  # 云盘状态通过系统页面显示，不向日志写入业务内容。
@@ -1514,7 +1524,11 @@ def serve():
     logs.setup()
     if config.STORAGE_BACKEND == "local":
         db.init()
-    httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)
+    httpd = BoundedHTTPServer((config.HOST, config.PORT), Handler,
+                              limits={'read': (config.HTTP_MAX_WORKERS, 8), 'write': (4, 8),
+                                      'cpu': (2, 2), 'control': (2, 4),
+                                      'health': (config.HTTP_RESERVED_WORKERS, 8), 'upload': (1, 1)},
+                              pending_limit=config.HTTP_QUEUE_LIMIT)
     print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
     if config.ADMIN_TOKEN_GENERATED:
         print(f"首次管理口令：{config.ADMIN_TOKEN}（请保管，并在系统设置中更换）")
@@ -1528,7 +1542,12 @@ def serve():
     automation.start_worker()
     from . import downloads
     downloads.start_worker()
+    from .runtime import Monitor
+    monitor = Monitor(httpd)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        monitor.close()
+        httpd.server_close()

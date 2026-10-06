@@ -209,6 +209,10 @@ def run_window(wid):
     return launched
 
 
+from .runtime import periodic
+
+
+@periodic
 def tick(now=None):
     from .updater import draining, state
     if draining.is_set() or state().get('pending'):
@@ -268,7 +272,9 @@ def start():
                         continue
                 if not recovered:
                     from .generation_control import recover
-                    recover()
+                    if periodic(recover)() is False:
+                        time.sleep(1)
+                        continue
                     recovered = True
                 tick()
             except Exception:
