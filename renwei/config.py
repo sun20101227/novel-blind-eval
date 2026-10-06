@@ -45,6 +45,7 @@ def _path(p):
 
 
 SITE_NAME = env("SITE_NAME", "人味擂台")
+PUBLIC_URL = env('PUBLIC_URL', '')
 HOST = env("HOST", "0.0.0.0")
 PORT = env_int("PORT", 8000)
 

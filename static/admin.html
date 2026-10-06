@@ -40,8 +40,8 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
     <label class="f"><span>④ 写完后的修改（最多 2 步；用 {draft} 表示初稿）</span>
       <textarea class="vPost vstep" rows="3"></textarea><textarea class="vPost vstep" rows="3"></textarea></label>
     <div class="row">
-      <label class="f"><span>模型（空着 = 用 .env 里的）</span><input type="text" id="vModel" maxlength="100"></label>
-      <label class="f"><span>模型接口地址（空着 = 用 .env 里的）</span><input type="text" id="vBase" maxlength="300" placeholder="比如 http://gpu-server:8001/v1"></label>
+      <label class="f"><span>模型（空着 = 用服务设置）</span><input type="text" id="vModel" maxlength="100"></label>
+      <label class="f"><span>模型接口地址（空着 = 用服务设置）</span><input type="text" id="vBase" maxlength="300" placeholder="比如 http://gpu-server:8001/v1"></label>
     </div>
     <p class="meta">自己训练的模型用 vLLM 起服务后，把地址和模型名填在这里。提示词全部空着时，模型收到的提问和训练时一样。</p>
   </div>
@@ -62,7 +62,7 @@ async function load(){
   if(my !== VIEW) return;
   OV = ov;
   $("#panel").hidden = false;
-  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：不能自动生成文章（在 .env 里设置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 后重启）";
+  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：请打开侧栏「服务设置」填写模型地址、名称和密钥";
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
   await render();
 }
@@ -190,7 +190,7 @@ function rPremises(){
   $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
       <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
       <button class="solid" id="addP">添加</button></div>` +
-    `<p class="meta">续写情境用命令导入：<code>python run.py import 书.txt --n 20</code>（从书里抽章节，前文 + 本章剧情作为情境，本章原文作为真人对照）。</p>` +
+    `<p class="meta">在 <a href="/operations">云端运维</a> 上传小说并导入续写情境：从书里抽章节，前文和剧情作为情境，原文作为真人对照。</p>` +
     OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
       ${p.context ? '<span class="pill human">续写</span>' : ""}
       <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""}</span>
@@ -221,7 +221,7 @@ function rExport(){
   $("#body").innerHTML = `<div class="card"><p>完整数据（包括还在测的文章和答案），用于你自己分析。不要公开发布，否则正在测的文章就被剧透了。</p>
     <button class="solid" id="exp">下载完整数据</button> <button class="ghost" id="expSave">在服务器上存一份到数据目录</button></div>
     <div class="card"><p>数据库会按设置自动备份到数据目录的 backups/ 里。改动大之前可以手动备份一次。</p>
-    <button class="ghost" id="backupNow">立即备份</button></div>
+    <button class="ghost" id="backupNow">立即备份</button> <a href="/operations">下载或恢复备份</a></div>
     <div class="card"><p>公开数据（只包含已下线的文章）任何人都能从排行榜页面下载。想公开一批文章的结果，就到「文章」里把它们下线。</p></div>`;
 }
 

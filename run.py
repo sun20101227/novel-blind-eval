@@ -46,6 +46,13 @@ from renwei import config, db, seed  # noqa: E402  环境变量设置好之后�
 if a.demo and "DB_PATH" not in os.environ:
     config.DB_PATH = config.DATA_DIR / "demo.db"     # 演示数据和正式数据分开
 
+from renwei import operations, integrations
+if a.cmd == 'serve':
+    operations.apply_pending_restore()
+db.init()
+with db.connect() as c:
+    integrations.apply_config(c)
+
 if a.cmd == "import":
     from renwei import novel
     novel.run(a.files, a.n, a.genre, a.seed)

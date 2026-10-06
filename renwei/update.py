@@ -13,11 +13,13 @@
 更新完进程以退出码 3 结束，由守护它的程序重新启动：start.sh / START.bat 里的循环、systemd、Windows 版启动器。
 """
 import base64
+import hashlib
 import io
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
@@ -96,8 +98,6 @@ def _repo():
 
 def _channel():
     """Release archives follow server-v* releases; git installs follow a branch."""
-    if mode() == "git":
-        return "branch"
     need(config.UPDATE_CHANNEL in ("branch", "release"), "UPDATE_CHANNEL 只能是 branch 或 release")
     return config.UPDATE_CHANNEL
 
@@ -207,10 +207,10 @@ def _git_error(msg):
     return "git 出错了：" + m[-500:]
 
 
-def _fetch():
+def _fetch(ref=None):
     """把 GitHub 上的分支拉到 FETCH_HEAD。填了令牌就用令牌走 https；没填就用克隆时的 origin（比如配好的 SSH 部署密钥）。"""
     remote = config.UPDATE_GIT_URL or (f"https://github.com/{_repo()}.git" if token()[0] else "origin")
-    _git("fetch", "--no-tags", "--quiet", remote, config.UPDATE_BRANCH, auth=True)
+    _git("fetch", "--no-tags", "--quiet", remote, ref or config.UPDATE_BRANCH, auth=True)
     return _git("rev-parse", "FETCH_HEAD")
 
 
@@ -225,13 +225,23 @@ def _dirty():
 
 # ------------------------------------------------------------ GitHub 接口
 
-def _api(path, raw=False):
+class CredentialRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        out = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if out and urllib.parse.urlsplit(req.full_url).netloc != urllib.parse.urlsplit(newurl).netloc:
+            out.remove_header('Authorization')
+        if out and urllib.parse.urlsplit(req.full_url).scheme == 'https':
+            need(urllib.parse.urlsplit(newurl).scheme == 'https', '拒绝不安全的下载跳转')
+        return out
+
+
+def _api(path, raw=False, asset=False):
     tok = token()[0]
     req = urllib.request.Request(config.UPDATE_API.rstrip("/") + path, headers={
-        "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "renwei-updater",
+        "Accept": "application/octet-stream" if asset else "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "renwei-updater",
         **({"Authorization": "Bearer " + tok} if tok else {})})
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
+        with urllib.request.build_opener(CredentialRedirect).open(req, timeout=60) as r:
             data = r.read(MAX_ZIP + 1)
     except urllib.error.HTTPError as e:
         with e:
@@ -267,6 +277,7 @@ def _latest_release():
     tag = release["tag_name"]
     latest = _commit(_api(f"/repos/{_repo()}/commits/{urllib.parse.quote(tag, safe='')}"))
     latest.update(ref=tag, release=release.get("name") or tag, release_url=release.get("html_url", ""))
+    latest['assets'] = [{k: a[k] for k in ('id', 'name')} for a in release.get('assets', []) if 'id' in a and 'name' in a]
     return latest
 
 
@@ -279,9 +290,13 @@ def check():
     cur, dirty = current(), []
     if m == "git":
         dirty = _dirty()
-        sha = _fetch()
+        published = _latest_release() if _channel() == 'release' else None
+        sha = _fetch(published['ref'] if published else None)
+        need(not published or sha == published['sha'], 'Release 标签在检查中变化，请重新检查')
         fmt = "--format=%H%x00%cI%x00%an%x00%s"
         latest = dict(zip(("sha", "date", "author", "message"), _git("log", "-1", fmt, sha).split("\x00")))
+        if published:
+            latest.update(published)
         log = _git("log", "--reverse", fmt, f"{cur['sha']}..{sha}") if cur["sha"] else ""
         commits = [dict(zip(("sha", "date", "author", "message"), line.split("\x00"))) for line in log.splitlines() if line]
         status = ("up_to_date" if sha == cur["sha"] else "behind" if _is_ancestor(cur["sha"], sha)
@@ -347,10 +362,11 @@ def start(action, wait=False, **kw):
     return status()
 
 
-def _apply(skip_tests=False):
+def _apply(skip_tests=False, expected_sha=None):
     m = mode()
     _step("问 GitHub 要最新版本")
     info = check()
+    need(not expected_sha or expected_sha == info['latest']['sha'], '新版本已变化，请重新检查后再更新')
     need(not info["dirty"], "服务器上改过这些代码文件，不自动更新（先处理掉再来）：" + "、".join(info["dirty"][:8]))
     need(info["can_update"], {"up_to_date": "已经是最新版了", "ahead": "服务器上的版本比 GitHub 上的还新，不更新",
                               "diverged": "服务器上的版本和 GitHub 上的分叉了（GitHub 上可能改写过历史），不自动更新"}
@@ -359,7 +375,8 @@ def _apply(skip_tests=False):
     with tempfile.TemporaryDirectory(dir=_dir()) as tmp:
         stage = Path(tmp) / "app"
         _step(f"下载新版本 {new['sha'][:7]}（{new['message']}）")
-        files = _download(new["sha"], stage, m, new.get("ref"))
+        files = (_download_release(new, stage) if m == 'archive' and info['channel'] == 'release' else
+                 _download(new['sha'], stage, m))
         _step("自检：编译全部代码")
         _compile_all(stage)
         if skip_tests:
@@ -368,7 +385,9 @@ def _apply(skip_tests=False):
             _step("自检：跑一遍新版本的测试（大约一分钟）")
             _run_tests(stage)
         _step("备份数据库")
-        db.backup("update")
+        snapshot = db.backup('update')
+        _step('启动检查：用数据库副本启动新版本，确认网页接口可用')
+        _smoke(stage, snapshot)
         _step("替换代码")
         if m == "git":
             _git("merge", "--ff-only", "--quiet", new["sha"])
@@ -454,7 +473,51 @@ def _rel(name, strip_top=False):
         return None
     need(all(p != ".." and ":" not in p for p in parts) and not name.startswith(("/", "\\")), f"压缩包里有不安全的路径：{name}")
     rel = "/".join(parts)
-    return None if parts[0] == "data" or rel in PROTECTED else rel
+    if parts[0] in ('data', '.git') or rel in PROTECTED:
+        return None
+    target = ROOT / rel
+    need(not any(p.is_symlink() for p in [target, *target.parents] if p != ROOT.parent), '更新路径包含符号链接')
+    if config.DATA_DIR.resolve().is_relative_to(ROOT.resolve()):
+        need(not target.resolve().is_relative_to(config.DATA_DIR.resolve()), '更新包不能覆盖数据目录')
+    return rel
+
+
+def _download_release(new, stage):
+    assets = new.get('assets', [])
+    version = new['ref'].removeprefix('server-')
+    name = 'renwei-server-' + version + '.tar.gz'
+    by_name = {a['name']: a['id'] for a in assets}
+    need(name in by_name and 'SHA256SUMS.txt' in by_name, 'Release 缺少服务器包或校验文件，暂不更新')
+    def download(key):
+        aid = by_name[key]
+        need(isinstance(aid, int) and aid > 0, 'Release 资产编号无效')
+        return _api(f'/repos/{_repo()}/releases/assets/{aid}', raw=True, asset=True)
+    sums = download('SHA256SUMS.txt').decode('utf-8')
+    matches = [line.split()[0] for line in sums.splitlines() if len(line.split()) == 2 and
+               line.split()[1].lstrip('*').split('/')[-1] == name]
+    need(len(matches) == 1 and re.fullmatch(r'[a-fA-F0-9]{64}', matches[0]), 'Release 校验文件格式不正确')
+    data = download(name)
+    need(hashlib.sha256(data).hexdigest() == matches[0].lower(), 'Release 包 SHA256 校验失败，旧版未改变')
+    files, total, manifest = [], 0, None
+    stage.mkdir(parents=True)
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as tf:
+        for ti in tf:
+            need(not ti.issym() and not ti.islnk(), 'Release 包包含链接，不更新')
+            if not ti.isfile():
+                continue
+            total += ti.size
+            need(total <= MAX_ZIP, 'Release 解压内容过大')
+            if ti.name.endswith('/' + MANIFEST):
+                manifest = json.load(tf.extractfile(ti))
+                continue
+            rel = _rel(ti.name, strip_top=True)
+            if rel:
+                with tf.extractfile(ti) as src:
+                    _write(stage / rel, src, ti.mode)
+                files.append(rel)
+    need(manifest and manifest.get('sha') == new['sha'], 'Release 包与发布提交不一致')
+    need('run.py' in files and 'renwei/__init__.py' in files, '服务器包缺少程序文件')
+    return sorted(files)
 
 
 def _download(sha, stage, m, ref=None):
@@ -519,6 +582,40 @@ def _run_tests(stage):
     need(r.returncode == 0, "新版本没通过测试，不更新。最后几行输出：\n" + "\n".join(lines[-30:]))
 
 
+def _smoke(stage, snapshot):
+    # Minimal synthetic repos in updater tests have no HTTP server.
+    if not (stage / 'renwei' / 'server.py').exists():
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        data = Path(tmp)
+        shutil.copyfile(snapshot, data / 'renwei.db')
+        os.chmod(data / 'renwei.db', 0o600)
+        env = {k:v for k,v in os.environ.items() if k.upper() in KEEP_ENV}
+        env.update(DATA_DIR=tmp, DB_PATH=str(data/'renwei.db'), PYTHONUTF8='1')
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1',0))
+            port = sock.getsockname()[1]
+        code = "import sys,runpy;sys.path.insert(0,sys.argv[1]);sys.argv=[sys.argv[1]+'/run.py',*sys.argv[2:]];runpy.run_path(sys.argv[0],run_name='__main__')"
+        with subprocess.Popen([sys.executable,'-X','utf8','-c',code,str(stage),'--host','127.0.0.1','--port',str(port)],
+                              cwd=stage,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as p:
+            try:
+                for _ in range(60):
+                    if p.poll() is not None:
+                        break
+                    try:
+                        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://127.0.0.1:{port}/api/config',timeout=1) as r:
+                            if r.status == 200 and 'site_name' in json.load(r):
+                                return
+                    except (OSError, ValueError):
+                        pass
+                    time.sleep(.25)
+                raise UpdateError('新版本无法使用当前数据库副本启动，旧版未改变')
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    p.wait(timeout=10)
+
+
 def _put(src, dst):
     """先写临时文件再替换，单个文件不会只写了一半。"""
     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -542,17 +639,25 @@ def _install(stage, files, new, old_sha):
             added.append(rel)
     (bdir / "restore.json").write_text(json.dumps(dict(saved=saved, added=added, manifest=old), ensure_ascii=False, indent=1),
                                        encoding="utf-8")
-    for rel in sorted(new_files):
-        dst = ROOT / rel
-        exe = dst.is_file() and os.stat(dst).st_mode & 0o111      # 原来能执行的（比如 start.sh），换完还能执行
-        _put(stage / rel, dst)
-        if exe:
-            os.chmod(dst, os.stat(dst).st_mode | 0o111)
-    for rel in remove:
-        (ROOT / rel).unlink(missing_ok=True)
-    _write_manifest(dict(sha=new["sha"], date=new["date"], message=new["message"],
-                         ref=new.get("ref", config.UPDATE_BRANCH), channel=_channel(),
-                         installed_at=db.now(), files=sorted(new_files)))
+    try:
+        for rel in sorted(new_files):
+            dst = ROOT / rel
+            _put(stage / rel, dst)
+        for rel in remove:
+            (ROOT / rel).unlink(missing_ok=True)
+        _write_manifest(dict(sha=new['sha'], date=new['date'], message=new['message'],
+                             ref=new.get('ref', config.UPDATE_BRANCH), channel=_channel(),
+                             installed_at=db.now(), files=sorted(new_files)))
+    except Exception:
+        for rel in saved:
+            _put(bdir / 'files' / rel, ROOT / rel)
+        for rel in added:
+            (ROOT / rel).unlink(missing_ok=True)
+        if old:
+            _write_manifest(old)
+        else:
+            (ROOT / MANIFEST).unlink(missing_ok=True)
+        raise
     for d in sorted(_dir().glob("backup-*"))[:-KEEP_BACKUPS]:
         shutil.rmtree(d, ignore_errors=True)
     return bdir.name
@@ -583,7 +688,7 @@ def admin(method, parts, body):
         save_token(body.get("token"))
         return status()
     if method == "POST" and parts == ["apply"]:
-        return start("update", skip_tests=bool(body.get("skip_tests")))
+        return start("update", skip_tests=bool(body.get("skip_tests")), expected_sha=body.get('sha'))
     if method == "POST" and parts == ["rollback"]:
         return start("rollback")
     raise UpdateError("没有这个接口", 404)

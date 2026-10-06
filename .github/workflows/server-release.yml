@@ -22,7 +22,7 @@ jobs:
       - name: 打包 Linux 服务器版
         run: python deploy/package-server.py --ref "${{ github.ref_name }}" --label "${{ github.ref_name }}"
       - name: 生成校验文件
-        run: sha256sum dist/renwei-server-*.tar.gz > dist/SHA256SUMS.txt
+        run: cd dist && sha256sum renwei-server-*.tar.gz > SHA256SUMS.txt
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

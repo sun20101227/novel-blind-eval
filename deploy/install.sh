@@ -178,7 +178,7 @@ cat <<EOF
   更新：    管理页 →「从 GitHub 更新」（令牌已经存好了），或者再运行一次这个脚本
 接下来：
   - 登录后在“账户”修改密码，在“邮件与云盘设置”配置 SMTP；读者注册并验证邮箱后使用
-  - 编辑 $DIR/.env：大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL）、读者口令（ACCESS_TOKEN），改完 systemctl restart renwei
+  - 在网页“服务设置”配置模型、读者口令、阅读和备份策略；“云端运维”管理文件、任务、备份与恢复
   - 域名和 HTTPS：参考 deploy/nginx.conf.example；放在 nginx 后面时，.env 里设 TRUST_PROXY=1
   - 防火墙要放行端口 $PORT（或者 nginx 的 80 / 443）
   - 看日志：journalctl -u renwei -f

@@ -11,6 +11,8 @@ SQLite 自动建立用户、验证码、会话、集成配置等表，无需额�
 
 管理员可在账户页停用/启用读者；停用立即撤销其登录会话，历史投票保留。读者身份绑定数据库账号，换浏览器登录也沿用同一身份。原来匿名读者的历史票保留，但不会依据旧匿名 Cookie 自动转给新账号。修改密码会退出所有设备。设置中的密码和令牌不会通过读取接口返回；空着保存表示保持原值。
 
+管理员可在账户页绑定邮箱（需当前密码和邮箱验证码），读者可用同一流程修改邮箱。登录页“忘记密码”发送找回验证码，重设密码后退出所有设备。找回与注册验证码相互独立，10 分钟有效、最多尝试 5 次、使用后失效。请先配置 SMTP 并绑定管理员邮箱，避免忘记密码后需要维护数据库。
+
 ## 在网页授权个人 Google Drive
 
 1. 在 Google Cloud 创建项目并启用 **Google Drive API**，配置 OAuth consent screen，创建 **Web application** 类型的 OAuth Client。服务器不需要下载 JSON，也不需要运行项目命令。[Google Web Server OAuth 文档](https://developers.google.com/identity/protocols/oauth2/web-server)
@@ -24,6 +26,8 @@ OAuth 只申请 `drive.file`，程序只能管理自己创建的训练成果文�
 OAuth 同意屏幕处于 External / Testing 时，Drive 授权的 refresh token 通常 7 天过期；长期自动上传前需按 Google 的流程改为 Production，并重新授权。令牌仍可能因用户撤销或其他 Google 策略失效；失败时程序保留未确认上传的成果。[Google token 有效期说明](https://developers.google.com/identity/protocols/oauth2#expiration)。
 
 ## 上传、清理和恢复
+
+服务器日常操作使用“云端运维”：上传小说、导入评测情境、导出和下载训练集；准备好 GPU 的实例可启动/取消训练、合并模型、继续上传及取回 LoRA。下面命令仅为开发调试参考，网页用户无需执行。运行模型仍需要首次部署时准备的 GPU 环境；当前不提供跨实例调度。
 
 SFT、DPO 和合并脚本默认先检查云盘配置与目标文件夹，然后才加载模型。每 200 步生成一次检查点，保存后同步上传；最终 LoRA、tokenizer 和合并模型同样上传。使用 Google 的 resumable upload，每次内存中读取 8 MiB，不生成额外压缩包。[Drive 上传协议](https://developers.google.com/workspace/drive/api/guides/manage-uploads)。
 

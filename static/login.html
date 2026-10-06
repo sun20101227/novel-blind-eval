@@ -17,10 +17,13 @@
     </form>
     <button type="button" class="link" id="resendBtn" hidden>重新发送验证码</button>
     <p class="meta" id="formNote">首次使用请注册账号并验证邮箱。</p>
+    <details><summary>忘记密码</summary><form id="resetForm"><label class="f"><span>已绑定的邮箱</span><input type="email" id="resetEmail" required></label><button type="button" class="ghost" id="sendReset">发送找回验证码</button><label class="f"><span>验证码</span><input type="text" id="resetCode" inputmode="numeric" maxlength="6"></label><label class="f"><span>新密码</span><input type="password" id="resetPassword" autocomplete="new-password" minlength="8" maxlength="128"></label><button class="solid">重设密码</button><p id="resetStatus" role="status"></p></form></details>
   </section>
 </main>
 <script src="/static/app.js"></script><script>
 let mode = 'login';
+async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#resetEmail').value,code:$('#resetCode').value,password:$('#resetPassword').value}});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
+$('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();resetAction('reset');};
 function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
 function setMode(next){
   mode=next; $('#message').hidden=true;

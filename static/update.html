@@ -38,6 +38,7 @@ label.check{display:inline-flex; gap:.35rem; align-items:center}
 <script>
 header("");
 let ST = null, CHECK = null, polling = false;
+let previousInstance='';
 const aapi = api;
 const short = s => s ? s.slice(0, 7) : "—";
 const when = s => s ? s.slice(0, 16).replace("T", " ") : "";
@@ -145,12 +146,10 @@ async function waitRestart(){
     await new Promise(r => setTimeout(r, 1000));
     try{
       const r = await fetch("/api/config", {cache: "no-store"});
-      if(r.ok && (down || Date.now() - t0 > 6000)) break;
+      if(r.ok){const c=await r.json();if(c.instance && c.instance!==previousInstance){CHECK=null;await load();toast(`已重新启动，现在是 ${short(ST.current.sha)}`,5000);return;}}
     }catch(e){ down = true; }
   }
-  CHECK = null;
-  await load();
-  toast(`已重新启动，现在是 ${short(ST.current.sha)}`, 5000);
+  toast('尚未确认重启完成。请稍后刷新；若网站持续离线，请在云平台网页控制台查看实例状态。',10000);
 }
 
 document.addEventListener("click", async e => {
@@ -168,11 +167,13 @@ document.addEventListener("click", async e => {
     }
     if(b.id === "applyBtn"){
       if(!confirm(`更新到 ${short(CHECK.latest.sha)}？`)) return;
-      ST = await aapi("/api/admin/update/apply", {method: "POST", body: {skip_tests: $("#skipTests").checked}});
+      previousInstance=(await api('/api/config')).instance;
+      ST = await aapi("/api/admin/update/apply", {method: "POST", body: {skip_tests: $("#skipTests").checked, sha:CHECK.latest.sha}});
       render(); poll(); return;
     }
     if(b.id === "rollbackBtn"){
       if(!confirm("回到上一版？数据不会回退。")) return;
+      previousInstance=(await api('/api/config')).instance;
       ST = await aapi("/api/admin/update/rollback", {method: "POST"});
       render(); poll(); return;
     }

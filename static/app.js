@@ -43,7 +43,7 @@ function header(current){
   document.body.classList.add('with-sidebar');
   api("/api/config").then(c => { $("#siteName").innerHTML = `<span class="brand-mark" aria-hidden="true">✳</span> ${esc(c.site_name)}`; document.title = document.title.replace("人味擂台", c.site_name); }).catch(() => {});
   sessionReady.then(({user}) => {
-    $('#accountNav').innerHTML = user ? `${user.role === 'admin' ? '<a href="/admin">管理工作台</a><a href="/settings">邮件与云盘设置</a><a href="/update">版本更新</a>' : ''}<a href="/account">${esc(user.username)} · 账户</a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
+    $('#accountNav').innerHTML = user ? `${user.role === 'admin' ? '<a href="/admin">管理工作台</a><a href="/settings">服务设置</a><a href="/operations">云端运维</a><a href="/update">版本更新</a>' : ''}<a href="/account">${esc(user.username)} · 账户</a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
   }).catch(() => {});
 }

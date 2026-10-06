@@ -34,7 +34,7 @@
 
 ### 1. 配置
 
-把 `.env.example` 复制一份，改名为 `.env`，主要改这几项：
+云端管理员打开“服务设置”即可配置，无需修改文件。`.env` 仅用作首次部署或开发的默认值。主要配置如下：
 
 | 配置 | 说明 |
 |---|---|
@@ -52,7 +52,7 @@
 ### 2. 导入小说，做续写对照（推荐）
 
 ```bash
-python run.py import 某本小说.txt --n 20 --genre 玄幻
+python run.py import 某本小说.txt --n 20 --genre 玄幻  # 开发调试可用；云端请在“云端运维”上传并导入
 ```
 
 这一步会从书里随机抽 20 章，每章变成一个“续写情境”：
@@ -68,34 +68,16 @@ python run.py import 某本小说.txt --n 20 --genre 玄幻
 
 ### 3. 部署到服务器（Linux）
 
-仓库是私有的，先在 GitHub 上生成一个**只读令牌**：Settings → Developer settings → [Fine-grained tokens](https://github.com/settings/personal-access-tokens/new) → Generate new token。Repository access 只选这个仓库，Permissions 里 **Contents 选 Read-only**，其他都不用开。
+**首次安装完成后，日常操作全部从网页进行。** 详见 [云端安装与网页管理](docs/INSTALL.md)。私有 Release 需要有仓库读取权限的 GitHub 身份；首次安装通过 GitHub CLI/API 认证下载，不能匿名打开下载网址。安装会自动创建数据库并保存服务器的更新 token。
 
-**一键安装（Debian / Ubuntu，推荐）：** 在服务器上用这个令牌下载安装脚本，再运行：
+管理员登录后：
 
-```bash
-TOKEN=github_pat_xxx      # 换成你的令牌
-curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \
-  https://api.github.com/repos/sun20101227/novel-blind-eval/contents/deploy/install.sh -o install.sh
-sudo GITHUB_TOKEN=$TOKEN bash install.sh
-```
+- **服务设置**：模型地址/密钥、SMTP、Google Drive 网页授权、读者口令、阅读规则、备份策略和更新通道；
+- **云端运维**：状态、任务日志、上传小说、导入情境、导出/下载训练集、备份下载/上传/恢复、重启，以及预装 GPU 实例上的训练和成果续传；
+- **版本更新**：私有仓库 token、正式 Release 更新和代码回退；
+- **账户**：修改密码、绑定邮箱、管理读者；登录页可邮件找回密码。
 
-它会装好 git 和 Python，建一个用户 `renwei`，把代码克隆到 `/opt/renwei-arena`（令牌不写进 git 的配置），生成 `.env`，配好 systemd 服务（开机自启，崩溃了、网页端更新完都会自动重启），最后打印网址。首次用 `admin / admin` 登录并配置邮件。GitHub 令牌会存好，以后在管理页就能[从 GitHub 更新](#从-github-更新网页端)。再运行一次这个脚本，也是更新到最新版。
-
-装好以后编辑 `/opt/renwei-arena/.env`，配上大模型和读者口令，再 `sudo systemctl restart renwei`。用 `deploy/nginx.conf.example` 配置域名和 HTTPS，放在 nginx 后面时在 `.env` 里设 `TRUST_PROXY=1`。
-
-**手动部署：** 把代码克隆到服务器，运行 `./start.sh`（默认 8000 端口；`./start.sh --port 9000` 换端口），或者照 `deploy/renwei.service.example` 配 systemd。网页端更新要改写代码目录，所以代码目录要归运行网站的用户。
-
-**用 Docker：**
-
-```bash
-cp .env.example .env      # 然后编辑 .env
-docker compose up -d
-```
-
-Docker 里不能从网页更新（代码打包在镜像里），更新时在服务器上 `git pull`，再 `docker compose up -d --build`。
-
-**Windows 电脑：** 用 [Windows 版](#windows-版)，或者装了 Python 的话双击 `START.bat`。
-
+SQLite 自动创建和升级，网页设置重启后保留。已有实例只需网页更新一次，再选择正式 Release 通道。主机、域名和证书故障由云平台网页控制台处理。
 ### 4. 日常管理（/admin）
 
 1. **审核写法：** 别人提交的写法会出现在“写法”页。看一眼提示词，没问题就点“通过”。
@@ -175,7 +157,7 @@ python run.py export-train   # 导出训练数据到 train/（后期训练模型
 - **两种安装方式自动识别：** git 克隆的（Linux 服务器）用 git 拉取、只做快进合并，服务器上改过代码就不更新；Windows 版和解压安装的，下载源码包、只替换代码文件，`.env`、数据目录、自己加的文件都不动。
 - **自动重启：** 用 `start.sh`、`START.bat`、systemd 或者 Windows 版启动的，更新完会自动重启（大约几秒打不开）。直接 `python run.py` 运行的，页面会提示手动重启。
 - **回到上一版：** 新版本有问题时，在同一个页面点“回到上一版”（只回退代码，数据不回退）。
-- 服务器 Release 安装默认只从 `server-v*` Release 更新；从仓库克隆的安装才跟随 `main` 分支。可以在 `.env` 里用 `UPDATE_REPO`、`UPDATE_BRANCH`、`UPDATE_CHANNEL` 和 `UPDATE_RELEASE_PREFIX` 改。
+- 服务器选择 Release 通道时只从 `server-v*` Release 更新，开发分支通道才跟踪 `main`。仓库、通道、分支和标签前缀都在“服务设置”修改。
 
 ## 一种“写法”由什么组成
 

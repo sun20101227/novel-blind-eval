@@ -316,7 +316,7 @@ class tx:
 def backup(tag="auto"):
     """在线备份到 <数据目录>/backups/，不用停服务。返回备份文件路径。"""
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     dst = config.BACKUP_DIR / f"renwei-{stamp}-{tag}.db"
     dst.touch(mode=0o600, exist_ok=True)
     if os.name != "nt":

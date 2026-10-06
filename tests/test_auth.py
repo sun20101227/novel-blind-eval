@@ -161,6 +161,36 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(self.client.login("missing", "bad")[0], 401)
         self.assertEqual(self.client.login("missing", "bad")[0], 429)
 
+    def test_admin_can_bind_email_and_reset_password_without_database_access(self):
+        self.client.login()
+        body={'email':'owner@example.com','current':'admin'}
+        self.assertEqual(self.client.call('POST','/api/auth/email-start',{**body,'current':'bad'})[0],400)
+        self.assertEqual(self.client.call('POST','/api/auth/email-start',body)[0],200)
+        code=re.search(r'\d{6}',self.mail[-1][1])[0]
+        self.assertEqual(self.client.call('POST','/api/auth/email-confirm',{**body,'code':code})[0],200)
+        stranger=Client(self.base)
+        self.assertEqual(stranger.call('POST','/api/auth/forgot',{'email':'missing@example.com'})[0],200)
+        self.assertEqual(stranger.call('POST','/api/auth/forgot',{'email':body['email']})[0],200)
+        reset_code=re.search(r'\d{6}',self.mail[-1][1])[0]
+        reset={'email':body['email'],'code':reset_code,'password':'new-admin-password'}
+        self.assertEqual(stranger.call('POST','/api/auth/reset',reset)[0],200)
+        self.assertEqual(self.client.call('GET','/api/admin/overview')[0],401)
+        self.assertEqual(stranger.call('POST','/api/auth/reset',reset)[0],400)
+        self.assertEqual(stranger.login(password='new-admin-password')[0],200)
+
+    def test_recovery_codes_expire_and_stop_after_five_attempts(self):
+        self.client.login()
+        body={'email':'owner@example.com','current':'admin'}
+        self.client.call('POST','/api/auth/email-start',body)
+        code=re.search(r'\d{6}',self.mail[-1][1])[0]
+        wrong='999999' if code!='999999' else '888888'
+        for _ in range(5):
+            self.assertEqual(self.client.call('POST','/api/auth/email-confirm',{**body,'code':wrong})[0],400)
+        self.assertEqual(self.client.call('POST','/api/auth/email-confirm',{**body,'code':code})[0],400)
+        with db.connect() as c:
+            c.execute('UPDATE recovery_codes SET attempts=0, expires=0')
+        self.assertEqual(self.client.call('POST','/api/auth/email-confirm',{**body,'code':code})[0],400)
+
 
 if __name__ == "__main__":
     unittest.main()

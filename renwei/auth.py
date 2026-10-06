@@ -61,6 +61,8 @@ def check_password(password, stored):
 
 def init(c):
     c.executescript(SCHEMA)
+    from . import recovery
+    c.executescript(recovery.SCHEMA)
     # Startup never resets an existing account's password or role.
     if not c.execute("SELECT 1 FROM users WHERE username='admin'").fetchone():
         create_user(c, "admin", None, "admin", role="admin", verified=True)
@@ -148,6 +150,9 @@ def send_code(c, user):
 
 def route(c, action, body, ip, user=None, token=""):
     """Return (JSON, optional raw session cookie value). Never return passwords/codes."""
+    if action in ('email-start', 'email-confirm', 'forgot', 'reset'):
+        from . import recovery
+        return recovery.route(c, action, body, ip, user)
     if action == "register":
         limit(c, "register:" + ip, 8, 3600)
         name = str(body.get("username", "")).strip()

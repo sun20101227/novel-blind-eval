@@ -19,9 +19,11 @@ GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人",
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
-         "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html"}
+         "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
+         "/operations": "operations.html"}
 
 _rate = defaultdict(list)
+INSTANCE_ID = uuid.uuid4().hex
 
 
 class ApiError(Exception):
@@ -154,13 +156,12 @@ class Handler(BaseHTTPRequestHandler):
                     name = PAGES.get(path) or path[len("/static/"):]
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
-                            from urllib.parse import quote
                             self.send_response(302)
                             self.send_header("Location", "/login?next=" + quote(path, safe=""))
                             self.send_header("Content-Length", "0")
                             self.end_headers()
                             return
-                        if name in ("admin.html", "update.html", "settings.html"):
+                        if name in ("admin.html", "update.html", "settings.html", "operations.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
@@ -178,11 +179,46 @@ class Handler(BaseHTTPRequestHandler):
                 need(path.startswith("/api/"), "找不到这个页面", 404)
                 need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
                 if method != "GET":
-                    need(self.headers.get("Content-Type", "").split(";")[0].strip().lower() == "application/json", "请使用 JSON 提交", 415)
+                    content_type = 'application/octet-stream' if path == '/api/admin/ops/upload' else 'application/json'
+                    need(self.headers.get("Content-Type", "").split(";")[0].strip().lower() == content_type, "提交格式不正确", 415)
                     origin = self.headers.get("Origin")
                     need(not origin or urlparse(origin).netloc == self.headers.get("Host"), "请求来源不正确", 403)
                     if self._user and not self.token_admin():
                         need(hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), self._user["csrf"].encode()), "页面已过期，请刷新后重试", 403)
+                    from . import operations
+                    need(not (operations.root() / 'restore.json').exists(), '正在恢复备份，请稍后重新登录', 503)
+                    from . import update
+                    need(not update._job.get('running'), '正在更新，请稍后提交', 503)
+                if path.startswith('/api/admin/ops/'):
+                    need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                    q = parse_qs(url.query)
+                    from . import operations
+                    if path == '/api/admin/ops/upload' and method == 'POST':
+                        self.connection.settimeout(60)
+                        try:
+                            length = int(self.headers.get('Content-Length', '0'))
+                        except ValueError:
+                            raise ApiError(400, '文件长度不正确') from None
+                        if 'upload_id' in q:
+                            try:
+                                offset,total = int(q.get('offset',['-1'])[0]),int(q.get('total',['0'])[0])
+                            except ValueError:
+                                raise ApiError(400, '上传偏移不正确') from None
+                            return self.send_json(operations.receive_chunk(self.rfile,length,q.get('kind',[''])[0],q.get('name',[''])[0],q['upload_id'][0],offset,total))
+                        return self.send_json(operations.receive(self.rfile, length, q.get('kind', [''])[0], q.get('name', [''])[0]))
+                    if path == '/api/admin/ops/download' and method == 'GET':
+                        file = operations.file_path(q.get('kind', [''])[0], q.get('name', [''])[0])
+                        self.send_response(200)
+                        self.send_header('Content-Type', 'application/octet-stream')
+                        self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(file.name, safe=''))
+                        self.send_header('Content-Length', str(file.stat().st_size))
+                        self.send_header('Cache-Control', 'no-store')
+                        self.send_header('X-Content-Type-Options', 'nosniff')
+                        self.end_headers()
+                        import shutil
+                        with file.open('rb') as f:
+                            shutil.copyfileobj(f, self.wfile)
+                        return
                 if path.startswith("/api/auth/"):
                     action = path[len("/api/auth/"):]
                     if method == "GET" and action == "me":
@@ -209,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             import logging
             logging.exception("Request failed: %s %s", method, path)
+            from . import operations
+            operations.event(f'{method} {path}: {type(e).__name__}: {e}')
             self.send_json({"error": "服务器出错了，请稍后重试"}, 500)
 
     def static(self, name):
@@ -253,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 公开接口
     def api_config(self, c, parts, q):
-        return dict(site_name=config.SITE_NAME, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
+        return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE,
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS)
 
@@ -489,8 +527,10 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 管理接口
     def drive_redirect_uri(self):
         """The exact Google OAuth callback URL for the address the admin opened."""
+        if config.PUBLIC_URL:
+            return config.PUBLIC_URL.rstrip('/') + '/api/admin/settings/drive/callback'
         scheme = self.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip() if config.TRUST_PROXY else "http"
-        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",", 1)[0].strip()
+        host = (self.headers.get("Host") or "").strip()
         need(scheme in ("http", "https") and host and re.fullmatch(r"[A-Za-z0-9.:[\]-]+", host),
              "无法确定网站地址，请通过域名访问后再连接 Google Drive")
         return f"{scheme}://{host}/api/admin/settings/drive/callback"
@@ -503,7 +543,40 @@ class Handler(BaseHTTPRequestHandler):
                 out["drive_redirect_uri"] = self.drive_redirect_uri()
                 return out
             if method == "PUT":
+                from . import operations
+                operations.require_idle()
                 return integrations.save(c, b)
+        if parts and parts[0] == 'ops':
+            from . import operations, update
+            if parts == ['ops', 'status'] and method == 'GET':
+                return operations.status()
+            if parts == ['ops', 'files'] and method == 'GET':
+                return {'files': operations.files(q.get('kind', ['backups'])[0])}
+            if parts == ['ops', 'jobs'] and method == 'POST':
+                return operations.start_job(b)
+            if parts == ['ops', 'cancel'] and method == 'POST':
+                return operations.cancel(b.get('id'))
+            if parts == ['ops', 'delete'] and method == 'POST':
+                operations.require_idle()
+                need(b.get('kind') in ('books', 'backups', 'train'), '这个文件分类不支持删除')
+                operations.file_path(b['kind'], b.get('name')).unlink()
+                return {'ok': True}
+            if parts in (['ops', 'restore'], ['ops', 'restart']) and method == 'POST':
+                need(self._user and auth.check_password(str(b.get('password', ''))[:129], self._user['password_hash']), '请输入当前管理员密码')
+                operations.require_idle()
+                if parts[-1] == 'restore':
+                    return operations.schedule_restore(b.get('name'))
+                need(update.supervised(), '当前部署未配置自动重启，需要首次安装时配置进程守护', 409)
+                update._restart_soon()
+                return {'ok': True}
+            if parts == ['ops', 'model-test'] and method == 'POST':
+                need(llm.enabled(), '先在服务设置保存模型地址、名称和密钥')
+                try:
+                    llm.chat([{'role': 'user', 'content': 'Reply OK.'}], max_tokens=8)
+                except Exception:
+                    raise ApiError(502, '模型连接失败，请检查地址、模型名、密钥和服务器出站网络') from None
+                return {'ok': True}
+            raise ApiError(404, '没有这个运维接口')
         if parts == ["settings", "drive", "start"] and method == "POST":
             from . import drive_oauth
             try:
@@ -543,6 +616,9 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if parts and parts[0] == "update":                 # 从 GitHub 更新，见 renwei/update.py
             from . import update
+            if method == 'POST' and parts[-1] in ('apply', 'rollback'):
+                from . import operations
+                operations.require_idle()
             try:
                 return update.admin(method, parts[1:], b)
             except update.UpdateError as e:
@@ -760,12 +836,19 @@ def save_export(c):
 
 
 def _auto_backup():
+    last = time.monotonic()
     while True:
-        time.sleep(config.BACKUP_EVERY_HOURS * 3600)
+        time.sleep(30)
+        interval = config.BACKUP_EVERY_HOURS * 3600
+        if interval <= 0 or time.monotonic() - last < interval:
+            continue
+        last = time.monotonic()
         try:
             db.backup("auto")
         except Exception as e:  # noqa: BLE001
             print("自动备份失败：", e)
+            from . import operations
+            operations.event(f'自动备份失败：{e}')
 
 
 def serve():
@@ -778,8 +861,7 @@ def serve():
     print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
     print(f"数据目录：{config.DATA_DIR}")
     print("读者需要注册并验证邮箱。额外读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置"))
-    if config.BACKUP_EVERY_HOURS > 0:
-        threading.Thread(target=_auto_backup, daemon=True).start()
+    threading.Thread(target=_auto_backup, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

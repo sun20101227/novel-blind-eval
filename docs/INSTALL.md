@@ -1,271 +1,88 @@
-# 安装与部署
+# 云端安装与网页管理
 
-这份文档是安装的唯一入口。先按下面的选择表决定安装位置：
+本项目按“首次安装完成后，不再依赖 SSH”设计。账号、模型、邮箱、Google Drive、更新、任务及备份均由云端管理页管理。SQLite 自动创建和升级，不需要安装 MySQL、创建表或执行 SQL。
 
-| 目的 | 安装方式 | 需要安装的东西 | 界面 | 是否支持管理页从私有 GitHub 更新 |
-|---|---|---|---|---|
-| 在自己的 Windows 电脑上运行 | Windows 发布包 | 发布包自带 Python 和 .NET 8；首次启动可能安装 WebView2 | `Renwei.exe` 一个窗口 | 支持，更新网站代码后自动重启 |
-| 对外提供网站、多人访问 | Linux 原生安装 | Python 3.9+、git、systemd；安装脚本会自动处理 | 浏览器访问域名 | 支持，推荐这种方式 |
-| 已经统一使用容器 | Docker Compose | Docker / Compose | 浏览器访问域名 | 不支持，必须在服务器上拉代码后重建镜像 |
+## 首次安装（仅此一次使用命令）
 
-Linux 原生安装和 Windows 客户端使用同一套 Python 网站代码。Windows 发布包不会打开外部浏览器，登录、阅读、管理和设置都在 `Renwei.exe` 的主窗口里完成。
+在云服务商的网页终端、首次启动脚本或镜像构建阶段完成。推荐 Debian / Ubuntu，网站至少预留 1 GB 内存和 5 GB 应用磁盘；GPU 训练环境和模型空间另计。
 
-## 一、安装 Linux 服务器版
+**这是私有仓库。** 下载权限属于仓库所有者或获授权的协作者，普通读者无需 GitHub 账号。首次安装使用有此仓库 Contents: Read-only 权限的 token。token 不是网站管理员密码；知道 Release 地址不能绕过仓库权限。
 
-### 服务器准备
-
-推荐 Debian 12、Ubuntu 22.04 或 Ubuntu 24.04 的 x86_64 服务器。只运行网站时建议至少准备 1 vCPU、1 GB 内存和 **5 GB 可用磁盘**；训练模型的 GPU 机器另行规划，见[训练说明](TRAINING.md)。
-
-安装脚本需要 root 权限、出站 HTTPS 网络和一个能读取私有仓库的 GitHub Fine-grained token。token 只需要：
-
-1. Repository access 只选择本仓库；
-2. Repository permissions → Contents → Read-only；
-3. 不要给 Issues、Actions、Administration 等权限。
-
-### 方式 A：安装指定服务器 Release
-
-这是私有仓库。没有被邀请到仓库、没有 GitHub 登录权限或没有 Contents: Read-only token 的账号，即使知道 Release 地址也不能下载；GitHub 通常会返回 404/403。服务器管理员需要使用自己的只读 token 认证下载，不能把下面的 URL 当成公开下载地址。版本固定、便于校验，也不需要把 `.git` 目录放在服务器上。下面以 `server-v1.0.2` 为例；实际使用时把版本号替换成 GitHub Releases 页面中的版本。
+下面通过已认证的 GitHub CLI 下载资产，自动处理 GitHub API 及其下载跳转。不要向 `github.com/.../releases/download/...` 的普通网页地址直接添加 token 来代替 API 认证。
 
 ```bash
-read -rsp 'GitHub 只读令牌：' GH_TOKEN; echo
-VERSION=server-v1.0.2
-ASSET=renwei-server-v1.0.2.tar.gz
-curl -fL \
-  -H "Authorization: Bearer $GH_TOKEN" \
-  -H 'Accept: application/octet-stream' \
-  "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/$ASSET" \
-  -o "/tmp/$ASSET"
-SUMS=$(curl -fsSL \
-  -H "Authorization: Bearer $GH_TOKEN" \
-  -H 'Accept: application/octet-stream' \
-  "https://github.com/sun20101227/novel-blind-eval/releases/download/$VERSION/SHA256SUMS.txt")
-EXPECTED=$(printf '%s\n' "$SUMS" | awk '{print $1}')
-ACTUAL=$(sha256sum "/tmp/$ASSET" | awk '{print $1}')
-[ "$EXPECTED" = "$ACTUAL" ] || { echo '服务器包校验失败，停止安装。' >&2; exit 1; }
-tar -xzf "/tmp/$ASSET" -C /tmp
-sudo env GITHUB_TOKEN="$GH_TOKEN" SOURCE_DIR="/tmp/renwei-server-v1.0.2" \
-  bash "/tmp/renwei-server-v1.0.2/deploy/install.sh"
-rm -rf "/tmp/$ASSET" /tmp/renwei-server-v1.0.2
-unset GH_TOKEN
-```
-
-Release 包安装后是 archive 模式：管理页仍能用保存在数据目录里的只读 token 从私有 GitHub 检查、测试、更新和回退。升级到新 Release 时可以对同一个 archive 目录再次运行安装命令，脚本会保留原来的 `.env`、SQLite 数据库和 `data/`；git 安装目录不能用 Release 覆盖。日常升级优先使用管理页。
-
-### 方式 B：从私有仓库一键安装
-
-下面的写法不会把 token 写进仓库地址。默认仓库是 `sun20101227/novel-blind-eval`；如果使用别的私有仓库，把下面 URL 中的所有者和仓库名一起替换，并在运行脚本时设置同样的 `REPO`。`DIR` 和 `PORT` 可以按需要修改。默认目录是 `/opt/renwei-arena`，运行用户是 `renwei`。
-
-```bash
-read -rsp 'GitHub 只读令牌：' GH_TOKEN; echo
-curl -fsSL \
-  -H "Authorization: Bearer $GH_TOKEN" \
-  -H 'Accept: application/vnd.github.raw' \
-  https://api.github.com/repos/sun20101227/novel-blind-eval/contents/deploy/install.sh \
-  -o /tmp/renwei-install.sh
-chmod 700 /tmp/renwei-install.sh
-sudo env GITHUB_TOKEN="$GH_TOKEN" bash /tmp/renwei-install.sh
-unset GH_TOKEN
-rm -f /tmp/renwei-install.sh
-```
-
-使用其他仓库时，例如：
-
-```bash
-curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
-  -H 'Accept: application/vnd.github.raw' \
-  https://api.github.com/repos/OWNER/REPO/contents/deploy/install.sh \
-  -o /tmp/renwei-install.sh
-sudo env GITHUB_TOKEN="$GH_TOKEN" REPO=OWNER/REPO bash /tmp/renwei-install.sh
-```
-
-自定义安装目录或端口：
-
-```bash
-sudo env GITHUB_TOKEN="$GH_TOKEN" \
-  DIR=/srv/renwei-arena APP_USER=renwei PORT=8000 \
-  bash /tmp/renwei-install.sh
-```
-
-脚本会：
-
-- 安装 git、Python 3 和 CA 证书；
-- 创建无登录权限的 `renwei` 系统用户；
-- 把私有仓库克隆到安装目录，token 不会写进 `.git/config`；
-- 生成 `.env`，创建 SQLite 数据目录，并把文件权限限制给运行用户；
-- 创建并启用 `renwei.service`，开机启动、崩溃重启、网页更新后自动重启；
-- 把 token 保存为数据目录下只有网站用户可读的 `.github_token`，供管理页更新使用。
-
-安装结束后先确认服务：
-
-```bash
-sudo systemctl status renwei --no-pager
-sudo journalctl -u renwei -n 50 --no-pager
-```
-
-浏览器打开脚本最后打印的地址。首次登录使用 `admin / admin`，然后立即到“账户”修改密码。这个默认账号只在数据库第一次创建时生成，重复运行安装脚本不会重置密码。
-
-### 首次配置
-
-编辑配置文件：
-
-```bash
-sudoedit /opt/renwei-arena/.env
-sudo systemctl restart renwei
-```
-
-至少检查这些项目：
-
-| 配置 | 什么时候需要 | 说明 |
-|---|---|---|
-| `DATA_DIR` | 数据量较大或数据盘独立 | 建议使用 `/srv/renwei-data`，并确保运行用户可写 |
-| `ACCESS_TOKEN` | 只允许指定人访问 | 读者登录后还要输入这个额外口令 |
-| `SMTP_*` | 开放读者注册 | 没有 SMTP，读者无法完成邮箱验证 |
-| `LLM_*` | 自动生成文章 | 不配置时仍可手工添加文章和阅读 |
-| `DRIVE_*` | 自动把训练成果传到个人 Google Drive | 授权方法见 [账号与云盘配置](ACCOUNTS-CLOUD.md) |
-| `UPDATE_REPO` / `UPDATE_BRANCH` | 仓库不是默认仓库 | 使用 `所有者/仓库名` 和分支名 |
-
-网站代码目录必须归 `renwei` 用户所有，因为管理页的更新功能需要写入代码和 `.git`：
-
-```bash
-sudo chown -R renwei:renwei /opt/renwei-arena
-```
-
-### 对外发布：nginx + HTTPS
-
-直接把 8000 端口暴露到公网只适合临时测试。正式使用时，让网站只作为 nginx 后端，并用 HTTPS 保护登录 Cookie、邮箱验证码和管理员操作。
-
-```bash
+set -e
 sudo apt-get update
-sudo apt-get install -y nginx certbot python3-certbot-nginx
-sudo cp /opt/renwei-arena/deploy/nginx.conf.example /etc/nginx/sites-available/renwei
-sudoedit /etc/nginx/sites-available/renwei   # 把 server_name 改成自己的域名
-sudo ln -s /etc/nginx/sites-available/renwei /etc/nginx/sites-enabled/renwei
-sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d example.com
+sudo apt-get install -y gh git python3 ca-certificates
+read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
+export GITHUB_TOKEN
+RENWEI_REPO=sun20101227/novel-blind-eval
+RENWEI_VERSION=server-v1.1.0
+RENWEI_STAGE=$(mktemp -d)
+gh release download "$RENWEI_VERSION" --repo "$RENWEI_REPO" \
+  --pattern 'renwei-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$RENWEI_STAGE"
+# 兼容旧版校验文件中的 dist/ 前缀
+(cd "$RENWEI_STAGE"; sed 's|  dist/|  |' SHA256SUMS.txt | sha256sum -c -)
+tar -xzf "$RENWEI_STAGE/renwei-server-${RENWEI_VERSION#server-}.tar.gz" -C "$RENWEI_STAGE"
+sudo --preserve-env=GITHUB_TOKEN env \
+  SOURCE_DIR="$RENWEI_STAGE/renwei-server-${RENWEI_VERSION#server-}" \
+  bash "$RENWEI_STAGE/renwei-server-${RENWEI_VERSION#server-}/deploy/install.sh"
+unset GITHUB_TOKEN
 ```
 
-证书配置完成后，在 `.env` 里设置：
+安装脚本创建 `renwei` 系统用户、SQLite 和 systemd 服务，保存 GitHub token 到服务器的数据目录（权限 600）。默认程序在 `/opt/renwei-arena`，数据在其 `data/`。安装时可通过 DIR / PORT 改目录和端口。Release 包里没有用户数据、密码或 token。
 
-```dotenv
-TRUST_PROXY=1
-HOST=127.0.0.1
-```
+**首次部署同时完成：** 域名、HTTPS、反向代理、数据卷、自动重启。可使用云平台的域名/证书页面或仓库的 `deploy/nginx.conf.example` 和 `deploy/renwei.service.example`。反向代理转发到应用端口，并在首次部署环境设置 `TRUST_PROXY=1`，不要对公网直接开放后端端口。使用已有云平台守护进程时设置 `RENWEI_SUPERVISED=1`，并确保退出码 3 会自动重启。
 
-然后重启网站。防火墙只放行 80/443，不要把 8000 对外开放：
+只运行网站不需要 GPU 依赖；同机训练应在首次部署时使用已安装 `train/requirements.txt`、CUDA 驱动和兼容 GPU 的镜像。此时请让网站由该 Python 环境启动（systemd ExecStart 指向该环境的 Python）。运行中的网页不会自行安装系统驱动。
 
-```bash
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
-sudo ufw delete allow 8000/tcp 2>/dev/null || true
-```
+## 第一次打开网站
 
-### 从网页更新服务器
+1. 使用 `admin / admin` 登录，在“账户”修改密码。
+2. 在“服务设置”填写 SMTP，发送测试邮件；然后到“账户”绑定管理员邮箱，便于忘记密码时找回。
+3. 在“服务设置”填写公开 HTTPS 地址、模型地址、模型名和密钥，保存后测试模型连接。
+4. 在同一页连接个人 Google Drive。Google Cloud 的 Web OAuth 客户端创建、回调登记只做一次，之后可直接从本站发起授权；不需要本地脚本。
+5. 在“版本更新”确认 GitHub token 已设置。首次安装保存的 token 直接复用；到期后也在这里替换。
 
-Release 安装会固定跟踪 `server-v*` 服务器 Release；从私有仓库一键安装的 git 版本会跟踪 `.env` 中的 `UPDATE_BRANCH`。管理员登录后进入“版本更新”：
+上述设置保存在服务器数据库，秘密值不会返回给浏览器；密码输入框留空表示保留，明确勾选“清除”才删除。模型与阅读规则、备份参数保存后对后续操作生效，无需重启。运行任务期间暂不改配置或更新，先等待完成或取消任务。
 
-1. 点击“检查有没有新版本”；
-2. 确认提交记录；
-3. 点击“更新”。
+## 日常操作入口
 
-服务会先把新代码放到临时目录，编译 Python 文件并运行测试；检查失败就保留旧版本。成功后自动备份将被替换的文件，网站退出并由 systemd 自动重启。`.env`、数据库、小说原文和训练数据不会被更新覆盖。
+| 要做什么 | 网页位置 |
+|---|---|
+| 模型地址、API key、默认模型、并发和超时 | 服务设置 → 默认模型 |
+| 网站名称、公开地址、额外读者口令 | 服务设置 → 网站与访问 |
+| 阅读与揭晓规则、生成字数 | 服务设置 → 阅读与生成 |
+| SMTP 和个人 Google Drive | 服务设置 → 验证邮件 / Google Drive |
+| 正式 Release / 开发分支、仓库名 | 服务设置 → 服务器更新 |
+| 私有仓库 token、检查/执行更新、回退代码 | 版本更新 |
+| 上传 TXT、导入续写情境、导出/下载 SFT 与 DPO 数据 | 云端运维 → 小说与训练数据 |
+| 磁盘余量、数据量、任务日志和服务错误 | 云端运维 |
+| 手动备份、下载、上传和恢复数据库 | 云端运维 → 数据库备份 |
+| 自动备份频率和保留份数 | 服务设置 → 自动备份 |
+| 启动/取消 SFT、DPO、合并 LoRA，成果断点续传和下载 | 云端运维 → GPU 训练与云盘续传 |
+| 修改密码、绑定/修改邮箱、管理读者启停 | 账户 |
+| 忘记密码 | 登录页 → 忘记密码 |
+| 重启网站 | 云端运维 → 重启网站 |
 
-如果网页更新失败，先看日志：
+上传采用小分块，兼容已有代理的 1–2 MB 请求限制。单个文件上限 100 MB。下载小说及训练集会直接保存到你的浏览器，不必寻找服务器文件路径。训练只可在首次准备好 GPU 环境的实例执行；独立 GPU 实例在它自己的管理页配置、授权和运行任务，当前没有跨服务器调度功能。
 
-```bash
-sudo journalctl -u renwei -n 100 --no-pager
-```
+## 更新规则
 
-服务器上有人直接改过代码时，git 安装的安全检查会拒绝快进更新。保留修改就先备份；确认不要保留本地改动后再执行：
+正式服务器选择 **Release 通道**：只查看已发布、非预发布的 `server-v*` Release。压缩包安装通过 GitHub API 携带服务器保存的 token 下载 Release 资产，验证 SHA-256 和包内提交编号；不会把 token 转发给跨域下载地址。分支通道只供开发用途，git 安装在 Release 通道也只快进到发布标签对应的提交。
 
-```bash
-sudo -u renwei git -C /opt/renwei-arena status
-sudo -u renwei git -C /opt/renwei-arena reset --hard
-```
+点击更新时锁定刚刚检查的提交；如果新版发生变化，要求重新检查。代码先进入临时目录，编译和测试通过后备份数据库，使用数据库副本启动新版本并检查接口，再备份旧代码并替换。替换阶段异常会尝试从旧代码备份恢复；结束后自动重启，页面确认新进程已启动后才显示完成。`.env` 和数据目录不会被代码更新覆盖。升级期间暂停新的提交，已保存数据保留。
 
-这会丢弃安装目录中的代码修改，不会删除数据目录；执行前要确认。也可以直接重新运行 `deploy/install.sh`，但它同样要求工作区没有冲突改动。
+**回退按钮只回退程序代码。** 数据库需要用“云端运维 → 恢复”单独选择备份。恢复需再次输入管理员密码；新进程启动前校验备份、保存当前数据库，再替换数据，撤销旧登录会话。恢复后使用备份中的账户密码重新登录。SMTP、模型和云盘设置会一起回到备份时的状态。
 
-### 备份、迁移和卸载
+旧版安装升级：在旧管理页用 GitHub token 更新一次到此版本，然后在“服务设置”选择 Release 通道即可；不要求重新 SSH 或手工修改 `.env`。不要把已有部署目录反复手工覆盖作为日常更新流程。
 
-数据库、账号、投票、设置和导出都在 `DATA_DIR`。每天自动备份默认保留 14 份；迁移服务器时停止服务并复制整个数据目录：
+## 备份范围与故障边界
 
-```bash
-sudo systemctl stop renwei
-sudo tar -C /opt -czf renwei-data-backup.tgz renwei-arena/data
-sudo systemctl start renwei
-```
+数据库备份包含账号、阅读/投票数据、文章、写法和网页设置，也含邮箱与云盘凭据，应作为私密文件保管。原始 TXT、训练数据导出、训练模型文件和 `.github_token` 不在 SQLite 备份中；可分别从运维页下载数据文件，训练成果保存在个人 Drive。迁移到新实例后，GitHub token 可以直接在新网页填写。
 
-只删除程序、保留数据：
+如果主机停机、磁盘损坏、DNS/证书失效或网站完全无法启动，应用自身的网页无法提供恢复操作。这类故障使用**云服务商的网页控制台**恢复实例或磁盘快照；首次部署请配置平台自动重启及持久卷快照。这仍不要求 SSH，但不能承诺靠一个已经离线的网站修复自身。
 
-```bash
-sudo systemctl disable --now renwei
-sudo rm -f /etc/systemd/system/renwei.service
-sudo systemctl daemon-reload
-sudo rm -rf /opt/renwei-arena       # 先确认 DATA_DIR 不在这个目录里
-```
+Docker 镜像仍由云平台的网页部署面板升级并保留数据卷，不能用应用内的文件更新代替重建镜像。需要应用内 Release 更新时，首次部署选择上述原生 systemd 方案。
 
-## 二、安装 Windows 客户端版
-
-### 普通用户安装
-
-Windows 发布包适用于 Windows 10/11 x64。它自带嵌入式 Python 和自包含 `.NET 8`，不需要另外安装 Python 或 .NET：
-
-1. 在 GitHub Releases 下载 `renwei-windows-x64-<版本>.zip`；私有仓库需要先登录 GitHub；
-2. 把整个 zip 解压到一个有写权限的目录，例如 `D:\Renwei`；不要只拷贝 `Renwei.exe`；
-3. 双击 `Renwei.exe`；
-4. 第一次启动如果没有 WebView2 Runtime，程序会运行随包提供的 Microsoft 安装引导程序，首次安装需要联网；
-5. 在窗口内用 `admin / admin` 登录，修改管理员密码并配置 SMTP。
-
-阅读、投票、管理员工作台、邮件/云盘设置和版本更新都在这个窗口内。程序不会要求用户去浏览器输入 localhost 地址；关闭窗口会停止它启动的本地服务。
-
-数据默认在 `D:\Renwei\app\data`，配置在 `D:\Renwei\app\.env`。升级 Windows 客户端时，先关闭旧程序，再解压新包到新目录，把旧目录里的 `app\.env` 和 `app\data` 复制过去。网页端更新只能更新 `app` 内的网站代码；`.NET` 桌面外壳升级需要替换新的发布包。
-
-### Windows 客户端从私有 GitHub 更新
-
-第一次打开窗口内“版本更新”，填入只读 GitHub token 并保存。token 保存在 `app\data\.github_token`，不会显示在页面上；更新走源码压缩包模式，不会修改 `.env` 和 `data`。测试通过后程序会自动重启，返回原来的页面。
-
-### 开发者运行方式
-
-如果不使用发布包，可以安装 Python 3.9+ 后双击仓库根目录的 `START.bat`。这个方式是开发/排错入口，会启动 Python 网站并打开系统浏览器；它不代表 Windows 发布包的用户体验。需要编译桌面启动器时再安装 .NET 8 SDK，运行：
-
-```powershell
-python windows/package.py
-```
-
-默认生成自包含 `.NET 8` 发布包；只有明确需要小体积、且目标电脑已安装 .NET 8 Desktop Runtime 时才使用：
-
-```powershell
-python windows/package.py --framework-dependent
-```
-
-## 三、Docker 服务器版（可选）
-
-Docker 适合已有容器运维体系的服务器：
-
-```bash
-cp .env.example .env
-# 编辑 .env
-docker compose up -d --build
-```
-
-它把代码封装在镜像内，因此管理页不会执行网页端 GitHub 更新。发布新版本时在服务器上执行：
-
-```bash
-git pull
-docker compose up -d --build
-```
-
-如果“必须从网站页面更新私有仓库”，选择上面的 Linux 原生安装，不要选择 Docker。
-
-## 四、安装检查
-
-服务器上可以用以下命令确认实际占用和服务状态：
-
-```bash
-sudo bash /opt/renwei-arena/deploy/check.sh /opt/renwei-arena renwei
-python3 /opt/renwei-arena/tools/storage_report.py --data-dir /opt/renwei-arena/data
-sudo systemctl is-enabled renwei
-sudo systemctl is-active renwei
-curl -fsS http://127.0.0.1:8000/api/config
-```
-
-只运行网站时，应用代码和空数据库远小于 1 GB；建议至少预留 5 GB。数据库大小为 D 时，14 份自动备份约额外占用 14×D；小说原文、导出文件、更新备份和手动备份另计。GPU 训练的模型、缓存和临时文件不属于网站安装空间，应放在独立训练盘；上传 Google Drive 成功后，训练成果文件才会清理。
+Windows 开发入口保留在 `windows/README.md`，本次仅发布云端 Linux 服务器版。
