@@ -23,6 +23,7 @@ GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人",
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+         "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html"}
 
@@ -297,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
+                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -305,6 +306,11 @@ class Handler(BaseHTTPRequestHandler):
                             self._page_target = target
                             return self.static('settings.html')
                         return self.redirect(target)
+                    if name == 'integrations.html':
+                        if self.headers.get('X-Page-Navigation') == '1':
+                            self._page_target = '/settings#mail'
+                            return self.static('settings.html')
+                        return self.redirect('/settings#mail')
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
@@ -817,6 +823,9 @@ class Handler(BaseHTTPRequestHandler):
         return f"{scheme}://{host}/api/admin/settings/drive/callback"
 
     def admin(self, c, method, parts, q):
+        from . import management
+        if parts and parts[0] in management.RESOURCES:
+            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT') else {})
         from . import model_diagnostics
         if parts == ['settings', 'model-test'] and method == 'GET':
             return model_diagnostics.get(q.get('task_id', [''])[0])
@@ -1017,6 +1026,11 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if method == "PUT" and len(parts) == 2 and parts[0] == "variants":
             fields = variant_fields(b)
+            need(config.STORAGE_BACKEND != "drive" or not (fields.get("model") or fields.get("base_url")), "新模型须从系统设置 → 模型服务的分组目录选择")
+            if b.get('model_profile_id'):
+                from . import models
+                snapshot = models.select_snapshot(c, b['model_profile_id'])
+                fields.update(model_profile_id=b['model_profile_id'], model_snapshot=models.encode(snapshot), model='', base_url='')
             if "name" in fields:
                 fields["name"] = fields["name"] or "未命名"
             old = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
@@ -1025,16 +1039,24 @@ class Handler(BaseHTTPRequestHandler):
                            or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()
                            or c.execute("SELECT 1 FROM batch_variants WHERE variant_id=?", (old["id"],)).fetchone()):
                 merged = variant_fields(old)
+                merged.update({k: old[k] for k in ("model_profile_id", "model_snapshot", "strategy_id", "strategy_version_id")})
                 merged.update(fields)
                 return {"ok": True, "versioned": True, "id": insert_variant(c, merged, kind=old["kind"], status=old["status"], parent_id=old["id"])}
             if fields:
                 with db.tx(c):
                     c.execute(f"UPDATE variants SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), int(parts[1])))
+                    from . import models
+                    models.attach_strategy(c, int(parts[1]), old['parent_id'])
             return {"ok": True}
         if method == "POST" and parts == ["variants"]:
             # 管理员直接新建（或复制出）一种写法，不用审核
             need(b.get("kind") in ("external", "prompt"), "类型不对")
             fields = variant_fields(b)
+            need(config.STORAGE_BACKEND != "drive" or not (fields.get("model") or fields.get("base_url")), "新模型须从系统设置 → 模型服务的分组目录选择")
+            if b.get('model_profile_id'):
+                from . import models
+                snapshot = models.select_snapshot(c, b['model_profile_id'])
+                fields.update(model_profile_id=b['model_profile_id'], model_snapshot=models.encode(snapshot), model='', base_url='')
             fields["name"] = fields.get("name") or "未命名"
             parent = b.get("parent_id")
             return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
@@ -1251,8 +1273,16 @@ def variant_fields(b):
 
 def insert_variant(c, fields, **extra):
     f = {**fields, **extra, "created_at": db.now()}
+    if f.get('parent_id') and 'model_snapshot' not in f:
+        parent = c.execute('SELECT model_profile_id,model_snapshot FROM variants WHERE id=?', (f['parent_id'],)).fetchone()
+        if parent:
+            f.update(dict(parent))
     with db.tx(c):
-        return c.execute(f"INSERT INTO variants({','.join(f)}) VALUES({','.join('?' * len(f))})", tuple(f.values())).lastrowid
+        vid = c.execute(f"INSERT INTO variants({','.join(f)}) VALUES({','.join('?' * len(f))})", tuple(f.values())).lastrowid
+        from . import models
+        if f.get('kind') == 'prompt':
+            models.attach_strategy(c, vid, f.get('parent_id'))
+        return vid
 
 
 def save_export(c):
@@ -1293,6 +1323,8 @@ def serve():
     print("业务数据：Google Drive（运行时仅在内存）" if config.STORAGE_BACKEND == "drive" else f"数据目录：{config.DATA_DIR}")
     print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（读者仍需注册并验证邮箱）"))
     threading.Thread(target=_auto_backup, daemon=True).start()
+    from . import schedules
+    schedules.start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

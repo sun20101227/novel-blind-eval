@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>系统设置 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css">
-<link rel="stylesheet" href="/static/settings.css">
+<link rel="stylesheet" href="/static/settings.css"><link rel="stylesheet" href="/static/studio.css">
 </head>
 <body><main class="wrap settings-page">
 <div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>系统设置</h1><p class="lead">整理好工具，把注意力留给故事。</p></div><button class="ghost" id="logout" hidden>退出管理</button></div>
@@ -13,7 +13,7 @@
 </section>
 <div id="panel" hidden>
 <nav class="settings-nav" aria-label="设置分类">
-<button data-section="storage" aria-current="page">云盘与保存</button><button data-section="model">网站与模型</button><button data-section="mail">邮件与验证</button><button data-section="import">导入小说</button><button data-section="files">文件与恢复</button><button data-section="updates">项目更新</button><button data-section="security">访问权限</button>
+<button data-section="storage" aria-current="page">云盘与保存</button><button data-section="model">模型服务</button><button data-section="site">网站与评测</button><button data-section="mail">邮件与验证</button><button data-section="files">文件与恢复</button><button data-section="updates">项目更新</button><button data-section="security">访问权限</button>
 </nav>
 <section class="settings-section settings-active" data-panel="storage"><div class="section-heading"><div><h2>个人 Google Drive</h2><p class="section-caption">你的数据，保存在你的云盘。</p></div><span class="connection-badge" id="connectionBadge">检查连接</span></div>
 <div class="storage-overview"><div><span class="small-label">存储位置</span><strong>Google Drive</strong><span class="meta">个人云盘中的主数据文件</span></div><div><span class="small-label">服务器业务数据</span><strong>仅在内存</strong><span class="meta">磁盘仅保留授权凭据和程序</span></div></div>
@@ -31,22 +31,16 @@
 <label class="f"><span>Client Secret（已配置时可留空）</span><input type="password" id="googleClientSecret" autocomplete="new-password"></label>
 <div class="actions"><button class="solid" id="authorize">授权 / 重新授权 Google</button><button class="ghost" id="reconnect">重新连接云盘</button><button class="ghost" id="refresh">刷新状态</button></div>
 </div></details></section>
-<div id="connected" hidden>
-<section class="settings-section ready-only" data-panel="model" data-unsaved>
-<h2>网站与模型</h2><div id="settingsFields" class="settings-grid"></div>
+<div id="connected" hidden><section class="settings-section ready-only" data-panel="model" id="modelServices"></section>
+<section class="settings-section ready-only" data-panel="site" data-unsaved>
+<h2>网站与评测</h2><div id="settingsFields" class="settings-grid"></div>
 <label class="f"><span>读者口令（留空表示不修改）</span><input type="password" id="readerToken" autocomplete="new-password"></label>
 <label class="check"><input type="checkbox" id="clearReader"> 清除邀请口令（正式模式将暂停读者注册和试用）</label>
-<label class="f"><span>模型 API Key（留空表示不修改）</span><input type="password" id="llmKey" autocomplete="new-password"></label>
+
 <p id="secretStatus" class="meta"></p><button class="solid" id="saveSettings">保存设置</button>
 </section>
 <section class="settings-section ready-only" data-panel="mail" id="mailSettings"></section>
-<section class="settings-section ready-only" data-panel="import">
-<h2>导入小说</h2><p>TXT 原文件直接存入云盘，在内存中解析，不经过服务器磁盘。导入和生成会把必要的正文、前文及反馈发送给你配置的模型服务。</p>
-<label class="f"><span>小说 TXT（最大 16 MiB）</span><input type="file" id="novelFile" accept=".txt,text/plain"></label>
-<div class="settings-grid"><label class="f"><span>抽取章节数</span><input type="number" id="novelCount" min="1" max="200" value="20"></label><label class="f"><span>题材</span><input type="text" id="novelGenre" maxlength="20"></label></div>
-<button class="solid" id="uploadNovel">保存 TXT 到云盘</button><button class="ghost" id="importNovel">上传并从云盘导入</button><p id="bookStatus" role="status"></p>
-<h3>已保存的云端小说</h3><button class="ghost" id="refreshBooks">刷新小说库</button><div id="cloudBooks"></div><button class="ghost" id="moreBooks" hidden>加载更多小说</button><pre id="bookPreview" class="prompt" hidden></pre><p class="meta">原文件保存在 Drive。预览和重新导入均从云盘读取，不在服务器留下 TXT。导入失败后可直接从这里重试，进度在内容管理的“生成任务”页查看。</p>
-</section>
+
 <section class="settings-section" data-panel="files">
 <h2>云盘文件与恢复</h2><p>恢复会替换当前数据，系统会先在云盘保存恢复前的备份。</p>
 <div class="actions"><button class="solid" id="backup">立即备份到云盘</button><button class="ghost" id="export">完整导出到云盘</button><button class="ghost" id="listFiles">刷新云盘文件</button></div>
@@ -69,5 +63,5 @@
 </section>
 <section class="settings-section" data-panel="security"><h2>管理口令</h2><p>持有管理口令的人可以管理云盘数据和安装代码，请只交给站点所有者。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></section>
 </div></div></main>
-<script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/settings.js"></script>
+<script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/model-services.js"></script><script src="/static/settings.js"></script>
 </body></html>

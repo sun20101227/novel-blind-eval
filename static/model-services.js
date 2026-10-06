@@ -1,0 +1,59 @@
+window.ModelServicesEditor ||= class {
+  constructor(root, api, timers) {
+    this.root=root; this.api=api; this.timers=timers; this.data=null;
+    root.addEventListener('click', e=>this.click(e));
+    root.addEventListener('input', e=>{if(e.target.matches('[data-model-search]'))this.filter(e.target.value);});
+  }
+  async load(refresh=true) {
+    this.data=await this.api('/api/admin/model-groups'); this.render();
+    if(refresh){
+      const stale=this.data.groups.filter(g=>g.enabled&&g.key_set&&(!g.catalog_valid||Date.now()/1000-g.discovered_at>900));
+      await Promise.allSettled(stale.map(g=>this.api(`/api/admin/model-groups/${g.id}/discover`,{method:'POST'})));
+      if(stale.length){this.data=await this.api('/api/admin/model-groups');this.render();}
+    }
+  }
+  filter(value){this.root.querySelectorAll('[data-catalog-item]').forEach(e=>e.hidden=!e.dataset.catalogItem.toLowerCase().includes(value.toLowerCase()));}
+  options(selected,empty='继承生成默认模型'){
+    return `<option value="">${empty}</option>`+this.data.profiles.filter(p=>p.enabled).map(p=>`<option value="${esc(p.id)}" ${p.id===selected?'selected':''}>${esc(p.name)} · ${esc(this.data.groups.find(g=>g.id===p.group_id)?.name||'')}</option>`).join('');
+  }
+  render(){
+    const {groups,profiles,routing,default_url}=this.data;
+    this.root.innerHTML=`<div class="section-heading"><div><h2>模型服务</h2><p class="section-caption">分组连接，自动发现。从可用模型中选择你的写作工具。</p></div><button class="ghost" data-refresh>刷新目录</button></div>
+      <section data-unsaved class="service-block"><label class="f"><span>默认 API 地址</span><input id="gatewayBase" value="${esc(default_url)}" spellcheck="false"><small>默认目录：https://api.yachiyo8000.cn/v1/models。此设置用于新增分组；已有分组地址保持固定。</small></label><button class="ghost" data-default-save>保存默认地址</button></section>
+      <section class="service-block"><h3>API Key 分组</h3><p class="meta">每组独立获取目录。同名模型也会保留分组身份。密钥只在服务器凭据配置中保存。</p>
+      <div class="group-list">${groups.map(g=>`<details class="group-card"><summary><span><strong>${esc(g.name)}</strong><small>${g.key_set?'已设置密钥':'未设置密钥'} · ${g.enabled?'启用':'停用'} · ${g.catalog.length} 个模型</small></span><span class="mini-badge">${g.catalog_valid?'目录已获取':'等待获取'}</span></summary><div class="details-content" data-group-form="${g.id}" data-unsaved>
+        ${this.groupFields(g)}<p class="status" role="status">${esc(g.error||'最近获取：'+(g.discovered_at?new Date(g.discovered_at*1000).toLocaleString():'尚未获取'))}</p>
+        <div class="actions"><button class="solid" data-save-group="${g.id}">保存并获取模型</button><button class="ghost" data-discover="${g.id}">重新获取</button></div></div></details>`).join('')}</div>
+      <details class="group-card"><summary>＋ 添加 API Key 分组</summary><div class="details-content" data-group-form="new" data-unsaved>${this.groupFields({name:'',base_url:default_url,protocol:'openai',enabled:true})}<button class="solid" data-save-group="new">添加并获取模型</button></div></details></section>
+      <section class="service-block"><div class="section-heading"><h3>选择模型</h3><label><span class="sr-only">搜索模型</span><input type="search" data-model-search placeholder="搜索模型名称或分组"></label></div><p class="meta">列表来自每组密钥的实际权限，不需要手填模型 ID。勾选后添加为可用模型。</p>
+      <div class="model-catalog">${groups.filter(g=>g.enabled).map(g=>`<fieldset><legend>${esc(g.name)} ${!g.catalog_valid?'· 目录待确认':''}</legend>${g.catalog.length?g.catalog.map(m=>`<label class="catalog-item" data-catalog-item="${esc(m+' '+g.name)}"><input type="checkbox" data-pick-group="${g.id}" value="${esc(m)}" ${g.catalog_valid?'':'disabled'}><span>${esc(m)}</span></label>`).join(''):'<p class="meta">尚未获取模型。请检查该组状态并重新获取。</p>'}</fieldset>`).join('')||'<p class="empty-state">先添加一个密钥分组，模型会自动出现在这里。</p>'}</div><button class="solid" data-add-models>添加选中的模型</button></section>
+      <section class="service-block"><h3>已选模型</h3>${profiles.map(p=>`<div class="model-profile"><div><strong>${esc(p.name)}</strong><p class="meta">${esc(groups.find(g=>g.id===p.group_id)?.name||'旧分组')} · ${esc(p.model)} · ${esc(p.snapshot.protocol)} · v${p.revision}${p.enabled?'':' · 已停用'}</p><p class="meta">${esc(p.test_error|| (p.tested_at?'最近测试成功：'+new Date(p.tested_at).toLocaleString():'尚未测试'))}</p></div><div class="actions"><button class="ghost" data-edit-model="${p.id}">参数</button><button class="ghost" data-test-model="${p.id}">测试</button><button class="ghost" data-disable-model="${p.id}">停用</button></div></div>`).join('')||'<p class="meta">从上面的目录添加模型。</p>'}</section>
+      <section class="service-block" data-unsaved><h3>默认用途</h3><div class="settings-grid">${[['generation','生成默认模型'],['analysis','素材处理模型'],['improvement','反馈改进模型']].map(([k,n])=>`<label class="f"><span>${n}</span><select data-route="${k}">${this.options(routing[k],k==='generation'?'请选择':'继承生成默认模型')}</select></label>`).join('')}</div><button class="solid" data-save-routing>保存用途</button></section><p class="status" data-model-message role="status"></p>
+      <dialog class="model-dialog"><form method="dialog"><button class="ghost dialog-close" aria-label="关闭">关闭</button></form><div data-profile-editor></div></dialog>`;
+  }
+  groupFields(g){return `<div class="settings-grid"><label class="f"><span>分组名称</span><input name="name" maxlength="80" value="${esc(g.name)}"></label><label class="f"><span>API 根地址</span><input name="base_url" value="${esc(g.base_url)}" spellcheck="false"></label><label class="f"><span>目录接口</span><select name="protocol">${[['openai','OpenAI 兼容（默认中转站）'],['anthropic','Claude 原生'],['gemini','Gemini 原生']].map(([v,n])=>`<option value="${v}" ${g.protocol===v?'selected':''}>${n}</option>`).join('')}</select></label><label class="f"><span>API Key</span><input name="api_key" type="password" autocomplete="new-password" placeholder="${g.key_set?'留空保留密钥':'填写此分组密钥'}"></label></div><div class="actions"><label class="check"><input name="enabled" type="checkbox" ${g.enabled?'checked':''}> 启用</label><label class="check"><input name="clear_key" type="checkbox"> 清除该组密钥</label></div>`;}
+  edit(p){
+    const o=p.snapshot.parameters;
+    this.root.querySelector('[data-profile-editor]').innerHTML=`<h2>模型参数</h2><p class="meta">${esc(p.model)} · 修改输出参数会创建新版本，旧任务继续使用已固定版本。</p><div data-unsaved class="settings-grid"><label class="f"><span>显示名称</span><input name="profile_name" value="${esc(p.name)}"></label><label class="f"><span>调用协议</span><select name="call_protocol">${[['openai','OpenAI Chat'],['responses','OpenAI Responses'],['anthropic','Claude 原生'],['gemini','Gemini 原生']].map(([k,n])=>`<option value="${k}" ${p.snapshot.protocol===k?'selected':''}>${n}</option>`).join('')}</select></label><label class="f"><span>温度（留空使用服务商默认）</span><input name="temperature" type="number" step="0.1" min="0" max="2" value="${o.temperature??''}"></label><label class="f"><span>输出 token 上限</span><input name="max_tokens" type="number" min="256" max="128000" value="${o.max_tokens}"></label><label class="f"><span>超时（秒）</span><input name="timeout" type="number" min="10" max="900" value="${o.timeout}"></label><label class="f"><span>推理强度</span><select name="reasoning">${[['','服务商默认'],['low','低'],['medium','中'],['high','高']].map(([k,n])=>`<option value="${k}" ${o.reasoning===k?'selected':''}>${n}</option>`).join('')}</select></label><label class="check"><input name="stream" type="checkbox" ${o.stream?'checked':''}> 流式接收</label></div><button class="solid" data-save-model="${p.id}">保存模型参数</button>`;
+    this.root.querySelector('dialog').showModal();
+  }
+  async click(e){
+    const b=e.target.closest('button');if(!b||b.disabled)return;
+    const d=b.dataset;if(!Object.keys(d).length)return;
+    b.disabled=true;
+    const message=text=>{const el=this.root.querySelector('[data-model-message]');el.textContent=text;};
+    try{
+      if(d.editModel){this.edit(this.data.profiles.find(p=>p.id===d.editModel));return;}
+      if(d.refresh!==undefined){message('正在按分组获取目录…');await this.load();return;}
+      if(d.defaultSave!==undefined){await this.api('/api/admin/model-routing',{method:'PUT',body:{default_url:this.root.querySelector('#gatewayBase').value}});}
+      if(d.saveGroup){const f=this.root.querySelector(`[data-group-form="${d.saveGroup}"]`),v=name=>f.querySelector(`[name="${name}"]`);const body={name:v('name').value,base_url:v('base_url').value,protocol:v('protocol').value,enabled:v('enabled').checked,clear_key:v('clear_key').checked};if(v('api_key').value)body.api_key=v('api_key').value;const r=await this.api('/api/admin/model-groups'+(d.saveGroup==='new'?'':'/'+d.saveGroup),{method:d.saveGroup==='new'?'POST':'PUT',body});v('api_key').value='';await this.api(`/api/admin/model-groups/${r.id}/discover`,{method:'POST'});}
+      if(d.discover)await this.api(`/api/admin/model-groups/${d.discover}/discover`,{method:'POST'});
+      if(d.addModels!==undefined){const picks=[...this.root.querySelectorAll('[data-pick-group]:checked')];if(!picks.length)throw new Error('请先勾选目录中的模型');for(const input of picks){const group=this.data.groups.find(g=>g.id===input.dataset.pickGroup);await this.api('/api/admin/model-profiles',{method:'POST',body:{group_id:group.id,model:input.value,protocol:group.protocol}});}}
+      if(d.testModel){message('正在测试，会发送一条简短模型请求…');const r=await this.api(`/api/admin/model-profiles/${d.testModel}/test`,{method:'POST'});await this.load(false);message(r.message);return;}
+      if(d.disableModel)await this.api(`/api/admin/model-profiles/${d.disableModel}`,{method:'PUT',body:{enabled:false}});
+      if(d.saveRouting!==undefined){const body={};this.root.querySelectorAll('[data-route]').forEach(s=>body[s.dataset.route]=s.value);await this.api('/api/admin/model-routing',{method:'PUT',body});}
+      if(d.saveModel){const f=this.root.querySelector('[data-profile-editor]'),v=n=>f.querySelector(`[name="${n}"]`);await this.api(`/api/admin/model-profiles/${d.saveModel}`,{method:'PUT',body:{name:v('profile_name').value,protocol:v('call_protocol').value,parameters:{temperature:v('temperature').value===''?null:Number(v('temperature').value),max_tokens:Number(v('max_tokens').value),timeout:Number(v('timeout').value),stream:v('stream').checked,reasoning:v('reasoning').value}}});this.root.querySelector('dialog').close();}
+      App.saved(this.root);await this.load(false);message('已保存。');
+    }catch(err){message(err.message);}finally{b.disabled=false;}
+  }
+};

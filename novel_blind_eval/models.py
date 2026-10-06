@@ -1,0 +1,382 @@
+"""Cloud-backed key groups, discovered catalogues, immutable model bindings."""
+import hashlib
+import json
+import math
+import threading
+import time
+import uuid
+from contextlib import contextmanager
+
+from . import config, credentials, db, model_transport as transport
+
+DEFAULT_URL = "https://api.yachiyo8000.cn"
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS model_groups(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, protocol TEXT NOT NULL,
+ secret_ref TEXT NOT NULL, endpoint_revision INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, enabled INTEGER DEFAULT 1,
+ catalog TEXT DEFAULT '[]', catalog_revision INTEGER DEFAULT 0, discovered_at REAL DEFAULT 0,
+ error TEXT DEFAULT '', created_at TEXT);
+CREATE TABLE IF NOT EXISTS model_profiles(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, group_id TEXT NOT NULL, model TEXT NOT NULL,
+ revision INTEGER DEFAULT 1, enabled INTEGER DEFAULT 1, snapshot TEXT NOT NULL,
+ tested_at TEXT, test_error TEXT DEFAULT '', created_at TEXT);
+CREATE TABLE IF NOT EXISTS model_profile_versions(
+ profile_id TEXT NOT NULL, revision INTEGER NOT NULL, snapshot TEXT NOT NULL,
+ created_at TEXT, PRIMARY KEY(profile_id,revision));
+CREATE TABLE IF NOT EXISTS strategies(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT);
+CREATE TABLE IF NOT EXISTS strategy_versions(
+ id TEXT PRIMARY KEY, strategy_id TEXT NOT NULL, fingerprint TEXT NOT NULL, body TEXT NOT NULL,
+ created_at TEXT, UNIQUE(strategy_id,fingerprint));
+"""
+_discovering, _discover_lock = set(), threading.Lock()
+_slots = threading.Condition()
+_inflight = 0
+_routing = threading.local()
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+@contextmanager
+def slot():
+    global _inflight
+    with _slots:
+        while _inflight >= max(1, min(10, config.LLM_CONCURRENCY)):
+            _slots.wait(.5)
+        _inflight += 1
+    try:
+        yield
+    finally:
+        with _slots:
+            _inflight -= 1
+            _slots.notify_all()
+
+
+@contextmanager
+def use(purpose="generation", snapshot=None):
+    old = getattr(_routing, "snapshot", None)
+    _routing.snapshot = snapshot or default_snapshot(purpose)
+    try:
+        yield _routing.snapshot
+    finally:
+        _routing.snapshot = old
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def group(c, gid):
+    row = c.execute("SELECT * FROM model_groups WHERE id=?", (gid,)).fetchone()
+    require(row, "密钥分组不存在")
+    return dict(row)
+
+
+def profile(c, pid):
+    row = c.execute("SELECT * FROM model_profiles WHERE id=?", (pid,)).fetchone()
+    require(row, "模型绑定不存在")
+    return dict(row)
+
+
+def group_public(row):
+    data = dict(row)
+    data["key_set"] = bool(credentials.model_secret(data.pop("secret_ref")))
+    data["catalog"] = json.loads(data["catalog"])
+    data["catalog_valid"] = data["catalog_revision"] == data["revision"]
+    data["discovering"] = data["id"] in _discovering
+    data["directory_url"] = data["base_url"] + "/models"
+    return data
+
+
+def profile_public(row):
+    data = dict(row)
+    snap = json.loads(data["snapshot"])
+    snap.pop("secret_ref", None)
+    data["snapshot"] = snap
+    return data
+
+
+def settings(c):
+    return {"default_url": db.get_meta(c, "model_default_url") or DEFAULT_URL,
+            "groups": [group_public(r) for r in c.execute("SELECT * FROM model_groups ORDER BY created_at,id")],
+            "profiles": [profile_public(r) for r in c.execute("SELECT * FROM model_profiles ORDER BY created_at,id")],
+            "routing": json.loads(db.get_meta(c, "model_routing") or "{}")}
+
+
+def save_group(data, gid=None):
+    with db.write(), db.connect() as c:
+        old = group(c, gid) if gid else None
+        name = str(data.get("name", old["name"] if old else "")).strip()
+        require(0 < len(name) <= 80, "请填写分组名称（80 字以内）")
+        protocol = data.get("protocol", old["protocol"] if old else "openai")
+        require(protocol in ("openai", "anthropic", "gemini"), "请选择有效的目录协议")
+        base = transport.normalize_url(data.get("base_url") or (old["base_url"] if old else db.get_meta(c, "model_default_url") or DEFAULT_URL), protocol)
+        changed_url = old and (base, protocol) != (old["base_url"], old["protocol"])
+        key = data.get("api_key")
+        require(key is None or isinstance(key, str), "密钥格式无效")
+        changed_key = key is not None and bool(key.strip()) or data.get("clear_key") is True
+        secret_ref = uuid.uuid4().hex if not old or changed_url or changed_key else old["secret_ref"]
+        if changed_key:
+            # Stage a new secret; a failed cloud commit leaves the previous group usable.
+            credentials.model_secret(secret_ref, "" if data.get("clear_key") else key)
+        gid = gid or uuid.uuid4().hex
+        revision = old["revision"] + int(bool(changed_url or changed_key)) if old else 1
+        enabled = data.get("enabled", bool(old["enabled"]) if old else True)
+        require(type(enabled) is bool, "分组启用状态无效")
+        c.execute("INSERT INTO model_groups(id,name,base_url,protocol,secret_ref,revision,enabled,created_at) VALUES(?,?,?,?,?,?,?,?) "
+                  "ON CONFLICT(id) DO UPDATE SET name=excluded.name,base_url=excluded.base_url,protocol=excluded.protocol,"
+                  "secret_ref=excluded.secret_ref,revision=excluded.revision,enabled=excluded.enabled",
+                  (gid, name, base, protocol, secret_ref, revision, int(enabled), db.now()))
+        if old and changed_url:
+            c.execute("UPDATE model_groups SET endpoint_revision=endpoint_revision+1 WHERE id=?", (gid,))
+            c.execute("UPDATE model_profiles SET enabled=0 WHERE group_id=?", (gid,))
+        result = group_public(group(c, gid))
+    start_discovery(gid)
+    return result
+
+
+def discover(gid):
+    with db.connect() as c:
+        saved = group(c, gid)
+    try:
+        require(saved["enabled"], "分组已停用")
+        key = credentials.model_secret(saved["secret_ref"])
+        require(key, "请先填写该分组的 API Key")
+        found = transport.discover(saved["base_url"], saved["protocol"], key)
+        error = "" if found else "该分组返回空目录，请检查服务商分组权限"
+    except (transport.ModelError, ValueError) as exc:
+        found, error = None, str(exc)
+    except Exception:
+        found, error = None, "获取模型目录失败，请检查网络后刷新"
+    with db.write(), db.connect() as c:
+        current = group(c, gid)
+        if current["revision"] != saved["revision"]:
+            return {"stale": True}
+        if found is not None:
+            c.execute("UPDATE model_groups SET catalog=?,catalog_revision=?,discovered_at=?,error=? WHERE id=?",
+                      (encode(found), saved["revision"], time.time(), error, gid))
+        else:
+            c.execute("UPDATE model_groups SET error=? WHERE id=?", (error, gid))
+        return group_public(group(c, gid))
+
+
+def start_discovery(gid):
+    with _discover_lock:
+        if gid in _discovering:
+            return
+        _discovering.add(gid)
+    def run():
+        try:
+            result = discover(gid)
+            if result.get("stale"):
+                discover(gid)
+        except Exception:
+            pass  # Store status explains Drive failures; never print provider payloads.
+        finally:
+            with _discover_lock:
+                _discovering.discard(gid)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def parameters(data):
+    result = {"temperature": .9, "max_tokens": 8000, "timeout": 300, "stream": True, "reasoning": ""}
+    require(isinstance(data, dict) and not set(data)-result.keys(), "模型参数包含不支持的字段")
+    result.update(data)
+    t = result["temperature"]
+    require(t is None or type(t) in (int, float) and math.isfinite(t) and 0 <= t <= 2, "温度应为 0–2 或服务商默认")
+    for key, low, high in (("max_tokens", 256, 128000), ("timeout", 10, 900)):
+        require(type(result[key]) is int and low <= result[key] <= high, f"{key} 超出允许范围 {low}–{high}")
+    require(type(result["stream"]) is bool and result["reasoning"] in ("", "low", "medium", "high"), "流式或推理参数无效")
+    return result
+
+
+def bind(c, data, pid=None):
+    old = profile(c, pid) if pid else None
+    previous = json.loads(old["snapshot"]) if old else {}
+    g = group(c, data.get("group_id", old["group_id"] if old else ""))
+    model = data.get("model", old["model"] if old else "")
+    require(g["enabled"] and g["revision"] == g["catalog_revision"] and model in json.loads(g["catalog"]), "请先自动获取该分组目录，再从目录选择可用模型")
+    require(credentials.model_secret(g["secret_ref"]), "该分组尚未设置密钥")
+    protocol = data.get("protocol", previous.get("protocol", "openai"))
+    require(protocol in transport.PROTOCOLS, "请选择受支持的调用协议")
+    name = str(data.get("name") or (old["name"] if old else model)).strip()[:120]
+    opts = parameters(data.get("parameters", previous.get("parameters", {})))
+    base = g["base_url"]
+    # A group uses one explicit API root. Native clients never guess from model names.
+    snap = dict(group_id=g["id"], base_url=base, protocol=protocol, model=model, parameters=opts, endpoint_revision=g["endpoint_revision"])
+    pid = pid or uuid.uuid4().hex
+    revision = old["revision"] + int(snap != {k:v for k,v in previous.items() if k not in ("profile_id", "revision")}) if old else 1
+    snap.update(profile_id=pid, revision=revision)
+    enabled = data.get("enabled", bool(old["enabled"]) if old else True)
+    require(type(enabled) is bool, "启用状态无效")
+    c.execute("INSERT INTO model_profiles(id,name,group_id,model,revision,enabled,snapshot,created_at) VALUES(?,?,?,?,?,?,?,?) "
+              "ON CONFLICT(id) DO UPDATE SET name=excluded.name,group_id=excluded.group_id,model=excluded.model,revision=excluded.revision,enabled=excluded.enabled,snapshot=excluded.snapshot,tested_at=NULL,test_error=''",
+              (pid, name, g["id"], model, revision, int(enabled), encode(snap), db.now()))
+    c.execute("INSERT OR IGNORE INTO model_profile_versions VALUES(?,?,?,?)", (pid, revision, encode(snap), db.now()))
+    if not db.get_meta(c, "model_routing"):
+        db.set_meta(c, "model_routing", encode({"generation": pid, "analysis": "", "improvement": ""}))
+    db.set_meta(c, "model_registry_active", "1")
+    db.set_meta(c, "requires_models_v2", "1")
+    return profile_public(profile(c, pid))
+
+
+def select_snapshot(c, pid):
+    p = profile(c, pid)
+    require(p["enabled"], "模型绑定已停用")
+    snap = json.loads(p["snapshot"])
+    validate_snapshot(c, snap)
+    return snap
+
+
+def validate_snapshot(c, snap):
+    g = group(c, snap["group_id"])
+    require(g["enabled"], "模型密钥分组已停用")
+    require(g["endpoint_revision"] == snap.get("endpoint_revision", 1) and g["base_url"] == snap["base_url"], "分组接口已变更，请创建新的评测方案")
+    require(g["revision"] == g["catalog_revision"], "分组凭据已更换，请等待重新获取目录")
+    require(snap["model"] in json.loads(g["catalog"]), "该模型已不在分组目录中，请选择新的模型方案")
+    return g
+
+
+def default_snapshot(purpose="generation"):
+    with db.connect() as c:
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='model_profiles'").fetchone():
+            return None
+        routes = json.loads(db.get_meta(c, "model_routing") or "{}")
+        pid = routes.get(purpose) or routes.get("generation")
+        return select_snapshot(c, pid) if pid else None
+
+
+def resolve(v=None, purpose="generation"):
+    v = v or {}
+    snap = v.get("model_snapshot")
+    if isinstance(snap, str):
+        snap = json.loads(snap or "{}")
+    snap = snap or getattr(_routing, "snapshot", None)
+    # Existing explicitly configured legacy variants retain their identity.
+    if not snap and not (v.get("model") or v.get("base_url")):
+        snap = default_snapshot(purpose)
+    if not snap:
+        return None
+    with db.connect() as c:
+        g = validate_snapshot(c, snap)
+    key = credentials.model_secret(g["secret_ref"])
+    require(key, "此模型分组的密钥未设置")
+    return {**snap, "key": key}
+
+
+def routing(c, data):
+    require(isinstance(data, dict) and not set(data)-{"generation", "analysis", "improvement", "default_url"}, "用途设置无效")
+    routes = json.loads(db.get_meta(c, "model_routing") or "{}")
+    for key, value in data.items():
+        if key == "default_url":
+            transport.normalize_url(value)
+            db.set_meta(c, "model_default_url", str(value).strip())
+        else:
+            if value:
+                select_snapshot(c, value)
+            routes[key] = value
+    db.set_meta(c, "model_routing", encode(routes))
+    return routes
+
+
+STRATEGY_FIELDS = ("system_prompt", "pre_steps", "post_steps", "final_prefix", "workflow")
+
+
+def strategy_body(v):
+    out = {key: v.get(key, "classic" if key == "workflow" else [] if key in ("pre_steps", "post_steps") else "") for key in STRATEGY_FIELDS}
+    for key in ("pre_steps", "post_steps"):
+        if isinstance(out[key], str):
+            out[key] = json.loads(out[key] or "[]")
+    return out
+
+
+def attach_strategy(c, vid, parent_id=None):
+    v = dict(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
+    if v["kind"] != "prompt":
+        return
+    parent = c.execute("SELECT strategy_id FROM variants WHERE id=?", (parent_id,)).fetchone() if parent_id else None
+    sid = v.get("strategy_id") or (parent[0] if parent else None) or uuid.uuid4().hex
+    body = encode(strategy_body(v))
+    fingerprint = hashlib.sha256(body.encode()).hexdigest()
+    c.execute("INSERT OR IGNORE INTO strategies VALUES(?,?,?)", (sid, v["name"], db.now()))
+    c.execute("INSERT OR IGNORE INTO strategy_versions VALUES(?,?,?,?,?)", (uuid.uuid4().hex, sid, fingerprint, body, db.now()))
+    version = c.execute("SELECT id FROM strategy_versions WHERE strategy_id=? AND fingerprint=?", (sid, fingerprint)).fetchone()[0]
+    c.execute("UPDATE variants SET strategy_id=?,strategy_version_id=? WHERE id=?", (sid, version, vid))
+
+
+def ensure_schemes(c, variant_ids, profile_ids):
+    """Explicit Cartesian preview/creation, no mutable inheritance in generated schemes."""
+    schemes = []
+    for vid in variant_ids:
+        v = c.execute("SELECT * FROM variants WHERE id=? AND kind='prompt' AND status='approved'", (vid,)).fetchone()
+        require(v, "只能选择已审核的写法")
+        attach_strategy(c, vid, v["parent_id"])
+        v = dict(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
+        for pid in profile_ids:
+            snap = select_snapshot(c, pid)
+            identity = hashlib.sha256(encode([strategy_body(v), snap]).encode()).hexdigest()
+            existing = c.execute("SELECT id FROM variants WHERE scheme_key=? AND status='approved'", (identity,)).fetchone()
+            if existing:
+                schemes.append(existing[0])
+                continue
+            fields = {k: v[k] for k in ("system_prompt", "pre_steps", "post_steps", "final_prefix", "workflow", "strategy_id", "strategy_version_id")}
+            fields.update(kind="prompt", status="approved", name=(v["name"] + " · " + profile(c, pid)["name"])[:120],
+                          parent_id=vid, model_profile_id=pid, model_snapshot=encode(snap), scheme_key=identity, created_at=db.now())
+            created = c.execute(f"INSERT INTO variants({','.join(fields)}) VALUES({','.join('?' for _ in fields)})", tuple(fields.values())).lastrowid
+            schemes.append(created)
+    return list(dict.fromkeys(schemes))
+
+
+def migrate(c):
+    """Executed in the authenticated management path; never writes secrets on module import."""
+    if db.get_meta(c, "models_migrated_v1"):
+        return
+    from . import integrations
+    values = integrations.settings(c)
+    rows = list(c.execute("SELECT * FROM variants WHERE kind='prompt'"))
+    configs = [("默认模型", values.get("LLM_BASE_URL", ""), values.get("LLM_MODEL", ""), values.get("LLM_API_KEY", ""), None)]
+    configs += [(r["name"], r["base_url"] or values.get("LLM_BASE_URL", ""), r["model"] or values.get("LLM_MODEL", ""),
+                 values.get("OTHER_LLM_API_KEY", "") if r["base_url"] else values.get("LLM_API_KEY", ""), r["id"]) for r in rows if r["base_url"] or r["model"]]
+    migrated = {}
+    for name, base, model, key, vid in configs:
+        if not base or not model:
+            continue
+        signature = (base, model, key)
+        if signature not in migrated:
+            gid, pid, secret = uuid.uuid4().hex, uuid.uuid4().hex, uuid.uuid4().hex
+            if key:
+                credentials.model_secret(secret, key)
+            c.execute("INSERT INTO model_groups(id,name,base_url,protocol,secret_ref,created_at,error) VALUES(?,?,?,'openai',?,?,?)",
+                      (gid, "旧配置 · " + name, base.rstrip("/"), secret, db.now(), "旧配置待自动获取目录确认"))
+            opts = parameters(dict(temperature=float(values["LLM_TEMPERATURE"]), timeout=int(values["LLM_TIMEOUT"]), stream=values.get("LLM_STREAM", "1") == "1"))
+            snap = dict(group_id=gid, base_url=base.rstrip("/"), protocol="openai", model=model, endpoint_revision=1, parameters=opts, profile_id=pid, revision=1)
+            c.execute("INSERT INTO model_profiles(id,name,group_id,model,snapshot,created_at) VALUES(?,?,?,?,?,?)", (pid, name, gid, model, encode(snap), db.now()))
+            c.execute("INSERT INTO model_profile_versions VALUES(?,1,?,?)", (pid, encode(snap), db.now()))
+            migrated[signature] = pid
+        # Existing variants keep their legacy fields and generation fingerprints until explicitly rebound.
+    for row in rows:
+        attach_strategy(c, row["id"], row["parent_id"])
+    db.set_meta(c, "models_migrated_v1", "1")
+
+
+def test_profile(pid):
+    with db.connect() as c:
+        snap = select_snapshot(c, pid)
+    from . import llm
+    try:
+        with use(snapshot=snap):
+            llm.chat([{"role": "user", "content": "Reply OK."}], max_tokens=1024, timeout=45, attempts=1)
+        error = ""
+    except (transport.ModelError, ValueError, llm.LLMError, llm.Blocked) as exc:
+        error = str(exc)
+    with db.write(), db.connect() as c:
+        c.execute("UPDATE model_profiles SET tested_at=?,test_error=? WHERE id=? AND revision=?", (db.now(), error, pid, snap["revision"]))
+    return {"ok": not error, "message": error or "连接成功，测试与生成使用同一配置"}
+
+
+def reject_legacy_edits(c, keys):
+    if db.get_meta(c, 'model_registry_active') and any(k.upper() in ('LLM_BASE_URL','LLM_MODEL','LLM_API_KEY','OTHER_LLM_API_KEY','LLM_TEMPERATURE','LLM_TIMEOUT','LLM_STREAM') for k in keys):
+        raise ValueError('模型配置已迁移，请在系统设置 → 模型服务中管理分组与绑定')

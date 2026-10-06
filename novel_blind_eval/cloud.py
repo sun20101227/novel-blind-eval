@@ -100,8 +100,8 @@ class Store:
             try:
                 db.init()
                 seed.seed()
-                with db.connect() as c:
-                    c.execute("UPDATE jobs SET status='interrupted', message='服务重启，任务已中断，请在网页重新发起' WHERE status='running'")
+                from .generation_control import recover
+                recover()
                 settings.apply()
                 clear_caches()
             except Exception as exc:

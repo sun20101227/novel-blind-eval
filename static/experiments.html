@@ -3,9 +3,9 @@
 <body><main class="wrap"><h1>实验批次</h1>
 <p>先在开发集调整提示词，再冻结一个候选，在留出集验收阅读偏好与像人程度。两项分别报告。</p>
 <section class="card"><h2>新建首轮实验</h2><label class="f">名称<input type="text" id="name" maxlength="80" value="首轮邀请盲评"></label>
-<div class="row"><label class="f">基线<select id="baseline"></select></label><label class="f">候选一<select id="candidate1"></select></label><label class="f">候选二<select id="candidate2"></select></label></div>
-<p class="meta">使用已配置的同一个模型与当前采样温度。每个情境须有真人对照。请先补好设定卡；创建后情境及提示词固定，改进提示词应另存新版本。</p>
-<p id="empty" class="note" hidden>尚未导入带来源书籍的情境。请先到系统设置导入同一题材的小说，并准备 20 个情境及真人对照。</p><label class="f">开发情境（选 10 个）<select id="development" multiple size="8"></select></label>
+<label class="f">实验类型<select id="experimentType"><option value="prompt">写法实验：同模型比较写法</option><option value="model">模型实验：同写法比较模型</option></select></label><div class="row"><label class="f">基线<select id="baseline"></select></label><label class="f">候选一<select id="candidate1"></select></label><label class="f">候选二<select id="candidate2"></select></label></div>
+<p class="meta">写法实验固定模型配置，模型实验固定写法版本。可选一个或两个候选。先在<a href="/jobs">自动供稿面板</a>选择写法和模型，点“创建评测方案”，再创建实验。每个情境须有真人对照。请先补好设定卡；创建后情境及提示词固定，改进提示词应另存新版本。</p>
+<p id="empty" class="note" hidden>尚未导入带来源书籍的情境。请先到内容管理的云端素材导入同一题材的小说，并准备 20 个情境及真人对照。</p><label class="f">开发情境（选 10 个）<select id="development" multiple size="8"></select></label>
 <label class="f">留出情境（选 10 个，来源书籍不得与开发集重复）<select id="holdout" multiple size="8"></select></label>
 <button class="solid" id="create">创建批次</button></section>
 <div id="batches"></div><section id="report" class="card" hidden></section></main><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
@@ -20,22 +20,23 @@ function showReport(r){
   $('#report').hidden = false;
   if(!r.preference){$('#report').innerHTML = `<p>${esc(r.message)}</p>`;return;}
   $('#report').innerHTML = `<h2>${esc(r.status)}</h2><p>阅读偏好得分率：<b>${pc(r.preference.score)}</b>；95% 区间：${ci(r.preference.ci95, pc)}。有效读者 ${r.preference.readers} 人，票数 ${r.preference.votes}，“都不行” ${pc(r.preference.bad_rate)}。</p><p>像人均分差：<b>${sc(r.human_likeness.difference)}</b>；95% 区间：${ci(r.human_likeness.ci95, sc)}。有效读者 ${r.human_likeness.readers} 人，可配对情境 ${r.human_likeness.paired_premises} 个。</p><p>已分组 ${r.recruited} 人，目标 ${r.target_readers} 人。区间按读者整体抽样。</p><p class="note">${esc(r.limitation)}</p>`;
+  if(r.configurations)$('#report').insertAdjacentHTML('beforeend',`<details><summary>本批固定的模型配置及参数</summary><pre class="prompt">${esc(JSON.stringify(r.configurations,null,2))}</pre></details>`);
   $('#report').scrollIntoView();
 }
 async function load(){
   const [ov, list] = await Promise.all([api('/api/admin/overview'), api('/api/admin/batches')]);
-  variants = ov.variants.filter(v => v.kind === 'prompt' && v.status === 'approved'); batches = list.batches;
+  variants = ov.variants.filter(v => v.kind === 'prompt' && v.status === 'approved' && v.model_snapshot && v.model_snapshot !== '{}'); batches = list.batches;
   const opts = variants.map(v => `<option value="${v.id}">#${v.id} ${esc(v.name)}</option>`).join('');
   for(const id of ['#baseline','#candidate1','#candidate2']) $(id).innerHTML = opts;
-  $('#candidate1').selectedIndex = 1; $('#candidate2').selectedIndex = 2;
+  $('#candidate1').selectedIndex = 1; $('#candidate2').innerHTML='<option value="">不设置第二候选</option>'+opts; $('#candidate2').selectedIndex = variants.length>2?3:0;
   const ps = ov.premises.filter(p => p.active && p.source).map(p => `<option value="${p.id}">#${p.id} · ${esc(p.genre)} · ${esc(p.source)} · ${esc(p.text)}</option>`).join('');
   $('#development').innerHTML = $('#holdout').innerHTML = ps;
   $('#empty').hidden = !!ps;
   $('#create').disabled = !ps;
-  $('#batches').innerHTML = batches.map(b => `<section class="card"><h2>${esc(b.name)}</h2><p>${esc({development:'开发集评价',holdout:'候选已冻结，留出集验收',revealed:'已结束并揭晓'}[b.status])} · ${esc(b.genre)} · ${esc(b.model)} · 温度 ${b.temperature}</p><p>基线 #${b.baseline_id}，候选 ${esc(b.candidate_ids)}${b.frozen_candidate ? '，冻结 #'+b.frozen_candidate : ''}</p><p><a href="/participate?batch_id=${b.id}">读者邀请入口</a> · <a href="/results?batch_id=${b.id}">本批榜单</a> · <a href="/admin?batch_id=${b.id}">本批开发反馈</a></p><div class="btns">${b.status !== 'revealed' ? `<button class="solid" data-generate="${b.id}">预览本阶段补缺</button>` : ''}${b.status === 'development' ? `<button class="ghost" data-candidate="${b.id}">加入改进版本</button><button class="ghost" data-freeze="${b.id}">冻结唯一候选</button>` : ''}${b.status === 'holdout' ? `<button class="ghost" data-reveal="${b.id}">结束收票并揭晓</button>` : ''}<button class="ghost" data-report="${b.id}">查看报告</button></div></section>`).join('');
+  $('#batches').innerHTML = batches.map(b => `<section class="card"><h2>${esc(b.name)}</h2><p>${esc({development:'开发集评价',holdout:'候选已冻结，留出集验收',revealed:'已结束并揭晓'}[b.status])} · ${esc(b.genre)} · ${b.experiment_type==='model'?'模型实验':b.experiment_type==='prompt'?'写法实验':'历史实验'}</p><p>基线 #${b.baseline_id}，候选 ${esc(b.candidate_ids)}${b.frozen_candidate ? '，冻结 #'+b.frozen_candidate : ''}</p><p><a href="/participate?batch_id=${b.id}">读者邀请入口</a> · <a href="/results?batch_id=${b.id}">本批榜单</a> · <a href="/admin?batch_id=${b.id}">本批开发反馈</a></p><div class="btns">${b.status !== 'revealed' ? `<button class="solid" data-generate="${b.id}">预览本阶段补缺</button>` : ''}${b.status === 'development' ? `${b.experiment_type!=='model'?`<button class="ghost" data-candidate="${b.id}">加入改进版本</button>`:''}<button class="ghost" data-freeze="${b.id}">冻结唯一候选</button>` : ''}${b.status === 'holdout' ? `<button class="ghost" data-reveal="${b.id}">结束收票并揭晓</button>` : ''}<button class="ghost" data-report="${b.id}">查看报告</button></div></section>`).join('');
 }
 $('#create').onclick = async () => {
-  try { await api('/api/admin/batches',{method:'POST',body:{name:$('#name').value,baseline_id:+$('#baseline').value,candidate_ids:[+$('#candidate1').value,+$('#candidate2').value],development:selected('#development'),holdout:selected('#holdout')}});await load();toast('批次已创建'); }
+  try { await api('/api/admin/batches',{method:'POST',body:{experiment_type:$('#experimentType').value,name:$('#name').value,baseline_id:+$('#baseline').value,candidate_ids:[+$('#candidate1').value,+$('#candidate2').value].filter(Boolean),development:selected('#development'),holdout:selected('#holdout')}});await load();toast('批次已创建'); }
   catch(e){toast(e.message);}
 };
 $('#batches').onclick = async e => {

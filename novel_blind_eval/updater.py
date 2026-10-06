@@ -171,7 +171,22 @@ def unpack(data, target):
             ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source))
 
 
+def require_compatible(target):
+    """Older code must use a pre-upgrade Drive recovery point before code rollback."""
+    from . import db
+    with db.connect() as c:
+        required = db.get_meta(c, 'requires_models_v2')
+    if required:
+        try:
+            manifest = json.loads((Path(target) / '.novel-blind-eval-release.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            manifest = {}
+        if manifest.get('data_capabilities', 0) < 2:
+            raise ValueError('目标代码不支持分组模型和自动任务数据。请先暂停计划，在系统设置 → 文件与恢复选择升级前的云盘恢复点，再回滚代码。')
+
+
 def prepare_restart(target, sha):
+    require_compatible(target)
     with cloud.store.lock:
         cloud.store.require()
         if cloud.store.active_tasks:
@@ -218,6 +233,7 @@ def rollback():
     s = state()
     if os.environ.get("NOVEL_BLIND_EVAL_SUPERVISED") != "1" or not s.get("previous"):
         raise ValueError("没有可回滚的版本")
+    require_compatible(Path(s["previous"]))
     if not _lock.acquire(blocking=False):
         raise ValueError("已有更新正在进行")
 

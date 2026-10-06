@@ -1,0 +1,165 @@
+"""Durable model request accounting and cloud checkpoints, shared by all jobs."""
+import hashlib
+import json
+import threading
+import time
+import uuid
+
+from . import db, models
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS model_calls(
+ id TEXT PRIMARY KEY, run_id TEXT NOT NULL, request_hash TEXT NOT NULL,
+ job_id INTEGER, window_id TEXT, status TEXT NOT NULL, result TEXT DEFAULT '',
+ metadata TEXT DEFAULT '{}', created_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_call_replay ON model_calls(run_id,request_hash,status);
+"""
+local = threading.local()
+_live, _lock = {}, threading.Lock()
+
+
+class Paused(ValueError):
+    pass
+
+
+def context(job_id=None, run_id=None, window_id=None):
+    local.job_id, local.run_id, local.window_id = job_id, run_id, window_id
+
+
+def check(c, *, quota=True):
+    jid = getattr(local, "job_id", None)
+    if not jid:
+        return
+    job = c.execute("SELECT cancelled FROM jobs WHERE id=?", (jid,)).fetchone()
+    if not job or job[0]:
+        raise Paused("本轮任务已取消")
+    wid = getattr(local, "window_id", None)
+    if wid:
+        from . import schedules
+        schedules.check_window(c, wid, quota=quota)
+
+
+def guard():
+    if getattr(local, "job_id", None):
+        with db.connect() as c:
+            check(c)
+
+
+def request_hash(ep, messages, max_tokens, temperature, stream):
+    return hashlib.sha256(models.encode([models_identity(ep), messages, max_tokens, temperature, stream]).encode()).hexdigest()
+
+
+def models_identity(ep):
+    return {k: ep.get(k) for k in ("group_id", "base_url", "protocol", "model", "parameters")}
+
+
+def previous(digest):
+    rid = getattr(local, "run_id", None)
+    if not rid:
+        return None
+    with db.connect() as c:
+        check(c, quota=False)
+        if c.execute("SELECT 1 FROM model_calls WHERE run_id=? AND request_hash=? AND status IN ('sending','uncertain')", (rid, digest)).fetchone():
+            raise Paused("上次模型请求结果未确认，请在任务页明确重试")
+        row = c.execute("SELECT result,metadata FROM model_calls WHERE run_id=? AND request_hash=? AND status='succeeded' ORDER BY created_at DESC LIMIT 1", (rid, digest)).fetchone()
+        return (row[0], json.loads(row[1])) if row else None
+
+
+def begin(digest):
+    rid = getattr(local, "run_id", None)
+    if not rid:
+        guard()
+        return None
+    with db.write(), db.connect() as c:
+        check(c)
+        wid = getattr(local, "window_id", None)
+        if wid:
+            c.execute("UPDATE schedule_runs SET calls=calls+1 WHERE id=?", (wid,))
+        cid = uuid.uuid4().hex
+        c.execute("INSERT INTO model_calls(id,run_id,request_hash,job_id,window_id,status,created_at) VALUES(?,?,?,?,?,'sending',?)",
+                  (cid, rid, digest, local.job_id, wid, db.now()))
+        return cid
+
+
+def finish(cid, result=None, *, uncertain=False):
+    if not cid:
+        return
+    metadata = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id, elapsed=result.elapsed) if result else {}
+    with db.write(), db.connect() as c:
+        c.execute("UPDATE model_calls SET status=?,result=?,metadata=? WHERE id=?",
+                  ("succeeded" if result else "uncertain" if uncertain else "failed", result.text if result else "", models.encode(metadata), cid))
+
+
+def preview(delta):
+    jid = getattr(local, "job_id", None)
+    if jid:
+        with _lock:
+            value = _live.setdefault(jid, {"text": "", "updated_at": 0})
+            value.update(text=(value["text"] + delta)[-3000:], updated_at=time.time())
+
+
+def live(jid):
+    with _lock:
+        return dict(_live.get(jid, {}))
+
+
+def clear_live(jid):
+    with _lock:
+        _live.pop(jid, None)
+
+
+def step(v, stage, call, validate=lambda x: x):
+    rid = v.get("_run_id")
+    if rid:
+        with db.connect() as c:
+            row = c.execute("SELECT output FROM generation_steps WHERE run_id=? AND stage=?", (rid, stage)).fetchone()
+        if row:
+            return validate(row[0])
+    guard()
+    if getattr(local, "job_id", None):
+        with _lock:
+            _live[local.job_id] = {"text": "", "stage": stage, "updated_at": time.time()}
+    raw = call()
+    value = validate(raw)
+    if rid:
+        from . import llm
+        with db.write(), db.connect() as c:
+            c.execute("INSERT OR IGNORE INTO generation_steps(run_id,stage,output,calls,tokens,created_at) VALUES(?,?,?,?,?,?)",
+                      (rid, stage, raw, getattr(llm._usage, "calls", 0), getattr(llm._usage, "tokens", 0), db.now()))
+            c.execute("UPDATE jobs SET calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
+                      (getattr(llm._usage, "calls", 0), getattr(llm._usage, "tokens", 0), "已保存阶段："+stage, db.now(), v.get("_job_id")))
+        llm._usage.calls = llm._usage.tokens = 0
+    return value
+
+
+def retry(job_id):
+    """Explicit acknowledgement authorizes another call for an uncertain outcome."""
+    from . import llm
+    with db.write(), db.connect() as c:
+        job = c.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        models.require(job and job["status"] != "running", "任务正在执行或不存在")
+        request = json.loads(job["request"] or "{}")
+        models.require(request, "旧任务请从生成预览重新补缺")
+        if job['schedule_run_id']:
+            from . import schedules
+            schedules.check_window(c, job['schedule_run_id'])
+            request['schedule_run_id'] = job['schedule_run_id']
+        c.execute("UPDATE model_calls SET status='acknowledged' WHERE job_id=? AND status IN ('sending','uncertain')", (job_id,))
+        c.execute("UPDATE generation_runs SET status='pending',blocked_window='',error='' WHERE last_job_id=? AND status IN ('uncertain','paused','failed')", (job_id,))
+        c.execute("UPDATE jobs SET cancelled=0 WHERE id=?", (job_id,))
+    if request.get('kind') == 'import':
+        from . import import_jobs
+        return import_jobs.start(request['file_id'], request['count'], request['genre'], request)['job_id']
+    return llm.start_job(**request)
+
+
+def cancel(job_id):
+    with db.write(), db.connect() as c:
+        c.execute("UPDATE jobs SET cancelled=1,message='已请求取消；当前步骤保存后停止' WHERE id=?", (job_id,))
+
+
+def recover():
+    with db.write(), db.connect() as c:
+        c.execute("UPDATE jobs SET status='interrupted',message='服务重启，已保存步骤可恢复' WHERE status='running'")
+        c.execute("UPDATE model_calls SET status='uncertain' WHERE status='sending'")
+        c.execute("UPDATE generation_runs SET status='uncertain',error='上游结果未确认，请在任务页明确重试' WHERE id IN (SELECT run_id FROM model_calls WHERE status='uncertain') AND status!='finished'")

@@ -49,6 +49,8 @@ def book_key(source):
 
 def fingerprint(v):
     fields = {k: v.get(k) for k in ("id", "kind", "system_prompt", "pre_steps", "post_steps", "final_prefix", "model", "base_url")}
+    if v.get('model_snapshot') not in (None, '', '{}'):
+        fields.update(model_snapshot=v['model_snapshot'], workflow=v.get('workflow', 'classic'))
     return hashlib.sha256(json.dumps(fields, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
@@ -72,9 +74,12 @@ def excluded_premises(c, purpose="feedback"):
 
 
 def create(c, data):
+    from . import models
+    kind = data.get('experiment_type', 'legacy')
+    check(kind in ('legacy', 'prompt', 'model'), '实验类型无效')
     baseline = int(data["baseline_id"])
     candidates = [int(i) for i in data["candidate_ids"]]
-    check(len(candidates) == 2 and len({baseline, *candidates}) == 3, "首轮必须选择一个基线和两个不同候选")
+    check((len(candidates) == 2 if kind == 'legacy' else 1 <= len(candidates) <= 2) and len({baseline, *candidates}) == len(candidates)+1, "请选择一个基线和一至两个不同候选")
     dev, hold = [int(x) for x in data["development"]], [int(x) for x in data["holdout"]]
     check(len(dev) == len(hold) == 10 and len(set(dev + hold)) == 20, "请选择 10 个开发情境与 10 个不重复的留出情境")
     premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises WHERE active=1")}
@@ -96,7 +101,17 @@ def create(c, data):
     check({baseline, *candidates} <= variants.keys(), "只能选择已通过的提示词写法")
     endpoints = [llm.endpoint(variants[i]) for i in (baseline, *candidates)]
     check(all(llm.enabled(variants[i]) for i in (baseline, *candidates)), "请先配置本批模型服务")
-    check(len({(ep["model"], ep["base_url"]) for ep in endpoints}) == 1, "首轮须使用同一个模型及接口")
+    snapshots = {}
+    if kind == 'legacy':
+        check(len({(ep['model'], ep['base_url']) for ep in endpoints}) == 1, '首轮须使用同一个模型及接口')
+    else:
+        snapshots = {str(vid): llm.generation_record(variants[vid], {'text': ''}) for vid in (baseline, *candidates)}
+        check(all(s.get('binding') for s in snapshots.values()), '请先从模型目录创建评测方案')
+        if kind == 'prompt':
+            check(len({models.encode([s['binding'], s['model'], s['base_url']]) for s in snapshots.values()}) == 1, '写法实验须固定同一模型绑定与参数')
+        else:
+            check(len({models.encode(models.strategy_body(variants[vid])) for vid in (baseline, *candidates)}) == 1, '模型实验须使用完全相同的写法版本')
+            check(len({models.encode([s['binding']['group_id'], s['binding']['protocol'], s['binding']['parameters'], s['model'], s['base_url']]) for s in snapshots.values()}) == len(snapshots), '模型实验请选择不同的模型配置')
     human = db.human_variant_id(c)
     check(all(c.execute("SELECT 1 FROM texts WHERE premise_id=? AND variant_id=? AND archived=0", (i, human)).fetchone() for i in dev + hold), "每个情境都需要真人对照")
     bid = c.execute("INSERT INTO batches(name,genre,model,base_url,temperature,baseline_id,candidate_ids,created_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -107,17 +122,25 @@ def create(c, data):
         c.executemany("INSERT OR IGNORE INTO book_usage VALUES(?,?,?)", ((books[i], split, db.now()) for i in ids))
     for vid in (baseline, *candidates):
         c.execute("INSERT INTO batch_variants VALUES(?,?,?)", (bid, vid, fingerprint(variants[vid])))
+    c.execute('UPDATE batches SET experiment_type=?,scheme_snapshots=? WHERE id=?', (kind, models.encode(snapshots), bid))
     return get(c, bid)
 
 
 def add_candidate(c, batch_id, variant_id):
     b, vid = get(c, batch_id), int(variant_id)
     check(b["status"] == "development", "候选已冻结，不能再加入版本")
+    check(b.get('experiment_type', 'legacy') != 'model', '模型实验已固定候选，改变比较模型须新建实验')
     v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
     check(v and v["kind"] == "prompt" and v["status"] == "approved", "请选择已通过的写法")
     check(v["parent_id"] in b["candidate_ids"], "新候选必须来自本批已有候选的改进版本")
     ep = llm.endpoint(v)
     check((ep["model"], ep["base_url"]) == (b["model"], b["base_url"]), "模型须与本批保持一致")
+    if b.get('experiment_type') == 'prompt':
+        snapshots = json.loads(b['scheme_snapshots'])
+        record = llm.generation_record(v, {'text': ''})
+        check(record.get('binding') == snapshots[str(b['baseline_id'])].get('binding'), '模型参数须与本批保持一致')
+        snapshots[str(vid)] = record
+        c.execute('UPDATE batches SET scheme_snapshots=? WHERE id=?', (json.dumps(snapshots, ensure_ascii=False), batch_id))
     if vid not in b["candidate_ids"]:
         c.execute("UPDATE batches SET candidate_ids=? WHERE id=?", (json.dumps([*b["candidate_ids"], vid]), batch_id))
         c.execute("INSERT INTO batch_variants VALUES(?,?,?)", (batch_id, vid, fingerprint(v)))
@@ -146,7 +169,11 @@ def text_ids(c, b, split):
             g = json.loads(t["generation"] or "{}")
             v = variants[t["variant_id"]]
             expected = {k: v.get(k) for k in ("id", "system_prompt", "pre_steps", "post_steps", "final_prefix")}
-            if (g.get("model"), g.get("base_url"), g.get("temperature"), g.get("variant")) == (b["model"], b["base_url"], b["temperature"], expected):
+            if b.get('experiment_type', 'legacy') != 'legacy':
+                snapshot = json.loads(b['scheme_snapshots']).get(str(t['variant_id']), {})
+                if {k:value for k,value in g.items() if k != 'premise'} == {k:value for k,value in snapshot.items() if k != 'premise'}:
+                    result.add(t['id'])
+            elif (g.get("model"), g.get("base_url"), g.get("temperature"), g.get("variant")) == (b["model"], b["base_url"], b["temperature"], expected):
                 result.add(t["id"])
     return result
 
@@ -299,7 +326,8 @@ def dual_report(c, batch_id, rounds=2000):
                 preference=dict(score=estimate, ci95=pc, readers=len(votes), votes=total, bad_rate=bad / total if total else None),
                 human_likeness=dict(difference=difference, ci95=hc, readers=h_readers, paired_premises=len(comparable)),
                 target_readers=20, recruited=c.execute("SELECT COUNT(*) FROM batch_readers WHERE batch_id=?", (batch_id,)).fetchone()[0],
-                baseline_id=baseline, candidate_id=candidate, genre=b["genre"], model=b["model"],
+                baseline_id=baseline, candidate_id=candidate, genre=b["genre"], model=b["model"], experiment_type=b.get('experiment_type','legacy'),
+                configurations=json.loads(b.get('scheme_snapshots') or '{}'),
                 limitation="结论仅限本批题材、模型与读者；不能据此宣称普遍超过真人。留出集已使用，不再作为未见验证集。")
 
 
@@ -316,9 +344,13 @@ def generation_request(c, batch_id, vids, premise_ids):
     check(set(vids) <= eligible, "写法不属于当前批次阶段")
     ids = {r[0] for r in c.execute("SELECT premise_id FROM batch_premises WHERE batch_id=? AND split=?", (batch_id, b["status"]))}
     check(premise_ids is None or set(premise_ids) <= ids, "情境不属于当前批次阶段")
-    check(config.LLM_TEMPERATURE == b["temperature"], "采样温度已改变，请恢复本批固定参数")
+    if b.get('experiment_type', 'legacy') == 'legacy':
+        check(config.LLM_TEMPERATURE == b["temperature"], "采样温度已改变，请恢复本批固定参数")
     for vid in vids:
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
         ep = llm.endpoint(v)
-        check((ep["model"], ep["base_url"]) == (b["model"], b["base_url"]), "模型配置已改变，请恢复本批模型")
+        if b.get('experiment_type', 'legacy') == 'legacy':
+            check((ep["model"], ep["base_url"]) == (b["model"], b["base_url"]), "模型配置已改变，请恢复本批模型")
+        else:
+            check(llm.generation_record(v, {'text': ''}) == json.loads(b['scheme_snapshots']).get(str(vid)), '评测方案已改变，请新建实验')
     return vids, sorted(ids if premise_ids is None else premise_ids)
