@@ -1174,7 +1174,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import experiments
         if parts and parts[0] == "self-evolution":
             from . import self_evolution
-            actor = (self._user or {}).get("username") or "admin"
+            actor = self._user["username"] if self._user else "admin"
             if parts == ["self-evolution"] and method == "GET":
                 return self_evolution.list_runs(c)
             if parts == ["self-evolution", "runs"] and method == "POST":
