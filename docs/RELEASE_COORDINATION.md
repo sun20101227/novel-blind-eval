@@ -26,6 +26,9 @@
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
+| codex/evolution-release-gates | 增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Node 全量和 `git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
+| codex/long-context-score-dashboard | 展示三种长上下文压缩策略的剧情逻辑四维评分、前后文一致性和失败恢复对比；新增逐轮评分账本、脱敏管理员 API、管理仪表盘和操作说明 | 门禁通过；Python 长上下文专测 4 项通过；Node 全量 66 项通过；`py_compile`、`git diff --check` 通过；完整 Python 回归因环境长测中断，未作为通过依据 | Codex |
 
 
 ## 已合并功能记录
@@ -57,5 +60,3 @@
 | codex/web-loading-performance | d496941（含 e3945b7、f1217e6）：跨页会话暂时故障保留、初次 auth/me 503 不清空用户、资源缓存/压缩/轮询限流和浏览器测量 | Node 47 通过；Python 321 通过、1 跳过；探针 3 通过；Linux CI 通过 | Codex |
 | codex/novel-blind-eval-cloud-ui | 3a960bd：Drive 故障期间独立账户库、跨页会话/CSRF 保持、管理员救援和账户恢复 | Python 338 通过、1 Windows 跳过；账户救援 37 通过；Node 35 通过；敏感信息扫描和 diff-check 通过 | Codex |
 | codex/recovery-diagnostics | b9a9738：一键恢复、结构化详细错误、管理员运行日志筛选/分页/脱敏导出；恢复只处理可核验补缺并保留历史 | Python 全量 368 通过、1 跳过；Node 52 通过；恢复专项 12、页面专项 4、diff-check 通过 | Codex |
-
-| codex/evolution-release-gates | ceb839c：增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Python 全量 388 项（1 跳过）、Node 64 项、`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |

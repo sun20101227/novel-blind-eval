@@ -26,7 +26,7 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
@@ -492,6 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
+                    "/api/admin/long-context", "/api/admin/long-context/dashboard",
                     "/api/admin/self-evolution", "/api/admin/self-evolution/runs",
                 })
             with (db.read() if readonly else db.connect()) as c:
@@ -504,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html"):
+                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -1175,13 +1176,19 @@ class Handler(BaseHTTPRequestHandler):
             from . import long_context_arena
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
+            if parts == ['long-context', 'dashboard'] and method == 'GET':
+                return long_context_arena.dashboard(c, q.get('run_id', [''])[0])
             if parts == ['long-context', 'runs'] and method == 'POST':
                 result = long_context_arena.create(c, b)
                 return Deferred(lambda: long_context_arena.run(result['id']))
+            if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'dashboard' and method == 'GET':
+                return long_context_arena.dashboard(c, parts[2])
+            if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
+                return long_context_arena.score(c, parts[2], parts[4], b, scorer=(self._user or {}).get('username', 'admin'))
             if len(parts) == 3 and parts[1] == 'runs':
                 run_id = int(parts[2])
                 if method == 'GET':
-                    return long_context_arena.get(run_id)
+                    return long_context_arena.dashboard(c, run_id)
                 if method == 'POST' and parts[2].endswith('/retry'):
                     long_context_arena.retry(c, run_id)
                     return Deferred(lambda: long_context_arena.run(run_id))
