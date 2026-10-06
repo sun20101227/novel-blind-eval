@@ -1,10 +1,11 @@
-App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+App.mount(({ $, api, document, header, sessionReady, poll, pollStatus, setTimeout, toast, on }) => {
 header('/operations');
 const bytes = n => n < 1e6 ? (n / 1024).toFixed(1) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB';
 const message = t => $('#message').textContent=t;
 const dl = (kind,name) => '/api/admin/ops/download?'+new URLSearchParams({kind,name});
 let refreshing=false, confirmTask=null;
-async function status(){
+function status(){return statusPoll.refresh();}
+async function loadStatus(){
   const s=await api('/api/admin/ops/status');
   $('#events').innerHTML=(s.events||[]).map(e=>`<p class="meta">${esc(e.at)} ${esc(e.message)}</p>`).join('')||'<p class="meta">没有记录到服务错误。</p>';
   $('#status').innerHTML=`<div><span class="meta">可用磁盘</span><strong>${bytes(s.disk_free)}</strong></div><div><span class="meta">数据库</span><strong>${bytes(s.database_bytes)}</strong></div><div><span class="meta">账户 / 文章</span><strong>${s.counts.users} / ${s.counts.texts}</strong></div><div><span class="meta">已运行</span><strong>${Math.floor(s.uptime_seconds/60)} 分钟</strong></div>`;
@@ -40,6 +41,8 @@ $('#restart').onclick=()=>confirmAction('restart');
 $('#cancelConfirm').onclick=()=>App.motion.closeDialog($('#confirmDialog'));
 $('#confirmForm').onsubmit=async e=>{e.preventDefault();const b=$('#confirmAction');b.disabled=true;try{await api('/api/admin/ops/'+confirmTask.kind,{method:'POST',body:{name:confirmTask.name,password:$('#confirmPassword').value}});App.motion.closeDialog($('#confirmDialog'));message('服务器正在重启，请稍候…');await new Promise(r=>setTimeout(r,3000));for(let i=0;i<60;i++){try{const r=await fetch('/api/config',{cache:'no-store'});if(r.ok){location.replace('/login?next=%2Foperations');return;}}catch(_){}await new Promise(r=>setTimeout(r,1000));}message('尚未恢复，请在云平台网页控制台查看实例状态。');}catch(e){$('#confirmError').textContent=e.message;}finally{b.disabled=false;}};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.restore)confirmAction('restore',b.dataset.restore);if(b.dataset.cancel)perform(b,async()=>{await api('/api/admin/ops/cancel',{method:'POST',body:{id:b.dataset.cancel}});message('已请求取消，未上传文件会保留。');});});
-refresh();setInterval(()=>{if(!document.hidden)status().catch(()=>{});},5000);
+const sync=document.createElement('p');sync.className='meta';sync.setAttribute('role','status');$('#status').after(sync);
+const statusPoll=poll(loadStatus,{paused:()=>!!document.querySelector('dialog[open]'),onState:s=>pollStatus(sync,s)});
+refresh();
 
 });

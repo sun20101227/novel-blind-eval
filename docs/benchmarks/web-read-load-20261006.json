@@ -1,0 +1,345 @@
+{
+  "mode": "isolated_demo",
+  "paths": [
+    "/api/health",
+    "/api/config",
+    "/api/admin/jobs",
+    "/api/admin/system"
+  ],
+  "timeout_seconds": 5,
+  "sample_interval_ms": 100,
+  "results": [
+    {
+      "clients": 10,
+      "requests": 50,
+      "elapsed_ms": 121.39,
+      "throughput_rps": 411.89,
+      "error_rate": 0.0,
+      "endpoints": {
+        "/api/health": {
+          "requests": 13,
+          "statuses": {
+            "200": 13
+          },
+          "all_responses": {
+            "p50_ms": 2.68,
+            "p95_ms": 9.2,
+            "p99_ms": 9.2
+          },
+          "success_only": {
+            "p50_ms": 2.68,
+            "p95_ms": 9.2,
+            "p99_ms": 9.2
+          }
+        },
+        "/api/config": {
+          "requests": 13,
+          "statuses": {
+            "200": 13
+          },
+          "all_responses": {
+            "p50_ms": 21.01,
+            "p95_ms": 52.0,
+            "p99_ms": 52.0
+          },
+          "success_only": {
+            "p50_ms": 21.01,
+            "p95_ms": 52.0,
+            "p99_ms": 52.0
+          }
+        },
+        "/api/admin/jobs": {
+          "requests": 12,
+          "statuses": {
+            "200": 12
+          },
+          "all_responses": {
+            "p50_ms": 13.59,
+            "p95_ms": 46.64,
+            "p99_ms": 46.64
+          },
+          "success_only": {
+            "p50_ms": 13.59,
+            "p95_ms": 46.64,
+            "p99_ms": 46.64
+          }
+        },
+        "/api/admin/system": {
+          "requests": 12,
+          "statuses": {
+            "200": 12
+          },
+          "all_responses": {
+            "p50_ms": 38.96,
+            "p95_ms": 66.41,
+            "p99_ms": 66.41
+          },
+          "success_only": {
+            "p50_ms": 38.96,
+            "p95_ms": 66.41,
+            "p99_ms": 66.41
+          }
+        }
+      },
+      "sampled_peaks": {
+        "rss_kib": null,
+        "threads": null,
+        "fd": null
+      },
+      "queue_depth": null
+    },
+    {
+      "clients": 100,
+      "requests": 500,
+      "elapsed_ms": 2544.1,
+      "throughput_rps": 196.53,
+      "error_rate": 0.0,
+      "endpoints": {
+        "/api/health": {
+          "requests": 125,
+          "statuses": {
+            "200": 125
+          },
+          "all_responses": {
+            "p50_ms": 16.81,
+            "p95_ms": 1078.89,
+            "p99_ms": 1541.42
+          },
+          "success_only": {
+            "p50_ms": 16.81,
+            "p95_ms": 1078.89,
+            "p99_ms": 1541.42
+          }
+        },
+        "/api/config": {
+          "requests": 125,
+          "statuses": {
+            "200": 125
+          },
+          "all_responses": {
+            "p50_ms": 270.46,
+            "p95_ms": 1303.91,
+            "p99_ms": 1780.89
+          },
+          "success_only": {
+            "p50_ms": 270.46,
+            "p95_ms": 1303.91,
+            "p99_ms": 1780.89
+          }
+        },
+        "/api/admin/jobs": {
+          "requests": 125,
+          "statuses": {
+            "200": 125
+          },
+          "all_responses": {
+            "p50_ms": 144.89,
+            "p95_ms": 1323.18,
+            "p99_ms": 1569.2
+          },
+          "success_only": {
+            "p50_ms": 144.89,
+            "p95_ms": 1323.18,
+            "p99_ms": 1569.2
+          }
+        },
+        "/api/admin/system": {
+          "requests": 125,
+          "statuses": {
+            "200": 125
+          },
+          "all_responses": {
+            "p50_ms": 315.47,
+            "p95_ms": 1331.87,
+            "p99_ms": 1581.01
+          },
+          "success_only": {
+            "p50_ms": 315.47,
+            "p95_ms": 1331.87,
+            "p99_ms": 1581.01
+          }
+        }
+      },
+      "sampled_peaks": {
+        "rss_kib": null,
+        "threads": null,
+        "fd": null
+      },
+      "queue_depth": null
+    },
+    {
+      "clients": 500,
+      "requests": 2500,
+      "elapsed_ms": 9137.85,
+      "throughput_rps": 273.59,
+      "error_rate": 0.2548,
+      "endpoints": {
+        "/api/health": {
+          "requests": 625,
+          "statuses": {
+            "200": 480,
+            "ConnectionRefusedError": 145
+          },
+          "all_responses": {
+            "p50_ms": 537.02,
+            "p95_ms": 2237.84,
+            "p99_ms": 2424.89
+          },
+          "success_only": {
+            "p50_ms": 354.01,
+            "p95_ms": 2249.72,
+            "p99_ms": 2431.04
+          }
+        },
+        "/api/config": {
+          "requests": 625,
+          "statuses": {
+            "200": 457,
+            "ConnectionRefusedError": 168
+          },
+          "all_responses": {
+            "p50_ms": 1845.4,
+            "p95_ms": 2785.23,
+            "p99_ms": 2881.1
+          },
+          "success_only": {
+            "p50_ms": 832.07,
+            "p95_ms": 2811.06,
+            "p99_ms": 2899.35
+          }
+        },
+        "/api/admin/jobs": {
+          "requests": 625,
+          "statuses": {
+            "200": 455,
+            "ConnectionRefusedError": 170
+          },
+          "all_responses": {
+            "p50_ms": 1974.49,
+            "p95_ms": 2751.25,
+            "p99_ms": 2875.2
+          },
+          "success_only": {
+            "p50_ms": 1303.14,
+            "p95_ms": 2791.82,
+            "p99_ms": 2887.57
+          }
+        },
+        "/api/admin/system": {
+          "requests": 625,
+          "statuses": {
+            "200": 471,
+            "ConnectionRefusedError": 154
+          },
+          "all_responses": {
+            "p50_ms": 2044.14,
+            "p95_ms": 2865.61,
+            "p99_ms": 3089.46
+          },
+          "success_only": {
+            "p50_ms": 1376.55,
+            "p95_ms": 2920.85,
+            "p99_ms": 3103.2
+          }
+        }
+      },
+      "sampled_peaks": {
+        "rss_kib": null,
+        "threads": null,
+        "fd": null
+      },
+      "queue_depth": null
+    },
+    {
+      "clients": 1000,
+      "requests": 5000,
+      "elapsed_ms": 14422.67,
+      "throughput_rps": 346.68,
+      "error_rate": 0.4884,
+      "endpoints": {
+        "/api/health": {
+          "requests": 1250,
+          "statuses": {
+            "200": 719,
+            "ConnectionRefusedError": 531
+          },
+          "all_responses": {
+            "p50_ms": 2036.76,
+            "p95_ms": 2660.37,
+            "p99_ms": 2985.96
+          },
+          "success_only": {
+            "p50_ms": 1013.97,
+            "p95_ms": 2777.24,
+            "p99_ms": 3055.78
+          }
+        },
+        "/api/config": {
+          "requests": 1250,
+          "statuses": {
+            "ConnectionRefusedError": 568,
+            "200": 609,
+            "TimeoutError": 73
+          },
+          "all_responses": {
+            "p50_ms": 2143.72,
+            "p95_ms": 5002.97,
+            "p99_ms": 5101.2
+          },
+          "success_only": {
+            "p50_ms": 2134.05,
+            "p95_ms": 4801.01,
+            "p99_ms": 4963.85
+          }
+        },
+        "/api/admin/jobs": {
+          "requests": 1250,
+          "statuses": {
+            "ConnectionRefusedError": 685,
+            "200": 482,
+            "TimeoutError": 83
+          },
+          "all_responses": {
+            "p50_ms": 2212.95,
+            "p95_ms": 5006.0,
+            "p99_ms": 5100.44
+          },
+          "success_only": {
+            "p50_ms": 2617.43,
+            "p95_ms": 4823.01,
+            "p99_ms": 5021.07
+          }
+        },
+        "/api/admin/system": {
+          "requests": 1250,
+          "statuses": {
+            "ConnectionRefusedError": 413,
+            "200": 748,
+            "TimeoutError": 89
+          },
+          "all_responses": {
+            "p50_ms": 2229.39,
+            "p95_ms": 5005.1,
+            "p99_ms": 5106.62
+          },
+          "success_only": {
+            "p50_ms": 2176.67,
+            "p95_ms": 4731.7,
+            "p99_ms": 4937.65
+          }
+        }
+      },
+      "sampled_peaks": {
+        "rss_kib": null,
+        "threads": null,
+        "fd": null
+      },
+      "queue_depth": null
+    }
+  ],
+  "limitations": [
+    "read-only probe; no model/Drive failure simulation",
+    "resource metrics require Linux /proc; null means not measured",
+    "queue depth requires backend runtime metrics; not inferred from latency"
+  ]
+}
