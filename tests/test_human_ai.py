@@ -2,7 +2,9 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -10,7 +12,7 @@ from unittest.mock import patch
 import test_auth
 import test_cloud
 from account_fixture import reader_session
-from novel_blind_eval import arena, config, db, experiments, llm, server, stats, textutil, trainset
+from novel_blind_eval import arena, cloud, config, db, drive, experiments, llm, models, server, stats, textutil, trainset
 
 SOURCE = '她站在门外，没有立即敲门。里面传来熟悉的脚步声。\n\n' * 25
 PROMPT = '都市，第三人称。她返家后在门外迟疑，听见亲人走近，终于敲门。'
@@ -163,6 +165,134 @@ class HumanAICloudTest(HumanAITest):
         self.assertEqual(status, 200, result)
         self.assertIn('reveal', result)
         self.assertFalse(config.DB_PATH.exists())
+
+    def wait_for(self, condition, message):
+        deadline = time.monotonic() + 5
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertTrue(condition(), message)
+
+    @staticmethod
+    def model_reply(messages, *args, **kwargs):
+        return PROMPT if '【小说片段开始】' in messages[-1]['content'] else DRAFT
+
+    def test_background_generation_queue_allows_vote_then_next_private_battle(self):
+        first = self.create()
+        with db.connect() as c:
+            pid = c.execute("INSERT INTO premises(text,target_chars) VALUES('background story',600)").lastrowid
+            vid = c.execute("INSERT INTO variants(kind,name,status) VALUES('prompt','background','approved')").lastrowid
+        entered, release = threading.Event(), threading.Event()
+
+        def reply(messages, *args, **kwargs):
+            if 'background story' in messages[-1]['content']:
+                entered.set()
+                if not release.wait(8):
+                    raise TimeoutError('background model was not released')
+            return self.model_reply(messages)
+
+        # Patch transport, not chat: the real shared model queue must be used.
+        with patch.multiple(config, LLM_CONCURRENCY=1, EXCERPT_CHARS=200), \
+                patch.object(llm, '_legacy_chat', side_effect=reply), ThreadPoolExecutor(max_workers=1) as pool:
+            job = llm.start_job(vid, [pid])
+            try:
+                self.assertTrue(entered.wait(3))
+                pending = pool.submit(self.client.call, 'POST', '/api/human-ai', {'content': SOURCE})
+                self.wait_for(lambda: bool(models._waiting), 'human battle did not queue behind background generation')
+                self.assertFalse(pending.done())
+                self.assertEqual(self.fixture.store.active_tasks, 2)
+                status, vote = self.client.call('POST', '/api/battle',
+                                               dict(a=first['a']['id'], b=first['b']['id'], winner='tie'))
+                self.assertEqual(status, 200, vote)
+                self.assertFalse(vote['ranked'])
+                self.assertEqual(self.client.call('GET', '/api/results')[0], 200)
+            finally:
+                release.set()
+                self.wait_for(lambda: job not in llm._active_jobs and not self.fixture.store.active_tasks,
+                              'background job or human battle did not finish cleanup')
+            status, result = pending.result(5)
+            self.assertEqual(status, 200, result)
+        second = result['battle']
+        self.assertNotEqual(first['premise_id'], second['premise_id'])
+        self.assertEqual(result['played'], 1)
+        self.assertEqual(self.client.call('POST', '/api/battle',
+                                         dict(a=second['a']['id'], b=second['b']['id'], winner='a'))[0], 200)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT done,failed FROM jobs WHERE id=?', (job,)).fetchone()[:], (1, 0))
+            self.assertIsNone(arena.pick(c, 'another-reader'))
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM premises WHERE mode='human_ai'").fetchone()[0], 2)
+        self.assertEqual(self.fixture.store.active_tasks, 0)
+        self.assertEqual(models._inflight, 0)
+        self.assertFalse(models._waiting)
+
+    def test_slow_private_save_waits_for_confirmation_without_blocking_rankings(self):
+        before = self.client.call('GET', '/api/results')[1]
+        entered, release = threading.Event(), threading.Event()
+        save = self.fixture.store.client.save_primary
+
+        def slow_save(data):
+            entered.set()
+            if not release.wait(8):
+                raise TimeoutError('private checkpoint was not released')
+            save(data)
+
+        with patch.object(llm, '_legacy_chat', side_effect=self.model_reply), \
+                patch.object(self.fixture.store.client, 'save_primary', side_effect=slow_save), \
+                ThreadPoolExecutor(max_workers=2) as pool:
+            pending = pool.submit(self.client.call, 'POST', '/api/human-ai', {'content': SOURCE})
+            try:
+                self.assertTrue(entered.wait(3))
+                rankings = pool.submit(self.client.call, 'GET', '/api/results').result(2)
+                self.assertEqual(rankings, (200, before))
+                self.assertFalse(pending.done(), 'must not acknowledge an unconfirmed battle')
+                with db.read() as c:
+                    self.assertEqual(c.execute("SELECT COUNT(*) FROM premises WHERE mode='human_ai'").fetchone()[0], 0)
+            finally:
+                release.set()
+            status, result = pending.result(5)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.client.call('GET', '/api/results')[1], before)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE premise_id=?',
+                                       (result['battle']['premise_id'],)).fetchone()[0], 2)
+        self.assertEqual(self.fixture.store.active_tasks, 0)
+
+    def test_cloud_save_failure_releases_task_and_allows_reconnect_retry(self):
+        with patch.object(llm, '_legacy_chat', side_effect=self.model_reply), \
+                patch.object(self.fixture.store.client, 'save_primary', side_effect=drive.DriveError('offline')):
+            status, result = self.client.call('POST', '/api/human-ai', {'content': SOURCE})
+        self.assertEqual(status, 503, result)
+        self.assertEqual(self.fixture.store.active_tasks, 0)
+        with self.assertRaises(cloud.Unavailable):
+            db.read()
+        self.fixture.attach()
+        with db.read() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM premises WHERE mode='human_ai'").fetchone()[0], 0)
+        self.create()
+        self.assertTrue(self.client.call('GET', '/api/battle')[1]['done'])
+        self.assertEqual(self.fixture.store.active_tasks, 0)
+
+    def test_model_failure_after_queue_releases_slot_and_retry_stays_private(self):
+        with patch.object(config, 'LLM_CONCURRENCY', 1), \
+                patch.object(llm, '_legacy_chat', side_effect=[PROMPT, llm.LLMError('model offline')]), \
+                ThreadPoolExecutor(max_workers=1) as pool:
+            with models.slot():
+                pending = pool.submit(self.client.call, 'POST', '/api/human-ai', {'content': SOURCE})
+                self.wait_for(lambda: bool(models._waiting), 'human battle did not queue')
+                self.assertFalse(pending.done())
+            status, result = pending.result(5)
+        self.assertEqual(status, 502, result)
+        self.assertEqual(self.fixture.store.active_tasks, 0)
+        self.assertEqual(models._inflight, 0)
+        self.assertFalse(models._waiting)
+        with db.read() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM premises WHERE mode='human_ai'").fetchone()[0], 0)
+        with patch.object(llm, '_legacy_chat', side_effect=self.model_reply):
+            status, result = self.client.call('POST', '/api/human-ai', {'content': SOURCE})
+        self.assertEqual(status, 200, result)
+        with db.read() as c:
+            self.assertIsNone(arena.pick(c, 'another-reader'))
+            self.assertEqual(trainset.text_scores(c, 1), [])
+        self.assertEqual(self.fixture.store.active_tasks, 0)
 
 
 if __name__ == '__main__':

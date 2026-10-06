@@ -58,7 +58,9 @@ class Supply(unittest.TestCase):
         end=time.monotonic()+6
         while time.monotonic()<end:
             with db.connect() as c:job=dict(c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone())
-            if job['status']!='running' and jid not in llm._active_jobs:return job
+            # Job completion is published before the worker releases its cloud
+            # reservation; reconnect only after that final cleanup has finished.
+            if job['status']!='running' and jid not in llm._active_jobs and not self.store.active_tasks:return job
             time.sleep(.01)
         self.fail('job did not finish')
 
