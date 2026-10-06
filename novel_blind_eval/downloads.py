@@ -193,7 +193,7 @@ def tick():
         found = re.search(r'^书名[：:]\s*([^\r\n]{1,160})', text[:1000], re.M)
         title = found.group(1).strip() if found else row['title']
         name = title.replace('/', '_').replace('\\', '_') + '.txt'
-        file = cloud_books.upload(name, raw)
+        file = cloud_books.upload(name, raw, uploader=cloud_books.actor(source='download'))
         with db.connect() as c:
             c.execute("UPDATE download_jobs SET status='saved',message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=?",
                       ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid))

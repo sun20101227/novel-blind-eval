@@ -87,7 +87,7 @@ function rVariants(){
   const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
   $("#body").innerHTML = `<p><button class="solid" id="fillAll">预览全部写法补缺</button></p>` + vs.map(v => `<div class="card" id="v${v.id}">
     <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
-      <span class="meta">#${v.id} · 文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}${v.model || v.base_url ? " · 模型 " + esc(v.model || OV.model) + (v.base_url ? " @ " + esc(v.base_url) : "") : ""}</span>
+      <span class="meta">#${v.id} · 文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · 自填署名：" + esc(v.author) : ""}${v.submitted_by_username ? " · 提交账号：" + esc(v.submitted_by_username) + "（#" + v.submitted_by_user_id + "）" : " · 系统或历史写法"}${v.parent_id ? " · 改自 #" + v.parent_id : ""}${v.model || v.base_url ? " · 模型 " + esc(v.model || OV.model) + (v.base_url ? " @ " + esc(v.base_url) : "") : ""}</span>
       ${health(v)}</div>
     <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
     ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
@@ -203,6 +203,7 @@ function rPremises(){
       ${p.n_stale ? `<span class="pill pending" title="这个情境改过（或出题规则变了），有 AI 文章是按旧题目写的">过期 ${p.n_stale}</span>` : ""}<span class="grow"></span>
       <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}">${p.active ? "停用（以后不再用它生成）" : "启用"}</button></div>
       <p style="margin:.4rem 0 0">${esc(p.text)}</p>
+      ${p.source_file_id ? `<p class="meta">素材上传者：${esc(p.uploaded_by?.username || p.uploaded_by?.source || '历史来源未知')} · 云端文件 ${esc(p.source_file_id)}</p>` : ''}
       ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
         <div class="meta">公共设定卡</div><pre class="prompt">${esc(p.bible || "暂无")}</pre><button class="ghost" data-card="${p.id}">从前文生成设定卡</button><div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
 }

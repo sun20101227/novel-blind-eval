@@ -3,39 +3,64 @@ import hashlib
 import threading
 from pathlib import Path
 
-from . import cloud, drive, novel
+from . import auth, cloud, db, drive, novel
 
 _upload_lock = threading.Lock()
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def upload(name, raw):
+def actor(user=None, source='system'):
+    return dict(uploader_id=user['participant_id'] if user else '',
+                uploader_user_id=str(user['id']) if user else '',
+                uploader_name=user['username'] if user else '', upload_source=source)
+
+
+def describe(item):
+    props = item.get('appProperties', {})
+    return dict(id=item['id'], name=item['name'], size=item.get('size'),
+                sha256=props.get('sha256', ''), uploaded_at=props.get('uploaded_at', ''),
+                uploader=dict(user_id=int(props['uploader_user_id']) if props.get('uploader_user_id', '').isdigit() else None,
+                              username=props.get('uploader_name', ''), source=props.get('upload_source', 'legacy_unknown')))
+
+
+def upload(name, raw, *, uploader=None, authorize=None):
     name = Path(str(name).replace('\\', '/')).name[:200]
     if not name.lower().endswith('.txt') or not raw or len(raw) > MAX_BYTES:
         raise ValueError('请选择不超过 16 MiB 的小说 TXT 文件')
     digest = hashlib.sha256(raw).hexdigest()
+    uploader = uploader or actor()
     cloud.store.begin_task()
     try:
         with _upload_lock:
+            if authorize:
+                authorize()  # Recheck after queueing, before external writes; no DB lock during Drive I/O.
             client = cloud.store.client
             for item in client.raw_by_hash(digest):
+                props = item.get('appProperties', {})
+                if props.get('uploader_id', '') != uploader['uploader_id']:
+                    continue  # Deduplicate within an owner; never give a reader another owner's file.
+                if not uploader['uploader_id'] and props.get('upload_source', 'system') != uploader['upload_source']:
+                    continue
                 if hashlib.sha256(client.read_file(item['id'], ('raw',))).hexdigest() == digest:
-                    return dict(id=item['id'], name=item['name'], sha256=digest, existing=True)
+                    return dict(describe(item), sha256=digest, existing=True)
                 raise drive.DriveError('已有原文件校验失败，请在云盘中检查文件后重试')
-            item = client.create(name, raw, 'raw', properties={'sha256': digest})
+            properties = dict(uploader, sha256=digest, uploaded_at=db.now())
+            item = client.create(name, raw, 'raw', properties=properties)
             received = client.read_file(item['id'], ('raw',))
             if hashlib.sha256(received).hexdigest() != digest:
                 raise drive.DriveError('云盘原文件校验失败，请勿开始导入，重新上传后再试')
-            return dict(id=item['id'], name=name, sha256=digest, existing=False)
+            return dict(describe(dict(item, appProperties=properties, size=len(raw))), sha256=digest, existing=False)
     finally:
         cloud.store.end_task()
 
 
-def read(file_id):
+def read(file_id, *, owner=None):
     cloud.store.begin_task()
     try:
         client = cloud.store.client
         item = client.file_info(file_id, ('raw',))
+        if owner is not None and item.get('appProperties', {}).get('uploader_id') != owner:
+            raise auth.AuthError('没有这个上传文件', 404)
         if int(item.get('size') or 0) > MAX_BYTES:
             raise ValueError('云盘 TXT 超过 16 MiB 上限')
         raw = client.read_file(file_id, ('raw',))
@@ -49,7 +74,18 @@ def read(file_id):
         cloud.store.end_task()
 
 
-def preview(file_id):
-    name, raw = read(file_id)
+def preview(file_id, *, owner=None):
+    name, raw = read(file_id, owner=owner)
     chapters = novel.chapters(novel.decode(raw))
     return dict(name=name, bytes=len(raw), chapters=len(chapters), preview=novel.decode(raw)[:3000])
+
+
+def listing(page='', *, owner=None):
+    if len(page) > 2000:
+        raise ValueError('分页标识太长')
+    cloud.store.begin_task()
+    try:
+        result = cloud.store.client.books_page(page, owner=owner) if owner is not None else cloud.store.client.books_page(page)
+        return dict(books=[describe(item) for item in result.get('files', [])], next_page=result.get('nextPageToken', ''))
+    finally:
+        cloud.store.end_task()

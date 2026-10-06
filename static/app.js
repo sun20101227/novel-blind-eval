@@ -108,7 +108,7 @@ function header(current){
   configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   sessionReady.then(({user}) => {
     el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = user?.role !== 'admin');
-    $('#accountNav').innerHTML = user ? `<a href="/account" ${current==='/account'?'aria-current="page"':''}><span class="account-name">${esc(user.username)}</span><span class="account-caption">账户设置</span></a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
+    $('#accountNav').innerHTML = user ? `<a href="/uploads" ${current==='/uploads'?'aria-current="page"':''}>我的上传</a><a href="/account" ${current==='/account'?'aria-current="page"':''}><span class="account-name">${esc(user.username)}</span><span class="account-caption">账户设置</span></a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
   }).catch(() => {});
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
@@ -121,7 +121,7 @@ function header(current){
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/participate']);
+  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/participate','/uploads']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let active=null, activeMotion=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');

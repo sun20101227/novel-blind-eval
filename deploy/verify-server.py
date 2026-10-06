@@ -36,6 +36,8 @@ def main():
         root = base / roots.pop()
         required = ("run.py", "launcher.py", "novel_blind_eval/server.py", "static/settings.html",
                     "static/integrations.html", "static/motion.js", "static/fonts/fonts.css", "deploy/install.sh",
+                    "static/uploads.html", "static/uploads.js", "static/uploads.css", "static/user-key.js",
+                    "novel_blind_eval/user_keys.py", "novel_blind_eval/user_uploads.py", "tools/upload_user_book.py",
                     "deploy/novel-blind-eval.service.example", ".novel-blind-eval-release.json")
         for name in required:
             assert (root / name).is_file(), f"Missing {name}"

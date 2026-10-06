@@ -15,7 +15,8 @@ async function loadBooks(more=false){
   booksLoading=true;
   try{
     const r=await adminApi('/api/admin/system/books'+(more?'?page='+encodeURIComponent(booksNext):''));
-    const html=r.books.map(book=>`<div class="file-row"><span>${esc(book.name)}</span><button class="ghost" data-book-preview="${esc(book.id)}">预览</button><button class="ghost" data-book-import="${esc(book.id)}">从云盘导入</button></div>`).join('');
+    const sources={legacy_unknown:'历史来源未知',admin_api:'管理员 API',admin_token:'管理口令',automation:'自动化供稿',download:'下载队列',system:'系统',user_api:'个人 API',user_web:'用户网页',admin_web:'管理员网页'};
+    const html=r.books.map(book=>{const u=book.uploader||{};return `<div class="file-row"><span>${esc(book.name)}<small>上传者：${esc(u.username?u.username+'（账户 #'+u.user_id+'）':sources[u.source]||'历史来源未知')} · ${esc(sources[u.source]||'历史来源未知')}${book.uploaded_at?' · '+esc(book.uploaded_at):''}</small></span><button class="ghost" data-book-preview="${esc(book.id)}">预览</button><button class="ghost" data-book-import="${esc(book.id)}">从云盘导入</button></div>`;}).join('');
     if(more)$('#cloudBooks').insertAdjacentHTML('beforeend',html);else $('#cloudBooks').innerHTML=html||'<p>还没有上传小说。</p>';
     booksNext=r.next_page||'';$('#moreBooks').hidden=!booksNext;
   }finally{booksLoading=false;}

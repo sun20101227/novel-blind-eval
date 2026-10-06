@@ -14,7 +14,7 @@ def start(file_id, count=20, genre='', request=None):
     models.require(1 <= count <= 200, '每次导入 1 到 200 章')
     snap = request.get('model_snapshot') if request else models.default_snapshot('analysis')
     models.require(snap is not None or llm.enabled(), '请先在系统设置选择素材处理模型')
-    specification = request or dict(kind='import', file_id=file_id, count=count, genre=genre[:20], model_snapshot=snap)
+    specification = request or dict(kind='import', file_id=file_id, count=count, genre=genre[:20], model_snapshot=snap, provenance_version=1)
     with db.write(), db.connect() as c:
         models.require(not c.execute("SELECT 1 FROM jobs WHERE variant_id IS NULL AND status='running'").fetchone(), '已有导入任务正在运行')
         jid = c.execute("INSERT INTO jobs(status,total,request,message,created_at,updated_at) VALUES('running',?,?,?, ?,?)",
@@ -23,19 +23,36 @@ def start(file_id, count=20, genre='', request=None):
     def run():
         try:
             name, raw = cloud_books.read(file_id)
+            # New cloud imports identify content independently from its user-supplied filename.
+            # Older checkpoints keep their original source convention when explicitly resumed.
+            if specification.get('provenance_version'):
+                info = cloud.store.client.file_info(file_id, ('raw',))
+                specification['source_book'] = Path(name).stem
+                if info.get('appProperties', {}).get('uploaded_at'):
+                    digest = hashlib.sha256(raw).hexdigest()
+                    specification['source_digest'] = digest
+                    with db.connect() as c:
+                        prior = c.execute('SELECT source FROM premises WHERE source LIKE ? LIMIT 1', ('%:'+digest,)).fetchone()
+                    if prior:
+                        specification['source_book'] = prior['source'].rsplit('#', 1)[0]
+                specification['uploader'] = cloud_books.describe(info)['uploader']
             chapters = novel.chapters(novel.decode(raw))
             models.require(len(chapters) >= 5, '没有识别到足够章节（至少 5 章，每章至少 800 字）')
             if 'indices' not in specification:
                 with db.connect() as c:
                     done = {r[0] for r in c.execute('SELECT source FROM premises')}
-                pool = [i for i in range(2, len(chapters)) if f'{Path(name).stem}#{i}' not in done]
+                source_book = specification.get('source_book') or Path(name).stem
+                suffix = ':'+specification['source_digest'] if specification.get('source_digest') else ''
+                pool = [i for i in range(2, len(chapters)) if f'{source_book}#{i}{suffix}' not in done]
                 random.Random(hashlib.sha256(raw).hexdigest()).shuffle(pool)
                 specification['indices'] = sorted(pool[:count])
                 with db.connect() as c:
                     c.execute('UPDATE jobs SET request=? WHERE id=?', (models.encode(specification), jid))
             report = {}
             completed = novel.import_content(Path(name).stem, raw, count, genre, log=lambda _: None, report=report,
-                                             indices=specification['indices'], model_snapshot=snap, job_id=jid)
+                                             indices=specification['indices'], model_snapshot=snap, job_id=jid,
+                                             source_book=specification.get('source_book'), source_file_id=file_id,
+                                             uploader=specification.get('uploader'), source_digest=specification.get('source_digest', ''))
             with db.connect() as c:
                 failed = report.get('failed', 0)
                 c.execute('UPDATE jobs SET status=?,total=?,done=?,failed=?,message=?,updated_at=? WHERE id=?',
