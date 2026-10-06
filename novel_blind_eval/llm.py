@@ -233,10 +233,10 @@ def premise_block(p):
     if p.get("context"):
         out = "这是一部正在连载的小说。"
         if p.get("bible"):
-            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{p['bible']}"
-        out += f"\n\n【前文（节选）】\n{p['context']}"
+            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{textutil.cut(p['bible'], config.CONTEXT_CHARS)}"
+        out += f"\n\n【前文（节选）】\n{textutil.tail_chars(p['context'], config.CONTEXT_CHARS)}"
         if p.get("beats"):
-            out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{p['beats']}"
+            out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{textutil.cut(p['beats'], config.CONTEXT_CHARS)}"
         return out
     return p["text"]
 
@@ -448,6 +448,16 @@ def generation_record(v, p):
     return record
 
 
+def orchestration_versions(v):
+    """Return stable model/prompt IDs for durable task and article metadata."""
+    snap = v.get('model_snapshot') or {}
+    if isinstance(snap, str):
+        snap = json.loads(snap or '{}')
+    model = f"{snap.get('group_id','')}:{snap.get('profile_id','')}:{snap.get('revision','')}:{snap.get('endpoint_revision','')}" if snap else 'legacy'
+    prompt = {k: v.get(k) for k in ('id', 'system_prompt', 'pre_steps', 'post_steps', 'final_prefix')}
+    return dict(model_version=model, prompt_version=hashlib.sha256(json.dumps(prompt, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16])
+
+
 def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
     from .generation_control import guard
     from .runtime import background
@@ -508,7 +518,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                     run_id = resume[k]['id'] if k < len(resume) else uuid.uuid4().hex
                     c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,?,?,?)',
                               (run_id, variant_id, p['id'], fingerprint, db.now()))
-                    safe_v = {**v, '_endpoint': {key:value for key,value in ep.items() if key != 'key'}}
+                    safe_v = {**v, '_endpoint': {key:value for key, value in ep.items() if key != 'key'}, '_orchestration_versions': orchestration_versions(v)}
                     c.execute("UPDATE generation_runs SET snapshot=? WHERE id=? AND snapshot='{}'", (json.dumps(dict(variant=safe_v,premise=p), ensure_ascii=False), run_id))
                 jobs.append((p, run_id))
         for p in plan["premises"]:
@@ -556,9 +566,11 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                         experiments.generation_request(c, batch_id, [variant_id], [p["id"]])
                     except ValueError:
                         outdated = True
+                generation = generation_record(v, p)
+                generation.update(orchestration_versions(v))
                 c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,generation,created_at) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                          (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation_record(v, p), ensure_ascii=False), db.now()))
+                          (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation, ensure_ascii=False), db.now()))
                 if outdated:
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 if run_id:

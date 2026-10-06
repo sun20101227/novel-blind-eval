@@ -87,6 +87,11 @@ def begin(digest):
         return None
     with db.write(), db.connect() as c:
         check(c)
+        if local.job_id:
+            from . import config
+            used = c.execute("SELECT tokens FROM jobs WHERE id=?", (local.job_id,)).fetchone()
+            if used and int(used[0] or 0) >= config.BACKGROUND_MAX_TOKENS:
+                raise Paused(f"本轮已达到 token 预算上限（{config.BACKGROUND_MAX_TOKENS}），请调整预算后恢复")
         wid = getattr(local, "window_id", None)
         if wid:
             c.execute("UPDATE schedule_runs SET calls=calls+1 WHERE id=?", (wid,))
