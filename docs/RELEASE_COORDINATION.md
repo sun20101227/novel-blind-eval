@@ -26,6 +26,7 @@
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auth-integration-regression | 52c5bb3：跨模块认证回归；独立账户库离线登录/注册、邀请策略、身份规范化、角色与会话撤销、共享书库归属、主管理员提示词演进权限；补充自动上传令牌与演进读取越权回归 | `test_auth_integration_regression.py` 9/9；`test_cloud_accounts.py` 9/9；`test_auth.py` 9/9（显式 local）；`test_invite_registration.py` 4/4；`test_username_identity.py` 9/9；`test_prompt_evolution_safety.py` 2/2；`test_admin_account_security.py` 32/32；`test_system_admin_keys.py` 7/7；Python 语法、`git diff --check` 通过 | Codex |
 
 
 ## 已合并功能记录
