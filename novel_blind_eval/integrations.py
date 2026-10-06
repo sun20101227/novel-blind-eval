@@ -9,6 +9,9 @@ from . import db
 from .auth import AuthError
 
 DEFAULTS = dict(SMTP_HOST="", SMTP_PORT="587", SMTP_SECURITY="starttls", SMTP_USER="", SMTP_PASSWORD="", SMTP_FROM="",
+                EMAIL_VERIFICATION_REQUIRED="1", EMAIL_TEMPLATE_FORMAT="text",
+                EMAIL_TEMPLATE_SUBJECT="{site_name} · {purpose}",
+                EMAIL_TEMPLATE_BODY="你好，{username}：\n\n你正在进行{purpose}，验证码是：{code}\n{minutes} 分钟内有效。请勿向他人提供验证码。\n如果不是你本人操作，请忽略这封邮件。\n\n{site_name}",
                 DRIVE_CLIENT_ID="", DRIVE_CLIENT_SECRET="", DRIVE_REFRESH_TOKEN="", DRIVE_FOLDER_ID="",
                 DRIVE_ACCOUNT_EMAIL="", DRIVE_CONNECTED_AT="", DRIVE_OAUTH_STATE="", DRIVE_OAUTH_VERIFIER="",
                 DRIVE_OAUTH_REDIRECT="", DRIVE_OAUTH_EXPIRES="",
@@ -22,6 +25,7 @@ DEFAULTS = dict(SMTP_HOST="", SMTP_PORT="587", SMTP_SECURITY="starttls", SMTP_US
 SECRETS = {"SMTP_PASSWORD", "DRIVE_CLIENT_SECRET", "DRIVE_REFRESH_TOKEN", "DRIVE_OAUTH_STATE", "DRIVE_OAUTH_VERIFIER",
            "DRIVE_OAUTH_REDIRECT", "DRIVE_OAUTH_EXPIRES", "ACCESS_TOKEN", "LLM_API_KEY", "OTHER_LLM_API_KEY"}
 EDITABLE = {"SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
+            "EMAIL_VERIFICATION_REQUIRED", "EMAIL_TEMPLATE_FORMAT", "EMAIL_TEMPLATE_SUBJECT", "EMAIL_TEMPLATE_BODY",
             "DRIVE_CLIENT_ID", "DRIVE_CLIENT_SECRET", "DRIVE_REFRESH_TOKEN", "DRIVE_FOLDER_ID",
             "SITE_NAME", "ACCESS_TOKEN", "REVEAL_AFTER", "ARENA_REVEAL", "REVEAL_DETAIL", "ARENA_MIN_SECONDS",
             "RATE_LIMIT_PER_MIN", "SUBMIT_LIMIT_PER_DAY", "BACKUP_EVERY_HOURS", "BACKUP_KEEP", "LLM_BASE_URL",
@@ -31,6 +35,7 @@ EDITABLE = {"SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWO
 PUBLIC = EDITABLE | {"DRIVE_REFRESH_TOKEN", "DRIVE_FOLDER_ID", "DRIVE_ACCOUNT_EMAIL", "DRIVE_CONNECTED_AT"}
 
 CONFIG_TYPES = {
+    "EMAIL_VERIFICATION_REQUIRED": bool,
     "SITE_NAME": str, "ACCESS_TOKEN": str, "REVEAL_AFTER": int, "ARENA_REVEAL": bool, "REVEAL_DETAIL": str,
     "ARENA_MIN_SECONDS": int, "RATE_LIMIT_PER_MIN": int, "SUBMIT_LIMIT_PER_DAY": int,
     "BACKUP_EVERY_HOURS": float, "BACKUP_KEEP": int, "LLM_BASE_URL": str, "LLM_API_KEY": str,
@@ -128,7 +133,7 @@ def apply_config(c):
     config.PRIVATE = bool(config.ACCESS_TOKEN)
 
 
-def save(c, body):
+def validate_patch(c, body):
     values = settings(c)
     patch = {}
     clears = body.get('_clear', [])
@@ -137,7 +142,9 @@ def save(c, body):
     for k, v in body.items():
         if k == '_clear':
             continue
-        if k not in EDITABLE or not isinstance(v, str) or len(v) > 4096 or "\n" in v or "\r" in v:
+        multiline = k == "EMAIL_TEMPLATE_BODY"
+        if (k not in EDITABLE or not isinstance(v, str) or len(v) > (20000 if multiline else 4096)
+                or (not multiline and ("\n" in v or "\r" in v)) or "\x00" in v):
             raise AuthError("设置格式不正确")
         # Empty password inputs preserve saved secrets; explicit null/clear isn't accepted accidentally.
         if k in SECRETS and not v:
@@ -154,6 +161,10 @@ def save(c, body):
         raise AuthError("SMTP 端口需要在 1–65535 之间") from None
     if values["SMTP_SECURITY"] not in ("ssl", "starttls"):
         raise AuthError("邮件连接需要 SSL 或 STARTTLS")
+    if values["EMAIL_VERIFICATION_REQUIRED"] not in ("0", "1"):
+        raise AuthError("邮件验证开关必须为 0 或 1")
+    from . import mail_templates
+    mail_templates.validate(values)
     for k, kind in CONFIG_TYPES.items():
         if k not in patch:
             continue
@@ -188,6 +199,10 @@ def save(c, body):
     from . import config
     if config.STORAGE_BACKEND == "drive" and float(patch.get("BACKUP_EVERY_HOURS", "0")) > 0:
         raise AuthError("Google Drive 定期备份暂不开放；主文件在每次修改后立即保存")
-    set_values(c, patch)
+    return patch
+
+
+def save(c, body):
+    set_values(c, validate_patch(c, body))
     apply_config(c)
     return public(c)

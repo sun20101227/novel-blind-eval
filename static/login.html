@@ -21,7 +21,8 @@
   </section>
 </main>
 <script src="/static/app.js"></script><script>
-let mode = 'login';
+let mode = 'login', verificationRequired = true;
+api('/api/config').then(c=>{verificationRequired=c.email_verification_required!==false;setMode(mode);}).catch(()=>{});
 async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#resetEmail').value,code:$('#resetCode').value,password:$('#resetPassword').value}});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
 $('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();resetAction('reset');};
 function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
@@ -37,8 +38,8 @@ function setMode(next){
   $('#nameLabel').textContent=registering?'用户名':'用户名或邮箱';
   $('#title').textContent={login:'欢迎回来',register:'从一段好故事开始',verify:'验证你的邮箱'}[mode];
   $('#subtitle').textContent={login:'登录，继续你的阅读。',register:'建立账户，让每一次选择都有迹可循。',verify:'输入邮件中的 6 位验证码，10 分钟内有效。'}[mode];
-  $('#submitBtn').textContent={login:'登录',register:'创建账户并发送验证码',verify:'验证邮箱'}[mode];
-  $('#formNote').textContent=registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。';
+  $('#submitBtn').textContent={login:'登录',register:verificationRequired?'创建账户并发送验证码':'创建账户',verify:'验证邮箱'}[mode];
+  $('#formNote').textContent=verificationRequired?(registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。'):'本站允许注册后直接登录。邮箱验证可用于日后找回密码；密码至少 8 位。';
 }
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
 $('#authForm').addEventListener('submit', async e=>{
@@ -46,7 +47,10 @@ $('#authForm').addEventListener('submit', async e=>{
   document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
   try{
     const data=await api('/api/auth/'+mode,{method:'POST',body:{username:$('#username').value.trim(),email:$('#email').value.trim(),password:$('#password').value,code:$('#code').value.trim()}});
-    if(mode==='register'){setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
+    if(mode==='register'){
+      if(data.verification_required===false){setMode('login');message('账户已创建，可以直接登录。');$('#password').focus();}
+      else{setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
+    }
     else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
     else{sessionState=data; if(data.user?.must_change_password){location.replace('/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
   }catch(err){message(err.message,true);}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}

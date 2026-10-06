@@ -491,6 +491,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_config(self, c, parts, q):
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE,
+                    email_verification_required=config.EMAIL_VERIFICATION_REQUIRED,
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS)
 
@@ -907,12 +908,20 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["settings", "drive", "disconnect"] and method == "POST":
             from . import drive_oauth
             return drive_oauth.disconnect(c)
+        if parts == ["settings", "mail-preview"] and method == "POST":
+            from .mail_templates import render
+            mail_settings = integrations.settings(c)
+            mail_settings.update(integrations.validate_patch(c, b))
+            subject, content = render(mail_settings, "示例读者", "123456", "注册验证")
+            return dict(subject=subject, body=content, format=mail_settings["EMAIL_TEMPLATE_FORMAT"])
         if parts == ["settings", "mail-test"] and method == "POST":
             email = str(b.get("email", "")).strip()
             need(len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email), "请输入有效邮箱")
             mail_settings = integrations.settings(c)
+            from .mail_templates import render
+            subject, content = render(mail_settings, "示例读者", "123456", "邮件测试（示例验证码，不可用于登录）")
             def deliver():
-                auth.send_mail(mail_settings, email, config.SITE_NAME + " · 邮件测试", "邮件配置成功，读者现在可以注册并验证邮箱。")
+                auth.send_mail(mail_settings, email, subject, content)
                 return {"ok": True}
             return Deferred(deliver)
         if parts == ["settings", "drive-test"] and method == "POST":

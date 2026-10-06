@@ -13,7 +13,7 @@
 </section>
 <div id="panel" hidden>
 <nav class="settings-nav" aria-label="设置分类">
-<button data-section="storage" aria-current="page">云盘与保存</button><button data-section="model">网站与模型</button><button data-section="import">导入小说</button><button data-section="files">文件与恢复</button><button data-section="updates">项目更新</button><button data-section="security">访问权限</button>
+<button data-section="storage" aria-current="page">云盘与保存</button><button data-section="model">网站与模型</button><button data-section="mail">邮件与验证</button><button data-section="import">导入小说</button><button data-section="files">文件与恢复</button><button data-section="updates">项目更新</button><button data-section="security">访问权限</button>
 </nav>
 <section class="settings-section settings-active" data-panel="storage"><div class="section-heading"><div><h2>个人 Google Drive</h2><p class="section-caption">你的数据，保存在你的云盘。</p></div><span class="connection-badge" id="connectionBadge">检查连接</span></div>
 <div class="storage-overview"><div><span class="small-label">存储位置</span><strong>Google Drive</strong><span class="meta">个人云盘中的主数据文件</span></div><div><span class="small-label">服务器业务数据</span><strong>仅在内存</strong><span class="meta">磁盘仅保留授权凭据和程序</span></div></div>
@@ -35,10 +35,11 @@
 <section class="settings-section ready-only" data-panel="model">
 <h2>网站与模型</h2><div id="settingsFields" class="settings-grid"></div>
 <label class="f"><span>读者口令（留空表示不修改）</span><input type="password" id="readerToken" autocomplete="new-password"></label>
-<label class="check"><input type="checkbox" id="clearReader"> 取消读者口令，允许公开访问</label>
+<label class="check"><input type="checkbox" id="clearReader"> 清除邀请口令（正式模式将暂停读者注册和试用）</label>
 <label class="f"><span>模型 API Key（留空表示不修改）</span><input type="password" id="llmKey" autocomplete="new-password"></label>
 <p id="secretStatus" class="meta"></p><button class="solid" id="saveSettings">保存设置</button>
 </section>
+<section class="settings-section ready-only" data-panel="mail" id="mailSettings"></section>
 <section class="settings-section ready-only" data-panel="import">
 <h2>导入小说</h2><p>TXT 原文件直接存入云盘，在内存中解析，不经过服务器磁盘。导入和生成会把必要的正文、前文及反馈发送给你配置的模型服务。</p>
 <label class="f"><span>小说 TXT（最大 16 MiB）</span><input type="file" id="novelFile" accept=".txt,text/plain"></label>
@@ -60,5 +61,5 @@
 </section>
 <section class="settings-section" data-panel="security"><h2>管理口令</h2><p>持有管理口令的人可以管理云盘数据和安装代码，请只交给站点所有者。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></section>
 </div></div></main>
-<script src="/static/app.js"></script><script src="/static/settings.js"></script>
+<script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/settings.js"></script>
 </body></html>

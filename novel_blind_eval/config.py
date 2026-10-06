@@ -46,6 +46,7 @@ def _path(p):
 
 
 SITE_NAME = env("SITE_NAME", "novel-blind-eval")
+EMAIL_VERIFICATION_REQUIRED = env("EMAIL_VERIFICATION_REQUIRED", "1") != "0"
 HOST = env("HOST", "0.0.0.0")
 PORT = env_int("PORT", 8000)
 

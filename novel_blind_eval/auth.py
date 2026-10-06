@@ -100,8 +100,13 @@ def session(c, token):
     if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token or ""):
         return None
     return c.execute("SELECT u.*, s.csrf FROM sessions s JOIN users u ON u.id=s.user_id "
-                     "WHERE s.token_hash=? AND s.expires>? AND u.verified=1 AND u.disabled=0",
-                     (digest(token), time.time())).fetchone()
+                     "WHERE s.token_hash=? AND s.expires>? AND (u.verified=1 OR ?=0) AND u.disabled=0",
+                     (digest(token), time.time(), int(verification_required(c)))).fetchone()
+
+
+def verification_required(c):
+    from .integrations import settings
+    return settings(c)["EMAIL_VERIFICATION_REQUIRED"] != "0"
 
 
 def limit(c, key, maximum, seconds):
@@ -126,7 +131,12 @@ def send_mail(c, address, subject, content):
         raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = s["SMTP_FROM"], address, subject
-    msg.set_content(content)
+    if s.get("EMAIL_TEMPLATE_FORMAT", "text") == "html":
+        from .mail_templates import plain_text
+        msg.set_content(plain_text(content))
+        msg.add_alternative(content, subtype="html")
+    else:
+        msg.set_content(content)
     try:
         ctx = ssl.create_default_context()
         port = int(s["SMTP_PORT"])
@@ -157,10 +167,11 @@ def send_code(c, user):
                   (user["id"], hashed, now + 600, now))
     from .integrations import settings
     mail_settings, user = settings(c), dict(user)
+    from .mail_templates import render
+    subject, content = render(mail_settings, user["username"], code, "注册验证")
     def deliver():
         try:
-            send_mail(mail_settings, user["email"], f"{config.SITE_NAME} · 验证邮箱",
-                      f"你的验证码是：{code}\n\n10 分钟内有效。请在注册页面输入，验证成功后才能阅读和投票。\n如果不是你本人申请，请忽略这封邮件。")
+            send_mail(mail_settings, user["email"], subject, content)
         except AuthError:
             with db.connect() as target, db.tx(target):
                 target.execute("DELETE FROM email_codes WHERE user_id=? AND digest=?", (user["id"], hashed))
@@ -184,14 +195,17 @@ def route(c, action, body, ip, user=None, token=""):
             raise AuthError("请输入有效的邮箱地址")
         validate_password(password)
         from .integrations import settings
-        if not settings(c)["SMTP_HOST"] or not settings(c)["SMTP_FROM"]:
+        required = verification_required(c)
+        if required and (not settings(c)["SMTP_HOST"] or not settings(c)["SMTP_FROM"]):
             raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
         with db.tx(c):
             if c.execute("SELECT 1 FROM users WHERE username=? OR email=?", (name, email)).fetchone():
                 raise AuthError("用户名或邮箱已注册；尚未验证的邮箱可以重发验证码", 409)
             uid = create_user(c, name, email, password)
+        if not required:
+            return {"ok": True, "email": email, "verification_required": False}, None
         delivery = send_code(c, c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
-        return Pending(delivery, {"ok": True, "email": email}), None
+        return Pending(delivery, {"ok": True, "email": email, "verification_required": True}), None
     if action == "resend":
         limit(c, "email:" + ip, 8, 3600)
         email = str(body.get("email", "")).strip().lower()[:254]
@@ -224,7 +238,7 @@ def route(c, action, body, ip, user=None, token=""):
         stored = row["password_hash"] if row else "scrypt$dummy$" + "0" * 128
         if not check_password(password, stored) or not row or row["disabled"]:
             raise AuthError("账号或密码不正确", 401)
-        if not row["verified"]:
+        if not row["verified"] and verification_required(c):
             raise AuthError("请先验证邮箱再登录", 403)
         raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         with db.tx(c):

@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.0.1**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
+当前服务器版为 **server-v2.1.0**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.0.1
+NOVEL_BLIND_EVAL_VERSION=server-v2.1.0
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
@@ -38,7 +38,7 @@ unset GITHUB_TOKEN
 1. 在 `/settings` 输入首次管理口令。云盘尚未授权时，这个页面仍可访问。
 2. 在创建 OAuth Client ID 的同一个 Google Cloud 项目里[启用 Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)（顶部先选项目；显示“管理”表示已经启用）。填写 Google OAuth **Web application** Client ID / Secret，在 Google Cloud 登记页面显示的回调地址，然后授权个人 Google 账号。申请范围为 `drive.file`。
 3. 云盘初始化后，在 `/login` 用用户名 `admin` 和首次管理口令登录；到 `/account` 修改账号密码。已有云盘账号不会被重置。
-4. 在 `/integrations` 配置 SMTP、发送测试邮件，在 `/account` 绑定邮箱。普通读者注册并验证邮箱后才能投票。
+4. 在 `/settings` →「邮件与验证」配置 SMTP、验证开关及邮件模板，在 `/account` 绑定邮箱。默认要求读者验证邮箱；关闭后可以直接登录，但邀请口令要求仍保留。
 5. 在 `/settings` 填写模型、私人 GitHub 仓库、分支和只读 token。安装脚本保存的 GitHub token 可复用；过期后在网页更换。
 
 服务器只保留授权凭据和代码。账号、邮箱、密码哈希、会话、文章、投票和非密钥设置随内存数据库同步保存到个人 Drive。每次变更经云盘确认才返回成功；连接失败暂停读写，不创建本地业务数据库。Google 授权、SMTP 和模型可用性需用自己的服务配置完成验证。
@@ -61,6 +61,7 @@ unset GITHUB_TOKEN
 |---|---|
 | Google OAuth、重新连接、查看保存状态 | `/settings` → 云盘与保存 |
 | 模型地址、密钥、生成和阅读设置 | `/settings` → 网站与模型 |
+| 邮箱验证开关、SMTP、邮件模板、预览和测试邮件 | `/settings` → 邮件与验证（也可使用 `/integrations`） |
 | 上传小说 TXT、导入续写情境 | `/settings` → 导入小说 |
 | 文件、导出、手动备份、数据库恢复 | `/settings` → 文件与恢复 |
 | 私人仓库 token、检查更新、安装和代码回滚 | `/settings` → 项目更新 |
@@ -70,6 +71,31 @@ unset GITHUB_TOKEN
 | 邮件找回密码 | `/login` → 忘记密码 |
 
 Drive 主文件每次修改后立即保存。定期 Drive 备份暂不开放；手动备份和更新前恢复点也需结合 Google 条款评估用途，见[存储规则](云盘部署.md)。备份包含私人账号和业务数据，勿公开分享。原始 TXT 与独立文件需要分别保留。
+
+### 管理员账号与密码
+
+新建 Drive 数据库的管理员用户名为 `admin`，初始登录密码是创建数据库时的管理口令 `ADMIN_TOKEN`。未手动设置时，口令由程序随机生成，首次启动输出并存入主机 `SECRETS_FILE` 的 `admin_token`。已有数据库、迁入账号和已修改的密码全部沿用，不会因更新而重置；数据库只保存密码哈希，不能反查当前密码。
+
+`/settings` 的管理口令和 `/login` 的账号密码初始相同，此后独立：更换管理口令不会自动修改管理员登录密码。登录后在 `/account` 改密并绑定邮箱；忘记已修改的密码可使用已验证邮箱找回。显式本地演示首次创建的账号仍为 `admin/admin`；旧默认密码账号迁入云盘后必须先改密。
+
+### 验证开关与邮件模板
+
+开关默认开启，升级不改变已有验证要求。关闭时注册仍需填写邮箱，但不发送注册验证码、可直接登录；系统保留该邮箱未验证状态，不允许用它找回密码。读者可以主动验证或在账户页绑定验证邮箱。重新开启后，未验证账号的登录及已有会话均暂停访问，验证成功后恢复。绑定或更换邮箱、找回密码始终要求验证码。
+
+模板支持纯文本或 HTML，自定义主题和正文。HTML 邮件同时带纯文本版本，插入的站名及用户名会转义。注册、绑定和找回共用模板，`{purpose}` 自动区分用途；另支持 `{site_name}`、`{username}`、`{code}`、`{minutes}`。正文必须有 `{code}`；不执行模板表达式或代码。
+
+可直接粘贴的 HTML 正文示例：
+
+```html
+<div style="padding:24px;background:#f5f2ec;color:#333">
+  <h2>{site_name}</h2><p>你好，{username}：</p>
+  <p>本次操作：{purpose}</p>
+  <strong style="font-size:28px">{code}</strong>
+  <p>{minutes} 分钟内有效。请勿转发；如非本人操作请忽略。</p>
+</div>
+```
+
+「预览当前模板」只渲染示例，不保存也不发邮件；「用已保存模板发送测试邮件」才会发送。测试验证码不具备验证账户的效力。开关与模板随云盘数据库保留，SMTP 密码继续仅存在主机凭据文件。
 
 ## 后续代码更新
 

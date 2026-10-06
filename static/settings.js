@@ -1,6 +1,7 @@
 header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
+const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const fields = [
   ["SITE_NAME","网站名称","text"],["LLM_BASE_URL","模型 API 地址","url"],["LLM_MODEL","模型名称","text"],
   ["LLM_TEMPERATURE","生成温度","number"],["LLM_CONCURRENCY","同时生成篇数（1–10）","number"],
@@ -39,6 +40,7 @@ async function load(){
   document.querySelectorAll(".ready-only").forEach(el=>el.hidden=!s.ready);
   $("#backup").disabled=!s.ready; $("#export").disabled=!s.ready;
   if(current.settings && s.backend === "drive"){
+    await mailEditor.load();
     const v=current.settings.values;
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
@@ -68,6 +70,7 @@ async function listFiles(){
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
+  if(b.closest('[data-mail-editor]'))return;
   if(b.dataset.section){showSection(b.dataset.section);return;}
   if(b.classList.contains("menu-toggle"))return;
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}

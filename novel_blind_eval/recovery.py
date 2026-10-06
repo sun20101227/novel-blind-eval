@@ -44,9 +44,11 @@ def route(c, action, body, ip, user):
                           (uid,purpose,email,auth.digest(f'{uid}:{purpose}:{code}'),stamp+600,stamp))
             from .integrations import settings
             mail_settings = settings(c)
+            from .mail_templates import render
+            subject, content = render(mail_settings, target['username'], code, '绑定邮箱' if binding else '找回密码')
             def deliver():
                 try:
-                    auth.send_mail(mail_settings,email,config.SITE_NAME+' · 账户验证',f'验证码：{code}\n10 分钟有效。请勿向他人提供；如非本人操作请忽略。')
+                    auth.send_mail(mail_settings,email,subject,content)
                 except auth.AuthError:
                     with db.connect() as target, db.tx(target):
                         target.execute('DELETE FROM recovery_codes WHERE user_id=? AND purpose=? AND sent_at=?', (uid,purpose,stamp))
@@ -69,13 +71,14 @@ def route(c, action, body, ip, user):
             if valid:
                 if binding:
                     try:
-                        c.execute('UPDATE users SET email=? WHERE id=?', (email,target['id']))
+                        c.execute('UPDATE users SET email=?,verified=1 WHERE id=?', (email,target['id']))
                     except sqlite3.IntegrityError:
                         raise auth.AuthError('此邮箱已被其他账户使用') from None
                 else:
                     c.execute('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?', (hashed,target['id']))
                     c.execute('DELETE FROM sessions WHERE user_id=?', (target['id'],))
                 c.execute('DELETE FROM recovery_codes WHERE user_id=?', (target['id'],))
+                c.execute('DELETE FROM email_codes WHERE user_id=?', (target['id'],))
     if not valid:
         raise auth.AuthError('验证码不正确、已过期或尝试次数过多')
     return {'ok': True}, None if binding else ''
