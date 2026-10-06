@@ -13,7 +13,7 @@ function fixture(){
     const el=new EventTarget();
     Object.assign(el,{tagName:tag,nodeType:1,isConnected:true,hidden:false,open:false,dataset:{},style:{},
       classList:{add(){},remove(){}},querySelectorAll:()=>[],querySelector:()=>null,closest:()=>null,
-      contains:other=>other===el,getBoundingClientRect:()=>({height:el.open?100:20}),setAttribute(){},
+      contains:other=>other===el,getBoundingClientRect:()=>({height:el.open?100:20}),setAttribute(){},removeAttribute(){},
       focus(){document.activeElement=el;},showModal(){el.open=true;},close(value){el.open=false;el.value=value;el.closes=(el.closes||0)+1;},
       animate(frames,options){
         let finish, reject;
@@ -70,10 +70,26 @@ test('keyboard and missing animation support complete UI actions immediately',as
 
 test('quick reverse of a disclosure keeps the final requested state',async()=>{
   const f=fixture(), el=f.element('DETAILS'), summary=f.element('SUMMARY'), body=f.element();
+  const attrs=new Map();summary.setAttribute=(k,v)=>attrs.set(k,v);summary.removeAttribute=k=>attrs.delete(k);
   el.querySelector=selector=>selector.includes('summary')?summary:body;
   const open=f.scope.disclosure(el,true), close=f.scope.disclosure(el,false), reopen=f.scope.disclosure(el,true);
   f.animations.at(-1).finish();await Promise.all([open,close,reopen]);
   assert.equal(el.open,true);assert.equal(body.inert,false);assert.equal(el.style.overflow,'');
+  assert.equal(attrs.has('aria-expanded'),false,'native details must reflect later programmatic open changes');
+});
+
+test('entering again cancels a pending exit without a stale hide callback',async()=>{
+  const f=fixture(), el=f.element();
+  const closing=f.scope.exit(el).then(done=>{if(done)el.hidden=true;});
+  const opening=f.scope.enter(el);f.animations.at(-1).finish();
+  await Promise.all([closing,opening]);assert.equal(el.hidden,false);
+});
+
+test('parent entrance suppresses child entrance but still cancels its pending exit',async()=>{
+  const f=fixture(), parent=f.element(), child=f.element();parent.contains=el=>el===child||el===parent;
+  const closing=f.scope.exit(child).then(done=>{if(done)child.hidden=true;});
+  const opening=f.scope.enter(parent);await f.scope.enter(child);f.animations.at(-1).finish();
+  await Promise.all([closing,opening]);assert.equal(child.hidden,false);
 });
 
 test('a change to reduced motion completes an in-flight modal exit',async()=>{

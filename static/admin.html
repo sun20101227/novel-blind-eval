@@ -67,10 +67,12 @@ async function load(){
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
   await render();
 }
-function render(){
-  VIEW++;
+let renderedTab='', renderTurn;
+async function render(){
+  VIEW++;const turn=Symbol(), requested=tab;renderTurn=turn;
   const f = {variants: rVariants, prefs: rPrefs, texts: rTexts, add: rAdd, premises: rPremises, jobs: rJobs, banned: rBanned, export: rExport, logs: rLogs}[tab];
-  return f();
+  await f();
+  if(renderTurn===turn&&renderedTab!==requested){renderedTab=requested;App.motion.enter($('#body'));}
 }
 // AI 文章的生成质量：过期（情境或出题规则变了）、写短（不到目标字数七成）、续写时平均写到目标字数的几成
 function health(v){
@@ -266,7 +268,7 @@ document.addEventListener("click", async e => {
       b.disabled = false;
       toast(`已开始生成（任务 #${r.job_id}），可以在「生成任务」里看进度`, 4000); return;
     }
-    if(b.dataset.view){ tab = "texts"; $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join(""); rTexts(b.dataset.view); return; }
+    if(b.dataset.view){ tab = "texts"; const turn=Symbol();renderTurn=turn;$("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join(""); await rTexts(b.dataset.view);if(renderTurn===turn){renderedTab=tab;App.motion.enter($("#body"));} return; }
     if(b.dataset.act){ await aapi(`/api/admin/texts/${b.dataset.act}/active`, {method:"POST", body:{active:+b.dataset.to}}); rTexts($("#tv").value); return; }
     if(b.dataset.pact){ await aapi(`/api/admin/premises/${b.dataset.pact}/active`, {method:"POST", body:{active:+b.dataset.to}}); await load(); return; }
     if(b.id === "addP"){ await aapi("/api/admin/premises", {method:"POST", body:{text:$("#np").value, genre:$("#ng").value}}); toast("已添加"); await load(); return; }

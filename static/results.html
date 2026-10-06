@@ -303,11 +303,21 @@ $("#ssort").addEventListener("change", e => { SQ.sort = e.target.value; paintSin
 $("#sq").addEventListener("input", e => { SQ.q = e.target.value; paintSingle(); });
 
 // 点一行（或在这一行上按回车）展开：提示词，以及读者在它已下线文章里最常划出的句子
+const detailViews=new WeakMap();
 async function toggleDetail(tr){
-  const next = tr.nextElementSibling;
-  if(next && next.classList.contains("detail")){ next.remove(); return; }
+  let state=detailViews.get(tr);
+  if(state){
+    state.open=!state.open;tr.setAttribute('aria-expanded',String(state.open));
+    if(state.row){
+      if(state.open){state.row.hidden=false;App.motion.enter(state.row);}
+      else{const done=await App.motion.exit(state.row);if(done&&!state.open)state.row.hidden=true;}
+    }
+    return;
+  }
+  state={open:true,row:null};detailViews.set(tr,state);tr.setAttribute('aria-expanded','true');
   const id = tr.dataset.id, v = VARS[id];
   const h = await api(`/api/variants/${id}/highlights`).catch(() => ({items: []}));
+  if(!tr.isConnected)return;
   const prompt = v ? [
     v.system_prompt && `<div class="meta">身份 / 系统提示词</div><pre class="prompt">${esc(v.system_prompt)}</pre>`,
     ...(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`),
@@ -319,7 +329,7 @@ async function toggleDetail(tr){
   const row = document.createElement("tr"); row.className = "detail";
   row.innerHTML = `<td colspan="9">${prompt}${v ? `<p><a href="/submit?fork=${id}">在这种写法的基础上改一改 →</a></p>` : ""}
     <div class="meta" style="margin-top:.5rem">读者最常划出来的句子</div>${hl}</td>`;
-  tr.after(row);
+  state.row=row;row.hidden=!state.open;tr.after(row);if(state.open)App.motion.enter(row);
 }
 document.addEventListener("click", e => { const tr = e.target.closest("tr.v"); if(tr && !e.target.closest("a")) toggleDetail(tr); });
 document.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.matches?.("tr.v")) toggleDetail(e.target); });

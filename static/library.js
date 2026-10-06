@@ -1,6 +1,14 @@
 App.mount(({ $, api, document, header, sessionReady, toast }) => {
 header('/library');
 const adminApi=api;
+const importFile=new URLSearchParams(location.search).get('import_file');
+async function prepareDownloaded(){
+  if(!importFile)return;
+  const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:importFile}});
+  $('#downloadedInfo').textContent=`${r.name} · ${r.chapters} 章。请先设置上方的抽取章节数和题材，确认后才会调用模型导入。`;
+  $('#importDownloaded').dataset.bookImport=importFile;$('#downloadedImport').hidden=false;App.motion.enter($('#downloadedImport'));
+}
+
 let booksNext='', booksLoading=false;
 async function loadBooks(more=false){
   if(booksLoading)return;
@@ -20,17 +28,16 @@ async function encodedFile(input, max){
   return {name:f.name,data:btoa(binary)};
 }
 
-document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.disabled)return;b.disabled=true;try{if(false){
-}else if(b.id==="importNovel" || b.id==='uploadNovel'){
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||b.disabled)return;b.disabled=true;try{if(b.id==="importNovel" || b.id==='uploadNovel'){
 
       const upload=await encodedFile("#novelFile",16*1024*1024);
       const file=await adminApi('/api/admin/system/books',{method:'POST',body:upload});
       $("#novelFile").value="";App.saved();$('#bookStatus').textContent='TXT 已保存并校验，可随时从云盘读取。';await loadBooks();
       if(b.id==='importNovel'){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:file.id,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;}
     }else if(b.dataset.bookImport){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:b.dataset.bookImport,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;
-    }else if(b.dataset.bookPreview){const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.bookPreview}});$('#bookPreview').hidden=false;$('#bookPreview').textContent=`${r.name} · ${r.chapters} 章 · ${r.bytes} 字节\n\n${r.preview}`;
+    }else if(b.dataset.bookPreview){const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.bookPreview}});$('#bookPreview').hidden=false;$('#bookPreview').textContent=`${r.name} · ${r.chapters} 章 · ${r.bytes} 字节\n\n${r.preview}`;App.motion.enter($('#bookPreview'));
     }else if(b.id==='refreshBooks'){await loadBooks();
     }else if(b.id==='moreBooks'){await loadBooks(true);
     } }catch(err){$('#bookStatus').textContent=err.message;}finally{b.disabled=false;}});
-sessionReady.then(()=>loadBooks()).catch(e=>$('#bookStatus').textContent=e.message);
+sessionReady.then(()=>Promise.all([loadBooks(),prepareDownloaded()])).catch(e=>$('#bookStatus').textContent=e.message);
 });

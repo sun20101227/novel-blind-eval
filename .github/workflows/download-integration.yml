@@ -1,0 +1,47 @@
+name: Download integration checks
+on:
+  push:
+    branches: [main, codex/novel-download-integration]
+  pull_request:
+    paths:
+      - 'collector/**'
+      - 'novel_blind_eval/downloads.py'
+      - 'static/settings*'
+      - 'static/library*'
+      - 'static/motion.js'
+      - 'tests/*download*'
+      - 'tests/test_collector.py'
+      - 'tests/collector_smoke.py'
+      - 'docker-compose.downloads.yml'
+      - '.github/workflows/download-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -B -m unittest discover -s tests
+        env:
+          STORAGE_BACKEND: local
+          ADMIN_TOKEN: synthetic-ci-token
+      - run: node --check static/settings.js
+      - run: node --test tests/*.test.cjs
+  collector-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned source (no novel downloads)
+        run: docker build -f collector/Dockerfile --build-arg TARGETARCH=amd64 -t novel-collector:test .
+      - name: Check actual Java CLI and adapter configuration
+        run: |
+          docker run --rm --read-only --tmpfs /work:uid=10002,gid=10002,mode=0700,exec --tmpfs /tmp:uid=10002,gid=10002,mode=0700 --entrypoint /bin/sh novel-collector:test -c 'cp -r /opt/sonovel/rules /work/ && cp /opt/sonovel/config.ini /work/ && java -XX:-UsePerfData -Dmode=cli -Djava.io.tmpdir=/work -jar /opt/sonovel/app.jar --help'
+          docker run --rm --read-only --tmpfs /work:uid=10002,gid=10002,mode=0700 --entrypoint python3 novel-collector:test -c 'import sys; sys.path.insert(0,"/opt/collector"); import service; assert str(service.workspace_root()) == "/work"'
+      - name: Download synthetic chapters through the real Java engine
+        run: docker run --rm --read-only --network none --tmpfs /work:uid=10002,gid=10002,mode=0700,exec,size=256m --tmpfs /tmp:uid=10002,gid=10002,mode=0700,size=32m --mount type=bind,src="$PWD/tests/collector_smoke.py",dst=/smoke.py,readonly --entrypoint python3 novel-collector:test /smoke.py

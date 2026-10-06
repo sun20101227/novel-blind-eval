@@ -158,7 +158,7 @@ async function next(){
     const r = await api("/api/next");
     closePop(); getSelection().removeAllRanges();                 // 上一篇没存的划线不能带到这一篇
     sending = false;
-    if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; return; }
+    if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; App.motion.enter($("#done")); return; }
     cur = r.text; choice = {}; hls = []; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
     $("#reader").hidden = false; $("#done").hidden = true;
     renderText(); renderTray(); paint(); App.motion.enter($("#text"));

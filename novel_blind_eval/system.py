@@ -45,6 +45,13 @@ def handle(handler, method, path):
             reject_legacy_edits(c, b)
         cloud.settings.update(b)
         return {"ok": True}
+    if path == '/api/admin/system/downloads' or path.startswith('/api/admin/system/downloads/'):
+        from . import downloads
+        cloud.store.begin_task()
+        try:
+            return downloads.handle(handler, method, path)
+        finally:
+            cloud.store.end_task()
     if method == "PUT" and path == "/api/admin/system/credentials":
         allowed = {"admin_token", "github_token", "llm_api_key"}
         need(isinstance(b, dict) and set(b) <= allowed, "凭据字段不正确")

@@ -44,9 +44,10 @@
   }
   function enter(el, kind='panel', signal) {
     if(!el||el.hidden||el.closest?.('dialog')&&!el.closest('dialog').open)return Promise.resolve(false);
-    if([...active.keys()].some(parent=>parent!==el&&parent.contains(el)))return Promise.resolve(false);
+    if([...active.keys()].some(parent=>parent!==el&&parent.contains(el))){cancel(el);return Promise.resolve(false);}
     return animate(el,[{opacity:0,transform:kind==='page'?'translateY(4px)':'none'},{opacity:1,transform:'none'}],kind,signal);
   }
+  const exit=(el,signal)=>animate(el,[{opacity:1},{opacity:0}],'exit',signal);
   function showDialog(el, signal) {
     if(signal?.aborted||!el?.isConnected)return Promise.resolve(false);
     if(!el.open){const focused=doc.activeElement;owners.set(el,focused&&focused!==doc.body?focused:lastTrigger);el.showModal();}
@@ -81,7 +82,7 @@
     if(body)body.inert=!open;
     const done=await animate(el,[{height:from+'px'},{height:target+'px'}],'fold',signal,{layout:true,keyboardInstant:true});
     if(!done||signal?.aborted)return;
-    el.open=open;el.style.overflow='';el.style.height='';delete el.dataset.expanded;
+    el.open=open;el.style.overflow='';el.style.height='';delete el.dataset.expanded;summary.removeAttribute('aria-expanded');
     if(body)body.inert=false;
     flush();
   }
@@ -195,7 +196,7 @@
       if(!pending.size&&pendingTimer){win.clearTimeout(pendingTimer);pendingTimer=null;}
       root.querySelectorAll('dialog[open]').forEach(el=>{el.close();owners.delete(el);});
     });
-    page={enter:(el,kind)=>enter(el,kind,signal),openDialog:el=>showDialog(el,signal),closeDialog:(el,value)=>closeDialog(el,value,signal),patch:(el,html,opts)=>patch(el,html,signal,opts),disclosure:(el,open)=>disclosure(el,open,signal)};
+    page={enter:(el,kind)=>enter(el,kind,signal),exit:el=>exit(el,signal),openDialog:el=>showDialog(el,signal),closeDialog:(el,value)=>closeDialog(el,value,signal),patch:(el,html,opts)=>patch(el,html,signal,opts),disclosure:(el,open)=>disclosure(el,open,signal)};
     return page;
   }
   reduced.addEventListener?.('change',()=>{

@@ -176,7 +176,7 @@ async function next(){
     const r = await api("/api/battle");
     closePop(); getSelection().removeAllRanges();                 // 上一场没存的划线不能带到这一场
     revealed = false; sending = false;
-    if(r.done){ $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = false; return; }
+    if(r.done){ $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = false; App.motion.enter($("#done")); return; }
     show(r);
   }finally{ loading = false; }
 }
@@ -222,7 +222,7 @@ async function submit(){
     r.reveal.ai_right ? '　<span class="ok">“哪篇像 AI”猜对了 ✓</span>' : '　<span class="no">“哪篇像 AI”猜错了 ✗</span>';
   $("#revealText").innerHTML = `你选了 <b>${label}</b>。${sideWord("a")}：<b>${esc(r.reveal.a.name)}</b>，${sideWord("b")}：<b>${esc(r.reveal.b.name)}</b>${g}` +
     (r.counted ? "" : `<br><span class="meta">这一场读得有点快（不到 ${CFG.arena_min_seconds} 秒），票记下了但不计入排名。</span>`);
-  $("#voteBox").hidden = true; $("#revealBox").hidden = false; $("#progress").textContent = `已比完 ${r.played} 场`;
+  $("#voteBox").hidden = true; $("#revealBox").hidden = false; App.motion.enter($("#revealBox")); $("#progress").textContent = `已比完 ${r.played} 场`;
 }
 
 /* ---------- 划线（两栏都可以划） ---------- */

@@ -1371,6 +1371,8 @@ def serve():
     schedules.start()
     from . import automation
     automation.start_worker()
+    from . import downloads
+    downloads.start_worker()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

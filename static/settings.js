@@ -27,7 +27,57 @@ function showSection(name, updateUrl=false){
   if(previous!==name)App.motion.enter($('[data-panel="'+name+'"]'));
 
 
+  if(name==='downloads')loadDownloads().catch(e=>$('#downloadNotice').textContent=e.message);
 }
+
+const downloadRoot='/api/admin/system/downloads';
+const downloadLabels={queued:'等待下载',running:'正在采集',saved:'已存云盘',failed:'下载失败',interrupted:'已中断',cancelled:'已取消'};
+let downloadsLoading=false, downloadsConfigured=false, downloadSignature='', downloadChecked=false;
+async function loadDownloads(){
+  if(downloadsLoading)return;downloadsLoading=true;
+  try{
+    const r=await adminApi(downloadRoot);
+    downloadsConfigured=r.configured;
+    $('#downloadSubmit').disabled=!r.configured;
+    if(!downloadChecked){
+      $('#downloadBadge').textContent=r.configured?'已配置 · 待检测':'未配置';
+      $('#downloadConnection').textContent=r.configured?'已配置采集服务。点击“检查采集服务”查看连通性和允许的域名。':'尚未配置采集服务。请按部署说明完成配置，现有 TXT 上传功能仍可使用。';
+    }
+    $('#downloadCounts').textContent=Object.entries(downloadLabels).map(([k,v])=>`${v} ${r.counts[k]||0}`).join(' · ')+'。显示最近 100 个任务；运行中的单本任务最多等待 10 分钟。';
+    const signature=JSON.stringify(r.items);
+    if(signature===downloadSignature)return;downloadSignature=signature;
+    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
+  }finally{downloadsLoading=false;}
+}
+async function downloadClick(b){
+  b.disabled=true;
+  try{
+    if(b.id==='downloadCheck'){
+      const r=await adminApi(downloadRoot+'/check',{method:'POST'});
+      downloadChecked=true;
+      $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
+      $('#downloadConnection').textContent=`So Novel · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}`;
+    }else if(b.id==='downloadSubmit'){
+      const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');
+      if(!$('#downloadRights').checked)throw new Error('请先确认下载与使用授权');
+      const books=lines.map(line=>{const i=line.indexOf('|');return i<0?{url:line}:{title:line.slice(0,i).trim(),url:line.slice(i+1).trim()};});
+      const r=await adminApi(downloadRoot,{method:'POST',body:{books,rights_confirmed:true}});
+      $('#downloadNotice').textContent=`新增 ${r.items.filter(x=>!x.existing).length} 个任务，${r.items.filter(x=>x.existing).length} 个链接已有记录（失败任务请点击重新下载）。`;
+      $('#downloadUrls').value='';$('#downloadRights').checked=false;App.saved($('.download-form'));await loadDownloads();
+    }else if(b.dataset.downloadAction){
+      await adminApi(downloadRoot+'/'+b.dataset.id+'/'+b.dataset.downloadAction,{method:'POST'});await loadDownloads();
+    }else if(b.dataset.downloadPreview){
+      const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.downloadPreview}});
+      $('#downloadPreview').hidden=false;$('#downloadPreviewInfo').textContent=`${r.name} · ${r.chapters} 个有效章节`;
+      $('#downloadPreviewText').textContent=r.preview;App.motion.enter($('#downloadPreview'));$('#downloadPreview').scrollIntoView({behavior:'instant',block:'start'});
+    }else if(b.dataset.downloadImport){
+      await App.navigate('/library?import_file='+encodeURIComponent(b.dataset.downloadImport));
+    }else if(b.id==='downloadRefresh'){await loadDownloads();}
+  }catch(e){$('#downloadNotice').textContent=e.message;}
+  finally{b.disabled=b.id==='downloadSubmit'&&!downloadsConfigured;}
+}
+setInterval(()=>{if($('.settings-active')?.dataset.panel==='downloads'&&!document.hidden)loadDownloads().catch(e=>$('#downloadNotice').textContent=e.message);},5000);
 
 on(window,'hashchange',()=>showSection(location.hash.slice(1)));
 
@@ -93,8 +143,9 @@ async function listFiles(){
 }
 
 document.addEventListener("click",async e=>{
-  const b=e.target.closest("button");if(!b)return;
+  const b=e.target.closest("button");if(!b||b.disabled)return;
   if(b.closest('[data-mail-editor], #modelServices'))return;
+  if(b.closest('[data-panel="downloads"]')&&!b.dataset.section){await downloadClick(b);return;}
   if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}
