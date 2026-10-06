@@ -102,7 +102,10 @@ test('failed generation keeps the fragment and unlocks retry and mode selection'
 
 test('skip and expired vote return to setup with no stale keyboard vote or reveal state', async()=>{
   const f=await fixture();f.mode('human_ai');await f.generate();
-  f.$('#skipReason').value='没读完';await f.click('#skip');
+  f.click('#skip');assert.equal(f.$('#skipMenu').hidden,false);
+  await f.click('#skipMenu',{target:{closest:()=>({dataset:{reason:'没读完'}})}});
+  assert.equal(f.$('#skipMenu').hidden,true);
+  assert.equal(f.calls.find(c=>c.path==='/api/battle/skip').options.body.reason,'没读完');
   assert.equal(f.$('#intro').hidden,false);
   const n=f.calls.length;
   f.handlers.keydown({key:'Enter',target:{tagName:'BODY'},preventDefault(){}});

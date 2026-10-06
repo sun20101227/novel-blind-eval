@@ -27,19 +27,36 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 .bar{position:fixed; left:0; right:0; bottom:0; z-index:10; background:var(--paper); border-top:1px solid var(--rule);
      padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom,0px))}
 .bar .in{max-width:84rem; margin:0 auto; display:grid; gap:.45rem}
-.votes{display:grid; grid-template-columns:1.3fr 1fr 1fr 1.3fr; gap:.45rem}
-.votes button{border:1px solid var(--rule); background:var(--sheet); border-radius:4px; padding:.6rem .3rem; cursor:pointer; font-weight:600; font-size:.95rem}
+/* 底栏：上排是必选的判断 + 提交，下排是可选项（猜 AI、备注、跳过） */
+body .arena{padding-bottom:calc(var(--bar-h, 190px) + 2rem)}
+body .bar{padding-left:36px; padding-right:36px}
+body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
+.actions{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.6rem}
+.votes{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.45rem}
+.votes button{border:1px solid var(--rule); background:var(--sheet); border-radius:8px; min-height:44px; padding:.5rem .3rem; cursor:pointer; font-weight:600; font-size:.95rem}
 .votes button[aria-pressed="true"]{background:var(--pick); border-color:var(--pick); color:var(--pick-ink)}
+.votes button[aria-pressed="true"] kbd{color:inherit; border-color:currentColor}
+#submit{min-height:44px; min-width:8.5rem; font-size:.95rem}
+#submit kbd{color:inherit; border-color:currentColor; opacity:.7; margin-left:.4rem}
 .mode-pick{display:flex;gap:.45rem;flex-wrap:wrap;margin:1rem 0 .8rem}
 .mode-pick button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
 #humanIntro textarea{min-height:11rem}
 #humanPreset{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
-.votes kbd, .keys kbd{font-family:var(--mono); font-size:.72rem; border:1px solid var(--rule); border-radius:3px; padding:0 .25rem; color:var(--muted); font-weight:400}
-.row2{display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; font-size:.88rem}
+.votes kbd, #submit kbd{font-family:var(--mono); font-size:.72rem; border:1px solid var(--rule); border-radius:3px; padding:0 .25rem; color:var(--muted); font-weight:400}
+.row2{display:flex; gap:.4rem 1rem; align-items:center; flex-wrap:wrap; font-size:.88rem}
 .row2 .lab{color:var(--muted)}
 .row2 .grow{flex:1}
-.skip-control{display:inline-flex;align-items:center}
-.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.guess-group{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+#guess{display:inline-flex; gap:.3rem; flex-wrap:wrap}
+#guess .chip[aria-pressed="true"]{background:var(--ink); border-color:var(--ink); color:var(--sheet)}
+.extras{display:flex; gap:.3rem; align-items:center}
+.extras .ghost{min-height:32px; padding:4px 12px; border:1px solid transparent; color:var(--muted)}
+.extras .ghost:hover,.extras .ghost[aria-expanded="true"]{color:var(--ink); border-color:var(--rule)}
+.skip-wrap{position:relative}
+#skipMenu{position:absolute; right:0; bottom:calc(100% + 6px); z-index:20; min-width:11rem; background:var(--sheet); border:1px solid var(--rule); border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.14); padding:.35rem; display:grid}
+#skipMenu .meta{padding:.25rem .6rem .35rem; font-size:.78rem}
+#skipMenu button{border:0; background:transparent; text-align:left; padding:.45rem .6rem; border-radius:6px; font-size:.88rem}
+#skipMenu button:hover,#skipMenu button:focus-visible{background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .reveal{display:flex; gap:.8rem; align-items:center; flex-wrap:wrap}
 .reveal .ok{color:var(--good)} .reveal .no{color:var(--bad)}
 #pop{position:fixed; z-index:20; width:min(24rem,92vw); background:var(--sheet); border:1px solid var(--rule); border-radius:6px; box-shadow:0 8px 28px rgba(0,0,0,.18); padding:.75rem}
@@ -52,9 +69,19 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 @media (max-width:860px){
   .duel{grid-template-columns:1fr}
   .text{padding:1rem 1.1rem}
-  .votes{grid-template-columns:1fr 1fr}
   .keys{display:none}
   .wide{display:none} .narrow{display:inline}
+}
+@media (max-width:720px){
+  .actions{grid-template-columns:1fr}
+  .votes{grid-template-columns:1fr 1fr}
+  .votes button, #submit{min-height:40px}
+  .votes kbd, .opt{display:none}
+  .row2{gap:.3rem .4rem}
+  .extras{margin-left:auto}
+}
+@media (max-width:600px){
+  body .bar{padding-left:16px; padding-right:16px}
 }
 </style>
 </head>
@@ -103,20 +130,34 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 
 <div class="bar" id="bar" hidden>
   <div class="in" id="voteBox">
-    <div class="votes" id="votes">
-      <button data-w="a"><span class="wide">👈 </span><span class="narrow">👆 </span><span class="L">左篇</span>更好 <kbd>A</kbd></button>
-      <button data-w="tie">差不多 <kbd>S</kbd></button>
-      <button data-w="bad">都不行 <kbd>X</kbd></button>
-      <button data-w="b"><span class="R">右篇</span>更好<span class="wide"> 👉</span><span class="narrow"> 👇</span> <kbd>D</kbd></button>
+    <div class="actions">
+      <div class="votes" id="votes" role="group" aria-label="哪篇更好">
+        <button data-w="a"><span class="wide">👈 </span><span class="narrow">👆 </span><span class="L">左篇</span>更好 <kbd>A</kbd></button>
+        <button data-w="tie">差不多 <kbd>S</kbd></button>
+        <button data-w="bad">都不行 <kbd>X</kbd></button>
+        <button data-w="b"><span class="R">右篇</span>更好<span class="wide"> 👉</span><span class="narrow"> 👇</span> <kbd>D</kbd></button>
+      </div>
+      <button class="solid" id="submit" disabled>提交<kbd class="keys">Enter</kbd></button>
     </div>
     <div class="row2">
-      <span class="lab">哪篇像 AI？（可不猜）</span>
-      <span id="guess"><button class="chip L" data-g="a">左篇</button> <button class="chip R" data-g="b">右篇</button>
-        <button class="chip" data-g="both">都像</button> <button class="chip" data-g="neither">都不像</button></span>
+      <div class="guess-group" role="group" aria-label="哪篇像 AI">
+        <span class="lab">哪篇像 AI？<span class="opt">（可不猜）</span></span>
+        <span id="guess"><button class="chip L" data-g="a">左篇</button><button class="chip R" data-g="b">右篇</button><button class="chip" data-g="both">都像</button><button class="chip" data-g="neither">都不像</button></span>
+      </div>
       <span class="grow"></span>
-      <span class="keys meta"><kbd>Enter</kbd> 提交</span>
-      <button class="ghost" id="commentBtn">写几句备注</button>
-      <label class="skip-control"><span class="sr-only">跳过原因</span><select id="skipReason" aria-label="跳过原因"><option value="" selected>选择跳过原因（仅跳过时需要）</option><option value="没读完">没读完</option><option value="不喜欢这个题材">不喜欢这个题材</option><option value="情境看不懂">情境看不懂</option><option value="其他">其他</option></select></label><button class="ghost" id="skip">跳过</button><button class="solid" id="submit" disabled>提交</button>
+      <div class="extras">
+        <button class="ghost" id="commentBtn">写几句备注</button>
+        <div class="skip-wrap">
+          <button class="ghost" id="skip" aria-haspopup="menu" aria-expanded="false" aria-controls="skipMenu">跳过这场</button>
+          <div id="skipMenu" role="menu" aria-label="跳过原因" hidden>
+            <span class="meta">为什么跳过？</span>
+            <button role="menuitem" data-reason="没读完">没读完</button>
+            <button role="menuitem" data-reason="不喜欢这个题材">不喜欢这个题材</button>
+            <button role="menuitem" data-reason="情境看不懂">情境看不懂</button>
+            <button role="menuitem" data-reason="其他">其他</button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
   <div class="in" id="revealBox" hidden>
@@ -153,7 +194,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 </dialog>
 
 <script src="/static/motion.js"></script><script src="/static/app.js"></script>
-<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on, signal }) => {
 
 header("/");
 let CFG = {good: [], bad: []}, MODE = "standard", cur = null, winner = null, guess = "", comment = "", hls = [], shownAt = 0, pop = null, revealed = false;
@@ -166,6 +207,11 @@ function relabel(){
   document.querySelectorAll(".R").forEach(e => e.textContent = sideWord("b"));
 }
 on(NARROW, "change", relabel); relabel();
+// 底栏高度随屏宽和换行变化，正文底部留白跟着走，最后几行不会被挡住
+if(window.ResizeObserver){
+  const barSize = new ResizeObserver(() => $(".arena").style.setProperty("--bar-h", $("#bar").offsetHeight + "px"));
+  barSize.observe($("#bar")); signal?.addEventListener("abort", () => barSize.disconnect());
+}
 const paras = t => t.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
 
 function renderSide(side){
@@ -188,10 +234,13 @@ function paint(){
   $("#submit").disabled = !winner || sending;
   $("#commentBtn").textContent = comment ? "备注（已写）" : "写几句备注";
   $("#modeBtn").disabled = sending || loading;
+  $("#skip").disabled = sending;
+  if(sending) skipMenu(false);
 }
+function skipMenu(open){ $("#skipMenu").hidden = !open; $("#skip").setAttribute("aria-expanded", String(open)); }
 
 function setup(){
-  closePop(); getSelection().removeAllRanges(); cur = null; revealed = false; sending = false;
+  skipMenu(false); closePop(); getSelection().removeAllRanges(); cur = null; revealed = false; sending = false;
   $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = true; $("#intro").hidden = false;
   App.motion.enter($("#intro")); window.scrollTo(0, 0);
 }
@@ -212,7 +261,7 @@ async function next(){
   }finally{ loading = false; paint(); }
 }
 function show(r){
-  closePop(); getSelection().removeAllRanges(); revealed = false; sending = false;
+  skipMenu(false); closePop(); getSelection().removeAllRanges(); revealed = false; sending = false;
   cur = r.battle; winner = null; guess = ""; comment = ""; hls = []; shownAt = Date.now();
   $("#intro").hidden = true;
   $("#stage").hidden = false; $("#bar").hidden = false; $("#done").hidden = true;
@@ -339,17 +388,18 @@ document.addEventListener("mousedown", e => {
 /* ---------- 投票 ---------- */
 $("#votes").addEventListener("click", e => { const b = e.target.closest("button"); if(!b || sending || revealed) return; winner = b.dataset.w; paint(); });
 $("#guess").addEventListener("click", e => { const b = e.target.closest(".chip"); if(!b || sending || revealed) return; guess = guess === b.dataset.g ? "" : b.dataset.g; paint(); });
-$("#skip").addEventListener("click", async () => {
-  if(!cur || sending || revealed) return;
-  const reason = $("#skipReason").value;
-  if(!reason){ toast("请先选择跳过原因；正常评价无需选择"); return; }
-  sending = true; paint();
-  try { await api("/api/battle/skip", {method:"POST",body:{a:cur.a.id,b:cur.b.id,reason}}); await next(); }
-  catch(e){toast(e.message);} finally{sending=false;paint();}
+$("#skip").addEventListener("click", () => { if(cur && !sending && !revealed) skipMenu($("#skipMenu").hidden); });
+$("#skipMenu").addEventListener("click", async e => {
+  const b = e.target.closest("[data-reason]"); if(!b || !cur || sending || revealed) return;
+  skipMenu(false); sending = true; paint();
+  try { await api("/api/battle/skip", {method:"POST",body:{a:cur.a.id,b:cur.b.id,reason:b.dataset.reason}}); await next(); }
+  catch(err){toast(err.message);} finally{sending=false;paint();}
 });
+document.addEventListener("mousedown", e => { if(!$("#skipMenu").hidden && !e.target.closest(".skip-wrap")) skipMenu(false); });
 $("#submit").addEventListener("click", submit);
 $("#nextBtn").addEventListener("click", () => next().catch(e => toast(e.message)));
 document.addEventListener("keydown", e => {
+  if(!$("#skipMenu").hidden){ if(e.key === "Escape"){ skipMenu(false); $("#skip").focus(); } return; }
   if(!cur || loading || $("#stage").hidden || pop || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if(e.key === "Enter"){ e.preventDefault(); revealed ? next().catch(err => toast(err.message)) : submit(); return; }
   if(revealed || sending) return;

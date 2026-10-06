@@ -219,9 +219,15 @@ function header(current){
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="sidebarNav">菜单</button>
     <div class="sidebar-nav" id="sidebarNav">
-    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
+    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" title="${l}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
     <nav class="account-nav" id="accountNav" aria-label="账户"></nav></div>
     <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
+  const fold=document.createElement("button"), foldKey="novel-blind-eval_sidebar";
+  fold.type="button";fold.className="sidebar-toggle";fold.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>';
+  const setFold=collapsed=>{document.documentElement.classList.toggle("sidebar-collapsed",collapsed);fold.setAttribute("aria-expanded",String(!collapsed));fold.title=collapsed?"展开侧边栏":"收起侧边栏";fold.setAttribute("aria-label",fold.title);};
+  try{setFold(localStorage.getItem(foldKey)==="collapsed");}catch(e){setFold(false);}
+  fold.addEventListener("click",()=>{const collapsed=!document.documentElement.classList.contains("sidebar-collapsed");document.documentElement.classList.add("sidebar-anim");setFold(collapsed);try{localStorage.setItem(foldKey,collapsed?"collapsed":"open");}catch(e){}});
+  el.append(fold);
   el.querySelectorAll('a[href="/"],a[href="/read"],a[href="/results"],a[href="/admin"]').forEach(a => {const url=new URL(a.href);url.search=evaluationSearch(url.pathname);a.href=url.href;});
   document.body.prepend(el);
   const main = document.querySelector("main");
@@ -241,7 +247,7 @@ function header(current){
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
     if(c.storage_backend === 'local' && user?.role === 'admin'){
       $('#localNav').hidden = false;
-      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
+      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" title="${l}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
     }
   }).catch(() => {});
 }
