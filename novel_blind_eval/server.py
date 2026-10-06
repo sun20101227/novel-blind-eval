@@ -106,6 +106,13 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
+    def log_request(self, code='-', size='-'):
+        # Never log URLs, queries, headers, IPs or request/response bodies.
+        status = code if isinstance(code, int) else None
+        logs.event('http.response', status=status,
+                   level='error' if status and status >= 500 else 'warning' if status and status >= 400 else 'info',
+                   elapsed=time.monotonic()-getattr(self, '_request_started', time.monotonic()))
+
     def client_ip(self):
         if config.TRUST_PROXY and self.headers.get("X-Forwarded-For"):
             return self.headers["X-Forwarded-For"].split(",")[-1].strip()
@@ -336,6 +343,7 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch('DELETE')
 
     def dispatch(self, method):
+        self._request_started = time.monotonic()
         self._collect_response = True
         self._pending_response = None
         self._body = {}
@@ -395,6 +403,27 @@ class Handler(BaseHTTPRequestHandler):
             if config.STORAGE_BACKEND == 'drive' and (
                     path.startswith('/api/auth/') or path == '/api/admin/users' or re.fullmatch(r'/api/admin/users/\d+', path)) and accounts.ready():
                 return self.account_api(method, path)
+            if path == '/api/admin/runtime-logs' or path == '/api/admin/recovery' or path.startswith('/api/admin/recovery/'):
+                from . import recovery_jobs
+                need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+                if not self.token_admin():
+                    token = self.read_session_token()
+                    if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+                        self._user = accounts.session(token)
+                    else:
+                        try:
+                            with db.read() as c:
+                                self._user = auth.session(c, token)
+                        except cloud.Unavailable:
+                            self._user = maintenance.session(token)
+                need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                self.require_password_change(path)
+                self.validate_write(method, path)
+                # Logs/status have no Drive writer reservation; reconnect runs in a worker.
+                if isinstance(self._user, dict) and self._user.get('maintenance'):
+                    need(method == 'GET', '维护会话请先在系统设置恢复云盘，再恢复生成任务', 403)
+                out = recovery_jobs.handle(method, path.split('/')[3:], self.body() if method == 'POST' else {}, parse_qs(url.query))
+                return self.send_json(out)
             # Drive outages must not lock the administrator out of the repair door.
             # The maintenance session is authenticated with a host-side verifier,
             # while every business request below still requires the Drive store.
@@ -1640,12 +1669,11 @@ def serve():
     from .runtime import Monitor
     monitor = Monitor(httpd)
     try:
+        logs.event('runtime.start')
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         monitor.close()
         httpd.server_close()
-
-
-
+        logs.event('runtime.exit')

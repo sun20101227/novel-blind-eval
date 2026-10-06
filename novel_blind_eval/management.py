@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import db, llm, models, schedules, generation_control as control
+from . import db, llm, models, schedules, diagnostics, generation_control as control
 
 RESOURCES = {'model-groups', 'model-profiles', 'model-routing', 'strategies', 'jobs', 'generation-schedules', 'workspace'}
 
@@ -16,7 +16,9 @@ def jobs_snapshot(c):
     marks = ','.join('?' for _ in ids)
     variants = [dict(r) for r in c.execute(f'SELECT id,name,model_snapshot FROM variants WHERE id IN '
                                          f'(SELECT variant_id FROM jobs WHERE id IN ({marks}))', ids)]
-    calls = [dict(r) for r in c.execute(f'SELECT job_id,status,metadata FROM model_calls WHERE job_id IN ({marks})', ids)]
+    for variant in variants:
+        variant['binding_diagnostic'] = diagnostics.binding(c, json.loads(variant['model_snapshot'] or '{}'))
+    calls = [dict(r) for r in c.execute(f'SELECT job_id,status,metadata,stage,created_at FROM model_calls WHERE job_id IN ({marks}) ORDER BY created_at,id', ids)]
     steps = [dict(r) for r in c.execute('SELECT r.last_job_id,s.stage,s.created_at,r.premise_id,r.status,r.error '
                                       'FROM generation_runs r JOIN generation_steps s ON s.run_id=r.id '
                                       f'WHERE r.last_job_id IN ({marks}) ORDER BY s.created_at', ids)]
@@ -32,6 +34,9 @@ def jobs_response(snapshot):
         binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
         row.update(scheme_name=variant['name'] if variant else '小说导入', model=binding.get('model', ''),
                    usage_unknown=False, uncertain=False, failures={}, steps=[], live=control.live(row['id']))
+        row['diagnostics'] = []
+        if variant and variant['binding_diagnostic']['category'] != 'ok':
+            row['diagnostics'].append({**variant['binding_diagnostic'], 'job_id': row['id'], 'variant_id': row['variant_id'], 'stage': 'binding'})
     for call in calls:
         row = by_id[call['job_id']]
         metadata = json.loads(call['metadata'])
@@ -40,6 +45,11 @@ def jobs_response(snapshot):
         category = metadata.get('category')
         if category:
             row['failures'][category] = row['failures'].get(category, 0) + 1
+        if call['status'] in ('failed', 'uncertain', 'sending'):
+            row['_last_failure'] = diagnostics.failure(call, job_id=row['id'], variant_id=row['variant_id'], model=row['model'])
+    for row in rows:
+        if row.get('_last_failure'):
+            row['diagnostics'].append(row.pop('_last_failure'))
     for step in steps:
         by_id[step.pop('last_job_id')]['steps'].append(step)
     return {'jobs': rows}
