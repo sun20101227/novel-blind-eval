@@ -34,6 +34,25 @@ CREATE INDEX IF NOT EXISTS ix_auth_limits ON auth_limits(key,stamp);
 CREATE TABLE IF NOT EXISTS integration_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
+# This table belongs to the host-side identity store.  It intentionally contains
+# only role-change metadata; passwords, session tokens and API keys are never
+# copied into audit details or the Drive business database.
+AUDIT_SCHEMA = """
+CREATE TABLE IF NOT EXISTS account_audit(
+ id INTEGER PRIMARY KEY,
+ actor_user_id INTEGER,
+ actor_username TEXT NOT NULL,
+ target_user_id INTEGER NOT NULL,
+ target_username TEXT NOT NULL,
+ action TEXT NOT NULL,
+ previous_role TEXT,
+ new_role TEXT,
+ details TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_account_audit_created ON account_audit(created_at);
+"""
+
 
 class AuthError(Exception):
     def __init__(self, message, status=400):
@@ -72,6 +91,7 @@ def check_password(password, stored):
 
 def init(c):
     c.executescript(SCHEMA)
+    c.executescript(AUDIT_SCHEMA)
     if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
         c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
     from . import recovery
@@ -85,6 +105,19 @@ def init(c):
                 c.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row["id"],))
 
 
+def ensure_account_schema(c):
+    """Idempotently add host-only account structures to an existing DB.
+
+    ``accounts.connect`` is also used while Drive is unavailable, so it cannot
+    call ``init`` (which bootstraps accounts and recovery state).  This helper
+    is deliberately limited to additive schema migration.
+    """
+    c.executescript(AUDIT_SCHEMA)
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
+        if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+            c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+
+
 def create_user(c, username, email, password, *, role="reader", verified=False):
     pid = uuid.uuid4().hex
     c.execute("INSERT INTO participants(id,nickname,created_at,last_seen) VALUES(?,?,?,?)",
@@ -94,7 +127,11 @@ def create_user(c, username, email, password, *, role="reader", verified=False):
 
 
 def user_info(user):
+    primary = (user["username"] == "admin" and user["role"] == "admin"
+               and not bool(user["disabled"]))
     return {**{k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")},
+            "is_primary_admin": primary,
+            "can_manage_roles": primary,
             "needs_username": not valid_username(user['username'], admin=user['role'] == 'admin')}
 
 

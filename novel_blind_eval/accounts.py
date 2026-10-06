@@ -51,6 +51,10 @@ def connect(*, creating=False):
             c.execute('PRAGMA foreign_keys=ON')
             c.execute('PRAGMA journal_mode=DELETE')
             c.execute('PRAGMA synchronous=FULL')
+            # Existing credential volumes can be opened during a Drive outage;
+            # make additive account migrations available before checking the
+            # initialization marker.  This never imports or resets identities.
+            auth.ensure_account_schema(c)
             if not creating and not db.get_meta(c, 'identity_initialized'):
                 raise auth.AuthError('账户迁移未完成，请管理员重新连接云盘', 503)
             yield c
@@ -125,8 +129,7 @@ def initialize(source):
         c.executescript('''CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS participants(id TEXT PRIMARY KEY,nickname TEXT,created_at TEXT,last_seen TEXT);
             ''' + auth.SCHEMA + recovery.SCHEMA)
-        if 'must_change_password' not in {r['name'] for r in c.execute('PRAGMA table_info(users)')}:
-            c.execute('ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0')
+        auth.ensure_account_schema(c)
         for table, rows in snapshot(source).items():
             for row in rows:
                 if table == 'users':
