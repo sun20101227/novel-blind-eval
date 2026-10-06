@@ -93,8 +93,13 @@ if [ -n "$SOURCE_DIR" ]; then
   SOURCE_DIR=$(cd "$SOURCE_DIR" && pwd)
   [ -f "$SOURCE_DIR/run.py" ] && [ -d "$SOURCE_DIR/renwei" ] || die "SOURCE_DIR 不是人味擂台服务器版"
   [ ! -e "$SOURCE_DIR/.env" ] || die "Release 包不应该包含 .env"
-  [ ! -e "$DIR" ] || [ -z "$(ls -A "$DIR")" ] || die "$DIR 已经有内容，Release 安装请换一个空目录"
-  mkdir -p "$DIR"
+  if [ -e "$DIR" ]; then
+    [ -d "$DIR" ] && [ ! -d "$DIR/.git" ] && [ -f "$DIR/.env" ] || \
+      die "$DIR 不是可升级的 archive 安装；git 安装请继续使用网页更新或重新选择空目录"
+  else
+    mkdir -p "$DIR"
+  fi
+  # 源包不包含 .env 和真实数据；复制到旧 archive 目录会保留它们。
   cp -a "$SOURCE_DIR"/. "$DIR"/
 elif [ -d "$DIR/.git" ]; then
   say "已经装过了，拉取最新代码"
