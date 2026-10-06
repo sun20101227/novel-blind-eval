@@ -51,6 +51,31 @@ test('full account sessions route readers and admins to usable pages during a Dr
   assert.deepEqual(healthy.redirects, ['/']);
 });
 
+test('only accounts with a missing valid username are guided to complete their existing identity', async () => {
+  for (const role of ['reader', 'admin']) {
+    const missing = form(false, {storage_ready: true, user: {role, needs_username: true}});
+    await missing.submit();
+    assert.deepEqual(missing.redirects, ['/account']);
+    const existing = form(false, {storage_ready: true, user: {role, username: '已有名字', needs_username: false}});
+    await existing.submit();
+    assert.deepEqual(existing.redirects, ['/']);
+  }
+  const recovery = form(false, {maintenance: true, user: {role: 'admin', needs_username: true}});
+  await recovery.submit();
+  assert.deepEqual(recovery.redirects, ['/settings']);
+});
+
+test('registration asks for the one arena username while login still accepts a full email address', () => {
+  const f = form(false);
+  f.mode('register');
+  assert.equal(f.$('#username').required, true);
+  assert.equal(f.$('#username').minLength, 2);
+  assert.equal(f.$('#username').maxLength, 32);
+  assert.match(f.$('#nameLabel').textContent, /擂台/);
+  f.mode('login');
+  assert.equal(f.$('#username').maxLength, 254);
+});
+
 test('registration sends the password once; verification omits it even if autofilled', async () => {
   const f = form();
   f.mode('register');

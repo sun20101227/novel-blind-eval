@@ -20,7 +20,7 @@ KEYS = {'users': ('id',), 'sessions': ('token_hash',),
 MAIL_KEYS = {'SITE_NAME', 'ACCESS_TOKEN', 'EMAIL_VERIFICATION_REQUIRED',
              'EMAIL_TEMPLATE_FORMAT', 'EMAIL_TEMPLATE_SUBJECT', 'EMAIL_TEMPLATE_BODY',
              'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURITY', 'SMTP_USER', 'SMTP_FROM'}
-IDENTITY_LIMITS = ('register:', 'email:', 'verify:', 'login-ip:', 'login-user:', 'password:', 'recovery:')
+IDENTITY_LIMITS = ('register:', 'email:', 'verify:', 'login-ip:', 'login-user:', 'password:', 'recovery:', 'username:')
 
 
 def path():

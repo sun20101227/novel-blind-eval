@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import re
 import secrets
+import sqlite3
 import smtplib
 import ssl
 import time
@@ -93,7 +94,20 @@ def create_user(c, username, email, password, *, role="reader", verified=False):
 
 
 def user_info(user):
-    return {k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")}
+    return {**{k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")},
+            "needs_username": not valid_username(user['username'], admin=user['role'] == 'admin')}
+
+
+def valid_username(name, *, admin=False):
+    return (isinstance(name, str) and bool(re.fullmatch(r'[\w-]{2,32}', name))
+            and (admin or name.casefold() != 'admin'))
+
+
+def username_input(value):
+    name = value.strip() if isinstance(value, str) else ''
+    if not valid_username(name):
+        raise AuthError('请填写 2–32 位用户名（字母、数字、汉字、下划线或连字符）；admin 为保留账号')
+    return name
 
 
 def session(c, token):
@@ -192,11 +206,9 @@ def route(c, action, body, ip, user=None, token=""):
         return recovery.route(c, action, body, ip, user)
     if action == "register":
         limit(c, "register:" + ip, 8, 3600)
-        name = str(body.get("username", "")).strip()
+        name = username_input(body.get("username"))
         email = str(body.get("email", "")).strip().lower()
         password = body.get("password", "")
-        if not re.fullmatch(r"[\w-]{2,32}", name) or name.casefold() == "admin":
-            raise AuthError("用户名为 2–32 个字母、数字、汉字或下划线；admin 为保留账号")
         if len(email) > 254 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
             raise AuthError("请输入有效的邮箱地址")
         validate_password(password)
@@ -255,6 +267,30 @@ def route(c, action, body, ip, user=None, token=""):
         with db.tx(c):
             c.execute("DELETE FROM sessions WHERE token_hash=?", (digest(token),))
         return {"ok": True}, ""
+    if action == 'username':
+        if not user:
+            raise AuthError('请先登录', 401)
+        name = username_input(body.get('username'))
+        limit(c, 'username:' + str(user['id']), 10, 900)
+        try:
+            with db.tx(c):
+                current = c.execute('SELECT * FROM users WHERE id=?', (user['id'],)).fetchone()
+                if not current or current['disabled']:
+                    raise AuthError('请重新登录', 401)
+                # Completing a missing legacy name must not become an unrestricted
+                # rename endpoint. Repeating the successful completion is harmless.
+                if valid_username(current['username'], admin=current['role'] == 'admin'):
+                    if current['username'] != name:
+                        raise AuthError('账户已有有效用户名，无需重新设置', 409)
+                else:
+                    if c.execute('SELECT 1 FROM users WHERE username=? AND id!=?', (name, user['id'])).fetchone():
+                        raise AuthError('这个用户名已被使用，请换一个', 409)
+                    c.execute('UPDATE users SET username=? WHERE id=?', (name, user['id']))
+                    c.execute('UPDATE participants SET nickname=? WHERE id=?', (name, current['participant_id']))
+                current = c.execute('SELECT * FROM users WHERE id=?', (user['id'],)).fetchone()
+        except sqlite3.IntegrityError:
+            raise AuthError('这个用户名已被使用，请换一个', 409) from None
+        return {'ok': True, 'user': user_info(current)}, None
     if action == "password":
         if not user:
             raise AuthError("请先登录", 401)
