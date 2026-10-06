@@ -23,6 +23,7 @@
 | claude/sidebar-nav-polish | 6fdf5fe：侧栏每个入口独立图标（收起后可辨认）；「管理」分组标题仅管理员可见，「关于项目」固定在底部，「我的上传」移入主导航；桌面条目加密、860px 以下高度隐藏标语，1280×800 管理员入口不再滚动；账户区改为头像+用户名与图标退出，收起时仍可用；收起时悬停/聚焦即时提示；手机菜单加遮罩、锁定背景滚动、点外部关闭、按钮显示「关闭」。仅改 static/app.js 的 header() 与 app.css 侧栏样式，已适配主线用户名统一（needs_username 显示待设置用户名）；未动擂台页和版本文件 | Node 全量 60 通过；diff --check 通过；本地演示服务器 1280×800 展开/收起与 375px 手机菜单人工验收 | Claude |
 | codex/checkpoint-test-drain | 修复自动生成测试在任务终态早于 Drive 活动计数、后台池释放时的等待竞态；新增受控成功/失败清理边界回归，未修改运行时保护 | Python 全量 370 项：369 通过、1 个 Windows 符号链接跳过；Node 52 通过；自动生成专项 18 项通过；相关 3 用例重复 10 轮共 30 次通过；旧等待条件使新增 2 用例按预期失败；diff-check 通过 | Codex |
 | codex/admin-account-backend | e48f2a5：严格主管理员角色变更权限、角色审计、会话/CSRF 撤销、旧账户库幂等迁移与路径/字段校验；主账号保护和维护凭据边界 | 管理员专项 32/32 通过（本地与模拟 Drive）；账户云端专项 20/20；Node 60/60；Python 语法与 git diff --check 通过。Python 全量受共享 Drive/限流测试状态干扰，未作为通过依据 | Codex |
+| codex/model-evolution-ops-docs | 管理员离线策略候选操作说明：生命周期、审批、回滚、审计、成本上限、云盘故障救援；明确默认关闭且批准不自动发布 | 文档/UI Node 专项 2/2 通过；git diff --check 通过 | Codex |
 | codex/model-evolution-integration-tests | 管理员候选评测 API 与界面契约、会话管理员/API key/管理员 token 权限回归、无 publish 路由和云盘故障不写入远端回归 | Python 集成专项 3/3 通过；Node 全量 60/60 通过；git diff --check 通过 | Codex |
 | codex/model-evolution-admin-ui | 管理员离线策略评测页面：生产提示词当前状态、候选分数与版本、批准/回滚、审计记录；明确批准仍未发布且无自动发布入口 | Node 专项 2/2 通过；Python 语法检查和 git diff --check 通过 | Codex |
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
