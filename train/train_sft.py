@@ -10,14 +10,11 @@
 上线前先确认：
   1. 模型能用 unsloth 的 FastLanguageModel 加载（多模态 checkpoint 可能要换成 FastModel，以 unsloth 文档为准）。
   2. 聊天模板不插入思考段落（<think>）；如插入，在模板里关掉思考（参数名以模型卡为准）。
-训练完的 LoRA 在 <out>/lora。接着做 DPO 前，先用 merge_lora.py 合并成完整模型。
+训练检查点和最终 LoRA 自动上传 Google Drive，校验后清理本地文件。先配置 DRIVE_*，见 docs/ACCOUNTS-CLOUD.md。
+接着做 DPO 前，用 python -m renwei.drive 下载 LoRA，再用 merge_lora.py 合并成完整模型。
 """
 import argparse
 from collections import Counter
-
-from unsloth import FastLanguageModel  # 必须在 trl/transformers 之前导入
-from datasets import load_dataset
-from trl import SFTConfig, SFTTrainer
 
 from holdout import eval_groups, group_of
 
@@ -61,6 +58,12 @@ def main():
     ap.add_argument("--rank", type=int, default=32)
     args = ap.parse_args()
 
+    from cloud import prepare, callback
+    cloud = prepare(args.out)
+    from unsloth import FastLanguageModel  # 必须在 trl/transformers 之前导入
+    from datasets import load_dataset
+    from trl import SFTConfig, SFTTrainer
+
     model, tokenizer = FastLanguageModel.from_pretrained(
         args.model, max_seq_length=args.max_len, load_in_4bit=True,
     )
@@ -87,6 +90,7 @@ def main():
         processing_class=tokenizer,
         train_dataset=train_ds,
         eval_dataset=eval_ds,
+        callbacks=[callback(cloud)],
         args=SFTConfig(
             output_dir=args.out,
             max_length=args.max_len,
@@ -101,14 +105,15 @@ def main():
             eval_strategy="steps" if n_eval else "no",
             eval_steps=200,
             save_steps=200,
-            save_total_limit=3,
+            save_total_limit=1,
+            save_only_model=True,
             report_to="none",
         ),
     )
     trainer.train()
     model.save_pretrained(f"{args.out}/lora")
     tokenizer.save_pretrained(f"{args.out}/lora")
-    print(f"LoRA 已保存到 {args.out}/lora")
+    print("训练成果已保存到 Google Drive：", cloud.publish(cloud.root))
 
 
 if __name__ == "__main__":

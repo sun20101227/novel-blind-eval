@@ -41,7 +41,9 @@ def transform(source, genre=""):
 def reward(c, participant_id):
     """权益只由可审计的行为计算，避免在浏览器里保存或伪造解锁状态。"""
     ratings = c.execute(
-        "SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (participant_id,)
+        "SELECT COUNT(*) n FROM judgments j JOIN texts t ON t.id=j.text_id "
+        "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? AND j.fast=0 AND t.archived=0 AND " + db.pool(c),
+        (participant_id,)
     ).fetchone()["n"]
     uploads = c.execute(
         "SELECT COUNT(*) n FROM contributions WHERE participant_id=? AND status!='rejected'",

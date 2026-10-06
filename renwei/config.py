@@ -91,6 +91,7 @@ ARENA_REVEAL = env("ARENA_REVEAL", "1") == "1"
 REVEAL_DETAIL = env("REVEAL_DETAIL", "kind") if env("REVEAL_DETAIL", "kind") in ("kind", "name") else "kind"
 # 擂台：一场读得比这个秒数还快，票只记录、不计入排名（两篇各 900 字左右，认真读至少要半分钟）
 ARENA_MIN_SECONDS = env_int("ARENA_MIN_SECONDS", 20)
+JUDGE_MIN_SECONDS = max(0, env_int("JUDGE_MIN_SECONDS", 10))  # 单篇快速评价只留存，不计分
 # 读者少于这个数时，排行榜不显示分数范围和名次范围（范围按读者抽样，人太少时范围本身就不可靠）
 ARENA_MIN_READERS = env_int("ARENA_MIN_READERS", 5)
 TRUST_PROXY = env("TRUST_PROXY", "0") == "1"        # 部署在 nginx 等反向代理后面时设为 1
@@ -131,3 +132,12 @@ TRIAL_CONCURRENCY = env_int("TRIAL_CONCURRENCY", 2)
 TRIAL_RATINGS_REQUIRED = env_int("TRIAL_RATINGS_REQUIRED", 3)
 TRIAL_UPLOAD_MIN_CHARS = env_int("TRIAL_UPLOAD_MIN_CHARS", 500)
 TRIAL_UPLOAD_MAX_CHARS = env_int("TRIAL_UPLOAD_MAX_CHARS", 30000)
+
+# 账号、邮件与服务器更新配置。敏感值也可在管理员设置页保存到数据库。
+UPDATE_REPO = env("UPDATE_REPO", "sun20101227/novel-blind-eval")
+UPDATE_BRANCH = env("UPDATE_BRANCH", "main")
+UPDATE_CHANNEL = env("UPDATE_CHANNEL", "branch")
+UPDATE_RELEASE_PREFIX = env("UPDATE_RELEASE_PREFIX", "server-v")
+GITHUB_TOKEN = env("GITHUB_TOKEN", "")
+UPDATE_API = env("UPDATE_API", "https://api.github.com")
+UPDATE_GIT_URL = env("UPDATE_GIT_URL", "")

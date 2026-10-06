@@ -41,11 +41,7 @@ pre.logs .w{color:var(--tie)} pre.logs .e{color:var(--bad)}
 <body>
 <main class="wrap">
   <h1>管理</h1>
-  <section id="login" class="card" style="max-width:26rem">
-    <label class="f"><span>管理口令</span><input type="password" id="token" autocomplete="off"></label>
-    <p class="meta">口令在服务器的 .env 文件里（ADMIN_TOKEN）；没设置的话，启动时会在终端里打印一个临时口令。</p>
-    <button class="solid" id="loginBtn">进入</button>
-  </section>
+  <p id="login" class="meta" role="status">正在载入管理工作台…</p>
   <section id="panel" hidden>
     <p class="meta" id="llmState"></p>
     <div class="tabs" id="tabs"></div>
@@ -83,10 +79,10 @@ pre.logs .w{color:var(--tie)} pre.logs .e{color:var(--bad)}
 <script src="/static/app.js"></script>
 <script>
 header("");
-let TOKEN = sessionStorage.getItem("rw_admin") || "", tab = "variants", OV = null;
+let tab = "variants", OV = null;
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
 let VIEW = 0;
-const aapi = (p, o = {}) => api(p, {...o, headers: {"X-Admin-Token": TOKEN}});
+const aapi = (p, o = {}) => api(p, o);
 const TABS = [["variants","写法"],["growth","增长闭环"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","日志"]];
 
 async function load(){
@@ -466,7 +462,6 @@ function paintLogs(){
 document.addEventListener("click", async e => {
   const b = e.target.closest("button"); if(!b) return;
   try{
-    if(b.id === "loginBtn"){ TOKEN = $("#token").value.trim(); sessionStorage.setItem("rw_admin", TOKEN); await load(); return; }
     if(b.dataset.tab){ tab = b.dataset.tab; await load(); return; }
     if(b.dataset.st){ await aapi(`/api/admin/variants/${b.dataset.id}/status`, {method:"POST", body:{status:b.dataset.st}}); toast("已更新"); await load(); return; }
     if(b.dataset.gen){
@@ -543,7 +538,7 @@ document.addEventListener("click", async e => {
       const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type:"application/json"}));
       a.download = "renwei-full-data.json"; a.click(); return;
     }
-  }catch(err){ toast(err.message, 4000); if(/口令/.test(err.message)){ $("#login").hidden = false; $("#panel").hidden = true; } }
+  }catch(err){ toast(err.message, 4000); }
 });
 document.addEventListener("change", e => {
   const s = e.target.closest("[data-gensel]"); if(!s) return;
@@ -562,7 +557,9 @@ document.addEventListener("toggle", e => {
   const id = e.target.dataset?.open; if(!id) return;
   e.target.open ? OPEN.add(+id) : OPEN.delete(+id);
 }, true);
-if(TOKEN) load().catch(() => {});
+sessionReady.then(({user}) => {
+  if(user?.role === "admin") load().catch(e => toast(e.message));
+}).catch(e => toast(e.message));
 </script>
 </body>
 </html>

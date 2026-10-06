@@ -13,13 +13,6 @@ DPO 比 SFT 更吃显存（要同时算 chosen 和 rejected），序列长度通
 """
 import argparse
 
-from unsloth import FastLanguageModel, PatchDPOTrainer  # 必须在 trl/transformers 之前导入
-from datasets import load_dataset
-from trl import DPOConfig, DPOTrainer
-
-PatchDPOTrainer()
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, help="合并后的 SFT 模型目录（或基座）")
@@ -32,6 +25,13 @@ def main():
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--rank", type=int, default=16)
     args = ap.parse_args()
+
+    from cloud import prepare, callback
+    cloud = prepare(args.out)
+    from unsloth import FastLanguageModel, PatchDPOTrainer
+    from datasets import load_dataset
+    from trl import DPOConfig, DPOTrainer
+    PatchDPOTrainer()
 
     model, tokenizer = FastLanguageModel.from_pretrained(
         args.model, max_seq_length=args.max_len, load_in_4bit=True,
@@ -50,6 +50,7 @@ def main():
         ref_model=None,                     # 用关掉 LoRA 的模型（也就是 SFT 模型）做参考
         processing_class=tokenizer,
         train_dataset=ds,
+        callbacks=[callback(cloud)],
         args=DPOConfig(
             output_dir=args.out,
             beta=args.beta,
@@ -64,14 +65,15 @@ def main():
             bf16=True,
             logging_steps=10,
             save_steps=200,
-            save_total_limit=3,
+            save_total_limit=1,
+            save_only_model=True,
             report_to="none",
         ),
     )
     trainer.train()
     model.save_pretrained(f"{args.out}/lora")
     tokenizer.save_pretrained(f"{args.out}/lora")
-    print(f"LoRA 已保存到 {args.out}/lora（上线前用 merge_lora.py 合并，或者让 vLLM 直接加载 LoRA）")
+    print("训练成果已保存到 Google Drive：", cloud.publish(cloud.root))
 
 
 if __name__ == "__main__":

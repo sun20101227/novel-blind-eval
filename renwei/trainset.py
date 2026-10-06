@@ -116,12 +116,13 @@ def premise_group(p):
 
 
 def text_scores(c, min_judges):
-    """被读过至少 min_judges 次的文章，带上读者的平均分。读者综合分 = 像人分（-2…+2）+ 想读分（-1…+1）。"""
+    """只导出已下线且有足够有效评价的文章；读者综合分 = 像人分 + 想读分。"""
     return [dict(r, score=r["human"] + r["read"]) for r in c.execute(
         "SELECT t.id, t.premise_id, t.content, t.full_content, v.kind, v.name, "
         "AVG(j.human) AS human, AVG(j.read) AS read, COUNT(*) AS n "
         "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.premise_id IS NOT NULL AND t.archived=0 GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
+        "WHERE t.premise_id IS NOT NULL AND t.active=0 AND t.archived=0 AND j.fast=0 AND " + db.pool(c) +
+        " GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
 
 
 def sft_distill(texts, premises, min_human):

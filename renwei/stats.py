@@ -24,6 +24,10 @@ _cache = {"key": None, "value": None}
 _cache_lock = threading.Lock()
 _compute_lock = threading.Lock()
 
+# 划线和备注也必须来自有效评价，不能绕过快速评价过滤再进入提示词总结。
+COUNTED_HIGHLIGHT = ("((h.judgment_id>0 AND EXISTS(SELECT 1 FROM judgments j WHERE j.id=h.judgment_id AND j.fast=0))"
+                     " OR (h.battle_id IS NOT NULL AND EXISTS(SELECT 1 FROM battles b WHERE b.id=h.battle_id AND b.fast=0)))")
+
 
 def _avg(xs):
     return sum(xs) / len(xs) if xs else None
@@ -137,7 +141,7 @@ def _leaderboard(c, words):
     tinfo, readers_by_variant = {}, defaultdict(set)
     for r in c.execute("SELECT j.participant_id, j.text_id, j.human, j.read, t.variant_id, t.premise_id "
                        "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
-                       "WHERE t.archived=0 AND " + db.pool(c)):
+                       "WHERE j.fast=0 AND t.archived=0 AND " + db.pool(c)):
         judg[r["participant_id"]].append((r["text_id"], r["human"], r["read"]))
         tinfo[r["text_id"]] = (r["variant_id"], r["premise_id"])
         readers_by_variant[r["variant_id"]].add(r["participant_id"])
@@ -202,7 +206,7 @@ def _leaderboard(c, words):
                         "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c)).fetchone()["n"],
     )
     dec = c.execute("SELECT j.human, v.kind FROM judgments j JOIN texts t ON t.id=j.text_id "
-                    "JOIN variants v ON v.id=t.variant_id WHERE j.human != 0 AND t.archived=0 AND " + db.pool(c)).fetchall()
+                    "JOIN variants v ON v.id=t.variant_id WHERE j.fast=0 AND j.human != 0 AND t.archived=0 AND " + db.pool(c)).fetchall()
     if dec:
         totals["crowd_accuracy"] = sum(1 for r in dec if (r["human"] > 0) == (r["kind"] == "human")) / len(dec)
     return dict(variants=out, totals=totals)
@@ -211,7 +215,7 @@ def _leaderboard(c, words):
 def highlights(c, variant_id, only_retired=True, limit=30):
     """某种写法的文章里，读者最常划出来的句子。公开页面只显示已经下线的文章，避免泄露正在测的答案。"""
     q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-         "WHERE t.variant_id=? AND t.archived=0" + (" AND t.active=0" if only_retired else ""))
+         "WHERE t.variant_id=? AND t.archived=0 AND " + COUNTED_HIGHLIGHT + (" AND t.active=0" if only_retired else ""))
     return _agg_highlights(c.execute(q, (variant_id,)), limit)
 
 
@@ -238,7 +242,7 @@ def feedback(c, variant_id):
     hs = highlights(c, variant_id, only_retired=False, limit=200)
     bad_tags, comments, scores = Counter(), [], []
     for r in c.execute("SELECT j.human, j.tags, j.comment FROM judgments j JOIN texts t ON t.id=j.text_id "
-                       "WHERE t.variant_id=? AND t.archived=0", (variant_id,)):
+                       "WHERE t.variant_id=? AND t.archived=0 AND j.fast=0", (variant_id,)):
         scores.append(r["human"])
         try:
             bad_tags.update(json.loads(r["tags"] or "{}").get("bad", []))
@@ -271,7 +275,7 @@ def preferences(c, limit=20):
     kinds = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants")}
     tags = defaultdict(list)                 # (good/bad, 标签) -> 贴了这个标签的判断的像人分
     comments, n, n_ai = [], 0, 0
-    for r in c.execute("SELECT j.human, j.tags, j.comment, t.variant_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE t.archived=0 ORDER BY j.id"):
+    for r in c.execute("SELECT j.human, j.tags, j.comment, t.variant_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.fast=0 AND t.archived=0 ORDER BY j.id"):
         n += 1
         try:
             tg = json.loads(r["tags"] or "{}")
@@ -287,7 +291,8 @@ def preferences(c, limit=20):
 
     def hl(kind, on_ai):
         q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-             "JOIN variants v ON v.id=t.variant_id WHERE h.kind=? AND t.archived=0 AND v.kind" + ("!='human'" if on_ai else "='human'"))
+             "JOIN variants v ON v.id=t.variant_id WHERE h.kind=? AND t.archived=0 AND " + COUNTED_HIGHLIGHT +
+             " AND v.kind" + ("!='human'" if on_ai else "='human'"))
         return _agg_highlights(c.execute(q, (kind,)), limit)
 
     board = leaderboard(c)["variants"]
@@ -309,7 +314,7 @@ def banned_candidates(c, words, limit=40):
     """读者划成“像 AI”的短句里，出现在多篇文章、还不在禁用词表里的，作为禁用词候选。"""
     seen = defaultdict(set)
     for r in c.execute("SELECT h.quote, h.text_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-                       "WHERE h.kind='ai' AND t.archived=0"):
+                       "WHERE h.kind='ai' AND t.archived=0 AND " + COUNTED_HIGHLIGHT):
         q = r["quote"].strip()
         if 2 <= len(q) <= 16 and q not in words:
             seen[q].add(r["text_id"])

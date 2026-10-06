@@ -1,0 +1,43 @@
+# 打包 Windows 版（.NET 8 启动器 + 嵌入式 Python + 网站代码）。
+# 两种触发方式，平时推送代码不会运行，不占 Actions 的分钟数：
+#   - 在 GitHub 网页 Actions → 打包 Windows 版 → Run workflow：打包结果在这次运行的 Artifacts 里下载
+#   - 推送 v 开头的标签（git tag v1.0 && git push origin v1.0）：另外发布到 Releases
+# 在 Linux 机器上打包，Windows 版照样能用（Actions 里 Linux 机器的分钟数只算 Windows 的一半）。
+name: 打包 Windows 版
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 跑测试
+        run: python -m unittest discover tests
+      - name: 打包
+        run: python windows/package.py --self-contained
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renwei-windows-x64
+          path: dist/*.zip
+      - name: 发布到 Releases（推送 v 开头的标签时）
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "${{ github.ref_name }}" dist/*.zip --title "${{ github.ref_name }}"
+          --notes "Windows 版：解压后双击 Renwei.exe（内置 .NET 8，单窗口直接操作）。Linux 服务器用 deploy/install.sh 安装，见 README。"

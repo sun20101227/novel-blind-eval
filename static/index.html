@@ -182,6 +182,7 @@ async function submit(){
     if(e.status === 410) return next().catch(err => { sending = false; paint(); toast(err.message); });
     sending = false; paint(); return;
   }
+  if(!r.counted) toast(`这篇读得不到 ${CFG.judge_min_seconds} 秒：已记录，但不计入排名和解锁进度。`, 5500);
   if(r.reveal) showReveal(r.reveal); else next().catch(e => toast(e.message));
 }
 function showReveal(items){

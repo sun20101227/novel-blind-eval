@@ -1,5 +1,6 @@
 """数据库：SQLite，一个文件就是全部数据。在线备份用 backup()，会写到数据目录的 backups/ 里。"""
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS judgments(
   tags TEXT DEFAULT '{}',
   comment TEXT DEFAULT '',
   seconds INTEGER DEFAULT 0,
+  fast INTEGER DEFAULT 0,            -- 读得太快：只记录，不进入单篇排名、训练和奖励
   seq INTEGER,                     -- 这是这位读者读的第几篇（用来分析"读多了会不会越来越会认"）
   created_at TEXT,
   UNIQUE(participant_id, text_id)
@@ -204,6 +206,7 @@ MIGRATIONS = [
     ("texts", "short", "INTEGER DEFAULT 0"),
     ("texts", "spec", "TEXT DEFAULT ''"),
     ("texts", "archived", "INTEGER DEFAULT 0"),
+    ("judgments", "fast", "INTEGER DEFAULT 0"),
     ("premises", "bible", "TEXT DEFAULT ''"),
 ]
 
@@ -224,7 +227,12 @@ def now():
 
 
 def connect():
-    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # The database now includes account and integration secrets. Protect it before
+    # SQLite creates WAL sidecars, which inherit the database's access permissions.
+    config.DB_PATH.touch(mode=0o600, exist_ok=True)
+    if os.name != "nt":
+        config.DB_PATH.chmod(0o600)
     conn = sqlite3.connect(str(config.DB_PATH), timeout=30, factory=_Conn, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -243,6 +251,8 @@ def init():
                       "'真人写的小说片段，作为对照。',"
                       "'approved',?)", (now(),))
         _upgrade(c)
+        from . import auth
+        auth.init(c)
 
 
 def get_meta(c, key):
@@ -364,6 +374,9 @@ def backup(tag="auto"):
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dst = config.BACKUP_DIR / f"renwei-{stamp}-{tag}.db"
+    dst.touch(mode=0o600, exist_ok=True)
+    if os.name != "nt":
+        dst.chmod(0o600)
     with connect() as src:
         out = sqlite3.connect(str(dst))
         try:

@@ -87,12 +87,17 @@ logs.setup(console=None)          # 日志写到临时数据目录里，不打�
 
 class Client:
     def __init__(self, base):
-        self.base, self.cookie = base, ""
+        try:
+            from account_fixture import reader_session
+        except ModuleNotFoundError:
+            from tests.account_fixture import reader_session
+        self.base = base
+        self.cookie, self.csrf, self.pid = reader_session()
 
     def call(self, method, path, body=None, admin=False):
         req = urllib.request.Request(self.base + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json", "Cookie": self.cookie,
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie, "X-CSRF-Token": self.csrf,
                                               **({"X-Admin-Token": "test-token"} if admin else {})})
         try:
             with urllib.request.urlopen(req) as r:
@@ -137,7 +142,7 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(s, 200)
         self.assertTrue(cfg["llm"])
         s, _ = c.call("GET", "/api/admin/overview")
-        self.assertEqual(s, 401)
+        self.assertEqual(s, 403)
 
     def test_2_read_and_judge(self):
         c = Client(self.base)
@@ -150,7 +155,8 @@ class FlowTest(unittest.TestCase):
             self.assertNotIn(t["id"], seen)
             seen.add(t["id"])
             quote = t["content"].split("\n\n")[0][:8]
-            s, j = c.call("POST", "/api/judge", {"text_id": t["id"], "human": -1, "read": 0, "tags": {"bad": ["AI腔", "乱写"]},
+            age_issues()
+            s, j = c.call("POST", "/api/judge", {"text_id": t["id"], "human": -1, "read": 0, "seconds": 60, "tags": {"bad": ["AI腔", "乱写"]},
                                                  "highlights": [{"quote": quote, "kind": "ai", "tags": ["套话多"]},
                                                                 {"quote": "原文里没有这句", "kind": "ai"}]})
             self.assertEqual(s, 200, j)
@@ -216,7 +222,8 @@ class FlowTest(unittest.TestCase):
                 with db.connect() as conn:
                     kind = conn.execute("SELECT v.kind FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.id=?",
                                         (n["text"]["id"],)).fetchone()["kind"]
-                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if kind == "human" else -1, "read": 0})
+                age_issues()
+                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if kind == "human" else -1, "read": 0, "seconds": 60})
         s, res = c.call("GET", "/api/results")
         names = [v["name"] for v in res["variants"]]
         self.assertEqual(names[0], "真人作者")
@@ -346,7 +353,8 @@ class FlowTest(unittest.TestCase):
                 with db.connect() as conn:
                     row = conn.execute("SELECT v.kind FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.id=?",
                                        (n["text"]["id"],)).fetchone()
-                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if row["kind"] == "human" else -2, "read": 0})
+                age_issues()
+                rc.call("POST", "/api/judge", {"text_id": n["text"]["id"], "human": 2 if row["kind"] == "human" else -2, "read": 0, "seconds": 60})
         s, res = c.call("GET", "/api/results")
         item = next(v for v in res["variants"] if v["id"] == vid)
         self.assertTrue(item["vs_human"]["paired"])
@@ -460,7 +468,7 @@ class FlowTest(unittest.TestCase):
             self.assertEqual(s, 403)
             s, _ = c.call("GET", "/api/results")
             self.assertEqual(s, 403)
-            req = urllib.request.Request(self.base + "/api/next", headers={"X-Access-Token": "reader-pass"})
+            req = urllib.request.Request(self.base + "/api/next", headers={"X-Access-Token": "reader-pass", "Cookie": c.cookie})
             with urllib.request.urlopen(req) as r:
                 self.assertEqual(r.status, 200)
             s, _ = c.call("GET", "/api/admin/overview", admin=True)
@@ -668,7 +676,7 @@ class FlowTest(unittest.TestCase):
         s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完"})
         self.assertEqual(s, 410)                                               # 和投票一样，只认发给这位读者的题
         with db.write(), db.connect() as conn:                                 # 假装 (x, y) 发给过这位读者
-            db.issue(conn, c.cookie.split("=", 1)[1], "battle", x, y)
+            db.issue(conn, c.pid, "battle", x, y)
         s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完", "seconds": "abc"})
         self.assertEqual((s, e["whole_premise"]), (200, False))
         s, e = c.call("POST", "/api/battle/skip", {"a": x, "b": y, "reason": "没读完"})
@@ -819,6 +827,13 @@ class FlowTest(unittest.TestCase):
         files = [book, Path(TMP) / "测试书.txt"]
         n_beats = lambda: sum("简短要点" in m[-1]["content"] for m in REQUESTS)  # noqa: E731
         before = n_beats()
+        with db.write(), db.connect() as conn:
+            active_ids = [r[0] for r in conn.execute("SELECT id FROM texts WHERE active=1")]
+            conn.execute("UPDATE texts SET active=0 WHERE active=1")
+        def restore_active():
+            with db.write(), db.connect() as conn:
+                conn.executemany("UPDATE texts SET active=1 WHERE id=?", [(i,) for i in active_ids])
+        self.addCleanup(restore_active)
         out = trainset.run(files, min_human=-3, log=lambda *a: None)
         self.assertEqual(n_beats() - before, 8)                              # 第 3～10 章各概括一次
         read = lambda f: [json.loads(x) for x in (out / f).read_text(encoding="utf-8").splitlines()]  # noqa: E731
@@ -917,7 +932,8 @@ class FlowTest(unittest.TestCase):
         for _ in range(config.TRIAL_RATINGS_REQUIRED):
             s, nxt = c.call("GET", "/api/next")
             self.assertFalse(nxt.get("done"))
-            s, judged = c.call("POST", "/api/judge", {"text_id": nxt["text"]["id"], "human": 1, "read": 0})
+            age_issues()
+            s, judged = c.call("POST", "/api/judge", {"text_id": nxt["text"]["id"], "human": 1, "read": 0, "seconds": 60})
             self.assertEqual(s, 200, judged)
         s, full = c.call("GET", "/api/trials/" + trial["id"])
         self.assertEqual(s, 200, full)

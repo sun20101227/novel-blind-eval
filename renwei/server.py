@@ -12,16 +12,17 @@ import uuid
 from collections import defaultdict
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
-from . import arena, config, db, growth, llm, logs, stats, textutil
+from . import arena, auth, config, db, growth, integrations, llm, logs, stats, textutil
 
 log = logging.getLogger("renwei")
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "arena.html", "/try": "try.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html"}
+PAGES = {"/": "arena.html", "/try": "try.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+         "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html"}
 
 _rate = defaultdict(list)
 _action_rate = defaultdict(list)
@@ -132,31 +133,33 @@ class Handler(BaseHTTPRequestHandler):
         if not n:
             return {}
         try:
-            return json.loads(self.rfile.read(n).decode("utf-8"))
+            out = json.loads(self.rfile.read(n).decode("utf-8"))
+            need(isinstance(out, dict), "需要 JSON 对象")
+            return out
         except (ValueError, UnicodeDecodeError):
             raise ApiError(400, "格式不对")
 
     def participant(self, c):
-        jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        pid = jar["rw_pid"].value if "rw_pid" in jar else ""
-        if not re.fullmatch(r"[0-9a-f]{32}", pid or "") or not c.execute("SELECT 1 FROM participants WHERE id=?", (pid,)).fetchone():
-            pid = uuid.uuid4().hex
-            with db.tx(c):
-                c.execute("INSERT INTO participants(id,created_at,last_seen) VALUES(?,?,?)", (pid, db.now(), db.now()))
-            secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
-            self._set_cookie = f"rw_pid={pid}; Path=/; Max-Age=63072000; HttpOnly; SameSite=Lax{secure}"
-        return pid
+        need(self._user, "请先登录并验证邮箱", 401)
+        return self._user["participant_id"]
+
+    def token_admin(self):
+        tok = self.headers.get("X-Admin-Token", "")
+        return bool(tok) and hmac.compare_digest(tok.encode(), config.ADMIN_TOKEN.encode())
 
     def is_admin(self):
-        tok = self.headers.get("X-Admin-Token", "")
-        return bool(tok) and hmac.compare_digest(tok, config.ADMIN_TOKEN)
+        return self.token_admin() or bool(self._user and self._user["role"] == "admin")
+
+    def session_cookie(self, value):
+        secure = "; Secure" if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https" else ""
+        self._set_cookie = f"rw_session={value}; Path=/; Max-Age={2592000 if value else 0}; HttpOnly; SameSite=Lax{secure}"
 
     def has_access(self):
         """私有部署（设了 ACCESS_TOKEN）时，读者要带上读者口令；管理员口令也算。"""
         if not config.PRIVATE or self.is_admin():
             return True
         tok = self.headers.get("X-Access-Token", "")
-        return bool(tok) and hmac.compare_digest(tok, config.ACCESS_TOKEN)
+        return bool(tok) and hmac.compare_digest(tok.encode(), config.ACCESS_TOKEN.encode())
 
     # ------------------------------------------------------------ 分发
     def do_GET(self):
@@ -169,35 +172,80 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("PUT")
 
     def dispatch(self, method):
-        self._set_cookie, self._status, t0 = None, 0, time.monotonic()
+        self._set_cookie, self._status, self._user, t0 = None, 0, None, time.monotonic()
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
-            self._dispatch(method, url, path)
-        finally:
-            if config.ACCESS_LOG:              # 只记方法、路径、状态码和耗时；不记查询参数、请求内容和口令
-                log.info("%s %s %s %.0fms", method, path, self._status, (time.monotonic() - t0) * 1000)
-
-    def _dispatch(self, method, url, path):
-        try:
-            if method == "GET" and (path in PAGES or path.startswith("/static/")):
-                return self.static(PAGES.get(path) or path[len("/static/"):])
-            need(path.startswith("/api/"), "找不到这个页面", 404)
-            need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
-            if path.startswith("/api/admin/"):
-                need(self.is_admin(), "管理口令不对", 401)
-            elif path != "/api/config":
-                need(self.has_access(), "需要读者口令", 403)
             with db.connect() as c:
-                out = self.route(c, method, path, parse_qs(url.query))
+                jar = cookies.SimpleCookie()
+                try:
+                    jar.load(self.headers.get("Cookie", ""))
+                except cookies.CookieError:
+                    pass
+                token = jar["rw_session"].value if "rw_session" in jar else ""
+                self._user = auth.session(c, token)
+                if method == "GET" and (path in PAGES or path.startswith("/static/")):
+                    name = PAGES.get(path) or path[len("/static/"):]
+                    if name.endswith(".html") and name not in ("login.html", "about.html") and not self._user:
+                        self.send_response(302)
+                        self.send_header("Location", "/login?next=" + quote(path, safe=""))
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    if name in ("admin.html", "update.html", "settings.html"):
+                        need(self.is_admin(), "只有管理员能打开此页面", 403)
+                    return self.static(name)
+                if method == "GET" and path == "/api/admin/settings/drive/callback":
+                    need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
+                    try:
+                        self.admin(c, method, ["settings", "drive", "callback"], parse_qs(url.query))
+                        target = "/settings?drive=connected"
+                    except ApiError as e:
+                        target = "/settings?drive=error&message=" + quote(e.msg[:200], safe="")
+                    self.send_response(302)
+                    self.send_header("Location", target)
+                    self.send_header("Content-Length", "0")
+                    self.security_headers()
+                    self.end_headers()
+                    return
+                need(path.startswith("/api/"), "找不到这个页面", 404)
+                need(self.rate_ok(), "请求太频繁了，请稍等一会儿再试", 429)
+                if method != "GET":
+                    need(self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() == "application/json", "请使用 JSON 提交", 415)
+                    origin = self.headers.get("Origin")
+                    need(not origin or urlparse(origin).netloc == self.headers.get("Host"), "请求来源不正确", 403)
+                    if self._user and not self.token_admin():
+                        need(hmac.compare_digest(self.headers.get("X-CSRF-Token", "").encode(), self._user["csrf"].encode()), "页面已过期，请刷新后重试", 403)
+                if path.startswith("/api/auth/"):
+                    action = path[len("/api/auth/"):]
+                    if method == "GET" and action == "me":
+                        out = {"user": auth.user_info(self._user) if self._user else None,
+                               "csrf": self._user["csrf"] if self._user else ""}
+                    else:
+                        need(method == "POST", "没有这个接口", 404)
+                        out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
+                        if cookie is not None:
+                            self.session_cookie(cookie)
+                else:
+                    if path.startswith("/api/admin/"):
+                        need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
+                    elif path != "/api/config":
+                        need(self._user, "请先登录并验证邮箱", 401)
+                        need(self.has_access(), "需要读者口令", 403)
+                    out = self.route(c, method, path, parse_qs(url.query))
             headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
             self.send_json(out, extra_headers=headers)
+        except auth.AuthError as e:
+            self.send_json({"error": str(e)}, e.status)
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
-        except Exception:  # noqa: BLE001  内部细节只进日志，浏览器只拿到编号
+        except Exception:
             eid = uuid.uuid4().hex[:6]
             log.exception("服务器出错 [%s] %s %s", eid, method, path)
             self.send_json({"error": f"服务器出错了（编号 {eid}），请把编号告诉管理员"}, 500)
+        finally:
+            if config.ACCESS_LOG:
+                log.info("%s %s %s %.0fms", method, path, self._status, (time.monotonic() - t0) * 1000)
 
     def static(self, name):
         f = (config.STATIC_DIR / name).resolve()
@@ -250,17 +298,22 @@ class Handler(BaseHTTPRequestHandler):
         return dict(site_name=config.SITE_NAME, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE,
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS,
+                    judge_min_seconds=config.JUDGE_MIN_SECONDS,
                     skip_reasons=list(arena.SKIP_REASONS), skip_whole_premise=list(arena.SKIP_WHOLE_PREMISE))
 
     def api_growth(self, c, parts, q):
         pid = self.participant(c)
         reward = growth.reward(c, pid)
+        latest = c.execute("SELECT id,output_text FROM trial_runs WHERE participant_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                           (pid,)).fetchone()
         return dict(
             trial=dict(min_chars=config.TRIAL_MIN_CHARS, max_chars=config.TRIAL_MAX_CHARS,
                        preview_chars=config.TRIAL_PREVIEW_CHARS,
                        limit_per_day=config.TRIAL_LIMIT_PER_DAY),
             reward=reward,
             algorithm=growth.algorithm_card() if reward["unlocked"] else None,
+            latest_trial=({"id": latest["id"], "preview": textutil.excerpt(latest["output_text"], config.TRIAL_PREVIEW_CHARS)}
+                          if latest else None),
             configured=llm.enabled(),
         )
 
@@ -334,8 +387,8 @@ class Handler(BaseHTTPRequestHandler):
     def api_me(self, c, parts, q):
         pid = self.participant(c)
         p = db.row(c.execute("SELECT nickname FROM participants WHERE id=?", (pid,)).fetchone())
-        n = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"]
-        return dict(nickname=p["nickname"] if p else "", judged=n)
+        n = c.execute("SELECT COUNT(*) n, SUM(fast=0) counted FROM judgments WHERE participant_id=?", (pid,)).fetchone()
+        return dict(nickname=p["nickname"] if p else "", judged=n["n"], counted=n["counted"] or 0)
 
     def api_set_me(self, c, parts, q):
         pid = self.participant(c)
@@ -346,6 +399,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_next(self, c, parts, q):
         pid = self.participant(c)
+        with db.tx(c):
+            c.execute("BEGIN IMMEDIATE")
+            return self._next(c, pid)
+
+    def _next(self, c, pid):
         outstanding = c.execute(
             "SELECT i.id, i.text_a, t.content, t.premise_id FROM issues i JOIN texts t ON t.id=i.text_a "
             "JOIN variants v ON v.id=t.variant_id WHERE i.participant_id=? AND i.mode='judge' AND i.used_at IS NULL "
@@ -358,8 +416,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"text": {"id": outstanding["text_a"], "content": outstanding["content"],
                               "premise_id": outstanding["premise_id"]}, "remaining": remaining}
         if outstanding:
-            with db.tx(c):
-                c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), outstanding["id"]))
+            c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), outstanding["id"]))
             outstanding = None
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
@@ -378,8 +435,7 @@ class Handler(BaseHTTPRequestHandler):
         pick = next((r for r in cands if not last or r["premise_id"] != last["premise_id"]), cands[0])
         remaining = c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id " + where,
                               {"pid": pid}).fetchone()["n"]
-        with db.tx(c):
-            db.issue(c, pid, "judge", pick["id"])
+        db.issue(c, pid, "judge", pick["id"])
         return {"text": {"id": pick["id"], "content": pick["content"]}, "remaining": remaining}
 
     def api_judge(self, c, parts, q):
@@ -391,11 +447,12 @@ class Handler(BaseHTTPRequestHandler):
         tags = b.get("tags") or {}
         tags = {"good": [x for x in tags.get("good", []) if x in GOOD], "bad": [x for x in tags.get("bad", []) if x in BAD]}
         with db.tx(c):
-            old = c.execute("SELECT human, read, seq FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
+            old = c.execute("SELECT human, read, seq, fast FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
             if old:
                 # 同样的提交又来一次（比如网络断了重试）：返回原来的结果，不重复计；内容不一样就是想改分
                 need((old["human"], old["read"]) == (human, read), "这篇已经打过分了", 409)
                 seq = old["seq"]
+                fast = old["fast"]
             else:
                 iss = db.issued(c, pid, "judge", tid)
                 need(iss, "这篇不是发给你的，换一篇吧（一直出现的话，请允许本站保存 Cookie）", 410)
@@ -409,17 +466,19 @@ class Handler(BaseHTTPRequestHandler):
                     if textutil.find_quote(t["content"], quote) and h.get("kind") in ("ai", "human", "note"):
                         hls.append((quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
                                     clip(h.get("comment"), 500)))
+                seconds = read_seconds(b, iss)
+                fast = int(seconds < config.JUDGE_MIN_SECONDS)
                 seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
-                jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at) "
-                                "VALUES(?,?,?,?,?,?,?,?,?)",
+                jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,fast,seq,created_at) "
+                                "VALUES(?,?,?,?,?,?,?,?,?,?)",
                                 (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
-                                 read_seconds(b, iss), seq, db.now())).lastrowid
+                                 seconds, fast, seq, db.now())).lastrowid
                 for quote, kind, tg, cm in hls:
                     c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
                               (jid, tid, pid, quote, kind, tg, cm))
                 c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), iss["id"]))
                 c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
-        out = {"ok": True, "judged": seq}
+        out = {"ok": True, "judged": seq, "counted": not fast}
         n = config.REVEAL_AFTER
         if n > 0 and seq and seq % n == 0:
             rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
@@ -474,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
         salt = config.ADMIN_TOKEN.encode()
         anon = lambda p: hashlib.sha256(salt + p.encode()).hexdigest()[:12]  # noqa: E731
         js = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
-            "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, seq, created_at FROM judgments").fetchall())
+            "SELECT id, participant_id, text_id, human, read, tags, comment, seconds, fast, seq, created_at FROM judgments").fetchall())
             if r["text_id"] in ids]
         hs = [dict(r, participant_id=anon(r["participant_id"])) for r in db.rows(c.execute(
             "SELECT judgment_id, battle_id, text_id, participant_id, quote, kind, tags, comment FROM highlights").fetchall()) if r["text_id"] in ids]
@@ -506,6 +565,11 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 擂台
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
+        with db.tx(c):
+            c.execute("BEGIN IMMEDIATE")
+            return self._battle_next(c, pid)
+
+    def _battle_next(self, c, pid):
         # 上一场（投过票的或跳过的）用的情境，下一场尽量换一个
         last = c.execute("SELECT premise_id FROM (SELECT premise_id, created_at FROM battles WHERE participant_id=:p "
                          "UNION ALL SELECT premise_id, created_at FROM skips WHERE participant_id=:p) "
@@ -519,9 +583,8 @@ class Handler(BaseHTTPRequestHandler):
             "AND ta.active=1 AND tb.active=1 AND ta.archived=0 AND tb.archived=0 "
             "AND " + db.pool(c, "va") + " AND " + db.pool(c, "vb") + " ORDER BY i.id DESC LIMIT 1", (pid,)).fetchone()
         if outstanding and ({outstanding["text_a"], outstanding["text_b"]} & db.revealed_texts(c, pid)):
-            with db.tx(c):
-                c.execute("UPDATE issues SET used_at=? WHERE participant_id=? AND mode='battle' AND text_a=? AND text_b=? AND used_at IS NULL",
-                          (db.now(), pid, outstanding["text_a"], outstanding["text_b"]))
+            c.execute("UPDATE issues SET used_at=? WHERE participant_id=? AND mode='battle' AND text_a=? AND text_b=? AND used_at IS NULL",
+                      (db.now(), pid, outstanding["text_a"], outstanding["text_b"]))
             outstanding = None
         got = (outstanding["premise_id"], outstanding["text_a"], outstanding["text_b"]) if outstanding else \
               arena.pick(c, pid, last["premise_id"] if last else None)
@@ -533,8 +596,7 @@ class Handler(BaseHTTPRequestHandler):
         if outstanding:
             t = {x: outstanding["a_content"], y: outstanding["b_content"]}
         else:
-            with db.tx(c):
-                db.issue(c, pid, "battle", x, y)
+            db.issue(c, pid, "battle", x, y)
             t = {r["id"]: r["content"] for r in c.execute("SELECT id, content FROM texts WHERE id IN (?,?)", (x, y))}
         p = c.execute("SELECT text, context FROM premises WHERE id=?", (prem_id,)).fetchone()
         # 给读者看的情境：续写情境给前文末尾，普通情境给一句话设定。两篇共享，不泄露谁是谁
@@ -632,8 +694,65 @@ class Handler(BaseHTTPRequestHandler):
         return self._dataset(c, only_retired=True)
 
     # ------------------------------------------------------------ 管理接口
+    def drive_redirect_uri(self):
+        scheme = self.headers.get("X-Forwarded-Proto", "http").split(",", 1)[0].strip() if config.TRUST_PROXY else "http"
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",", 1)[0].strip()
+        need(scheme in ("http", "https") and host and re.fullmatch(r"[A-Za-z0-9.:[\]-]+", host),
+             "无法确定网站地址，请通过域名访问后再连接 Google Drive")
+        return f"{scheme}://{host}/api/admin/settings/drive/callback"
+
     def admin(self, c, method, parts, q):
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts == ["settings"]:
+            if method == "GET":
+                out = integrations.public(c)
+                out["drive_redirect_uri"] = self.drive_redirect_uri()
+                return out
+            if method == "PUT":
+                return integrations.save(c, b)
+        if parts == ["settings", "mail-test"] and method == "POST":
+            email = str(b.get("email", "")).strip()
+            need(len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email), "请输入有效邮箱")
+            auth.send_mail(c, email, config.SITE_NAME + " · 邮件测试", "邮件配置成功，读者现在可以注册并验证邮箱。")
+            return {"ok": True}
+        if parts == ["settings", "drive", "start"] and method == "POST":
+            from . import drive_oauth
+            try:
+                return drive_oauth.begin(c, integrations.settings(c), self.drive_redirect_uri())
+            except drive_oauth.OAuthError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["settings", "drive", "callback"] and method == "GET":
+            from . import drive_oauth
+            try:
+                return drive_oauth.finish(c, integrations.settings(c), q, self.drive_redirect_uri())
+            except drive_oauth.OAuthError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["settings", "drive", "disconnect"] and method == "POST":
+            from . import drive_oauth
+            return drive_oauth.disconnect(c)
+        if parts == ["settings", "drive-test"] and method == "POST":
+            from .drive import DriveClient, DriveError
+            try:
+                return DriveClient(integrations.settings(c)).check_folder()
+            except DriveError as e:
+                raise ApiError(400, str(e)) from e
+        if parts == ["users"] and method == "GET":
+            return {"users": db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())}
+        if len(parts) == 2 and parts[0] == "users" and method == "PUT":
+            uid = to_int(parts[1])
+            need(isinstance(b.get("disabled"), bool), "状态不正确")
+            with db.tx(c):
+                target = c.execute("SELECT role FROM users WHERE id=?", (uid,)).fetchone()
+                need(target and target["role"] != "admin", "不能停用管理员")
+                c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b["disabled"]), uid))
+                c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+            return {"ok": True}
+        if parts and parts[0] == "update":
+            from . import update
+            try:
+                return update.admin(method, parts[1:], b)
+            except update.UpdateError as e:
+                raise ApiError(e.status, str(e)) from e
         if method == "GET" and parts == ["overview"]:
             vs = db.rows(c.execute(
                 "SELECT v.*, (SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "
@@ -661,7 +780,9 @@ class Handler(BaseHTTPRequestHandler):
                 "contributions": c.execute("SELECT COUNT(*) n FROM contributions").fetchone()["n"],
                 "pending_contributions": c.execute("SELECT COUNT(*) n FROM contributions WHERE status='pending'").fetchone()["n"],
                 "rating_unlocks": c.execute(
-                    "SELECT COUNT(*) n FROM (SELECT participant_id FROM judgments GROUP BY participant_id HAVING COUNT(*)>=?)",
+                    "SELECT COUNT(*) n FROM (SELECT j.participant_id FROM judgments j JOIN texts t ON t.id=j.text_id "
+                    "JOIN variants v ON v.id=t.variant_id WHERE j.fast=0 AND t.archived=0 AND " + db.pool(c) +
+                    " GROUP BY j.participant_id HAVING COUNT(*)>=?)",
                     (config.TRIAL_RATINGS_REQUIRED,)).fetchone()["n"],
             }
             return dict(variants=vs, premises=prem, jobs=llm.job_rows(c), llm=llm.enabled(), model=config.LLM_MODEL,
@@ -692,7 +813,7 @@ class Handler(BaseHTTPRequestHandler):
                 "t.created_at, p.target_chars, p.context != '' AS cont, "
                 "(SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n, "
                 "(SELECT COUNT(*) FROM battles b WHERE b.text_a=t.id OR b.text_b=t.id) AS n_battles, "
-                "(SELECT AVG(human) FROM judgments j WHERE j.text_id=t.id) AS human "
+                "(SELECT AVG(human) FROM judgments j WHERE j.text_id=t.id AND j.fast=0) AS human "
                 "FROM texts t LEFT JOIN premises p ON p.id=t.premise_id WHERE t.variant_id=? ORDER BY t.archived, t.id DESC",
                 (vid,)).fetchall())
             kind = (c.execute("SELECT kind FROM variants WHERE id=?", (vid,)).fetchone() or {"kind": ""})["kind"]
@@ -953,10 +1074,11 @@ def serve():
              f"每 {config.BACKUP_EVERY_HOURS:g} 小时" if config.BACKUP_EVERY_HOURS > 0 else "关闭", "开" if config.ACCESS_LOG else "关")
     print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
     if config.ADMIN_TOKEN_GENERATED:
-        print(f"管理口令（自动生成，存在 {config.DATA_DIR / '.admin_token'}；想自己定请在 .env 里设置 ADMIN_TOKEN）：{config.ADMIN_TOKEN}")
+        print(f"管理 API 令牌保存在 {config.DATA_DIR / '.admin_token'}；网页使用管理员账号登录。")
+    print("首次安装的管理员账号：admin / admin；请在账户页修改密码。已有账号不会重置。")
     print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
     print(f"数据目录：{config.DATA_DIR}（日志在 {logs.path()}）")
-    print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（任何能打开网站的人都能读）"))
+    print("读者需要注册并验证邮箱。额外读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置"))
     if config.BACKUP_EVERY_HOURS > 0:
         threading.Thread(target=_auto_backup, daemon=True).start()
     try:

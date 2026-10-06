@@ -19,12 +19,17 @@ from renwei import arena, config, db, server  # noqa: E402
 
 class Client:
     def __init__(self, base):
-        self.base, self.cookie = base, ""
+        try:
+            from account_fixture import reader_session
+        except ModuleNotFoundError:
+            from tests.account_fixture import reader_session
+        self.base = base
+        self.cookie, self.csrf, self._pid = reader_session()
 
     def call(self, method, path, body=None):
         req = urllib.request.Request(self.base + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json", "Cookie": self.cookie})
+                                     headers={"Content-Type": "application/json", "Cookie": self.cookie, "X-CSRF-Token": self.csrf})
         try:
             with urllib.request.urlopen(req) as r:
                 sc = r.headers.get("Set-Cookie")
@@ -37,7 +42,7 @@ class Client:
 
     @property
     def pid(self):
-        return self.cookie.split("=", 1)[1]
+        return self._pid
 
 
 def age(seconds=120):
@@ -51,7 +56,7 @@ class VoteBindingTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for name, value in dict(DB_PATH=Path(tmp.name) / "votes.db", PRIVATE=False, ACCESS_TOKEN="", ARENA_REVEAL=True,
-                                REVEAL_AFTER=3, REVEAL_DETAIL="kind", ARENA_MIN_SECONDS=20, RATE_LIMIT_PER_MIN=100000).items():
+                                REVEAL_AFTER=3, REVEAL_DETAIL="kind", ARENA_MIN_SECONDS=20, JUDGE_MIN_SECONDS=10, RATE_LIMIT_PER_MIN=100000).items():
             p = patch.object(config, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -127,6 +132,26 @@ class VoteBindingTest(unittest.TestCase):
         with db.connect() as conn:
             self.assertLess(conn.execute("SELECT seconds FROM judgments").fetchone()[0], 5)
 
+    def test_concurrent_tabs_receive_the_same_outstanding_question(self):
+        from concurrent.futures import ThreadPoolExecutor
+        reader = Client(self.base)
+        for path, mode in (("/api/next", "judge"), ("/api/battle", "battle")):
+            gate = threading.Barrier(4)
+            def request():
+                gate.wait(timeout=5)
+                return reader.call("GET", path)
+            with ThreadPoolExecutor(4) as pool:
+                responses = list(pool.map(lambda _: request(), range(4)))
+            self.assertTrue(all(status == 200 for status, _ in responses), responses)
+            if mode == "judge":
+                ids = {r["text"]["id"] for _, r in responses}
+            else:
+                ids = {(r["battle"]["a"]["id"], r["battle"]["b"]["id"]) for _, r in responses}
+            self.assertEqual(len(ids), 1)
+            with db.connect() as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM issues WHERE participant_id=? AND mode=? AND used_at IS NULL",
+                                              (reader.pid, mode)).fetchone()[0], 1)
+
     def test_same_request_twice_returns_original_result(self):
         c = Client(self.base)
         a, b = self.battle(c)
@@ -155,6 +180,44 @@ class VoteBindingTest(unittest.TestCase):
         s, _ = c.call("POST", "/api/judge", dict(jb, human=2))
         self.assertEqual(s, 409)
         self.assertEqual(self.count("judgments"), 1)
+
+    def test_fast_judgment_excluded_from_every_consumer(self):
+        from renwei import growth, stats, trainset
+        c = Client(self.base)
+        _, issued = c.call("GET", "/api/next")
+        tid = issued["text"]["id"]
+        quote = issued["text"]["content"][:6]
+        payload = {"text_id": tid, "human": 2, "read": 1, "seconds": 999,
+                   "tags": {"bad": ["套话多"]}, "comment": "fast-only-marker",
+                   "highlights": [{"quote": quote, "kind": "ai", "tags": ["套话多"]}]}
+        status, result = c.call("POST", "/api/judge", payload)
+        self.assertEqual(status, 200, result)
+        self.assertFalse(result["counted"])
+        self.assertEqual(c.call("POST", "/api/judge", payload)[1], result)
+        with db.write(), db.connect() as conn:
+            conn.execute("UPDATE texts SET active=0 WHERE id=?", (tid,))
+        with db.connect() as conn:
+            vid = conn.execute("SELECT variant_id FROM texts WHERE id=?", (tid,)).fetchone()[0]
+            self.assertEqual(stats.leaderboard(conn)["totals"]["judgments"], 0)
+            self.assertEqual(stats.preferences(conn)["n_judgments"], 0)
+            self.assertEqual(stats.feedback(conn, vid)["n"], 0)
+            self.assertEqual(stats.highlights(conn, vid), [])
+            self.assertEqual(growth.reward(conn, c.pid)["ratings"], 0)
+            self.assertEqual(trainset.text_scores(conn, 1), [])
+        _, issued = c.call("GET", "/api/next")
+        age()
+        status, result = c.call("POST", "/api/judge", {"text_id": issued["text"]["id"],
+                                                      "human": 1, "read": 1, "seconds": 60})
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["counted"])
+        with db.connect() as conn:
+            self.assertEqual(stats.leaderboard(conn)["totals"]["judgments"], 1)
+            self.assertEqual(growth.reward(conn, c.pid)["ratings"], 1)
+            self.assertEqual(trainset.text_scores(conn, 1), [])  # 在测文章仍不导出训练
+        with db.write(), db.connect() as conn:
+            conn.execute("UPDATE texts SET active=0 WHERE id=?", (issued["text"]["id"],))
+        with db.connect() as conn:
+            self.assertEqual([t["id"] for t in trainset.text_scores(conn, 1)], [issued["text"]["id"]])
 
     def test_revealed_text_cannot_be_counted_again(self):
         c = Client(self.base)
