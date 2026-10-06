@@ -29,6 +29,7 @@
 | codex/self-running-integration | 管理任务接口返回模型/提示词版本、后台暂停状态、任务/队列/模型并发与 token 门禁；任务页展示门禁、版本和可恢复检查点；依赖 auto-writing-orchestration 的长文预算与快照 | Python jobs 2/2；编排边界 2/2；Node 全量 60/60；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-observability | 任务错误详情与事件日志脱敏展示；预算/暂停/取消/恢复事件结构化记录；长文 checkpoint 仅审计模型/提示词版本与上下文长度，不返回提示词、正文或密钥 | Python jobs 4/4；恢复/诊断 12/12；Node 恢复与轮询 6/6；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/observability-load-tests | 新增后台高并发写作压力回归：有界队列超载拒绝、排队取消、失败恢复、Drive/后台计数释放；新增前端多轮询器 200 次刷新压力、单飞、4999/5000ms 尾延迟和取消清理回归 | Python observability load 1/1；Node 压力/轮询 6/6；Node 语法、Python 定向测试与 diff-check 通过；仅测试改动，未修改版本元数据、Release 或标签 | Codex |
+| codex/auto-writing-observability-docs | 新增自动写作监控与容量边界文档：后台任务/队列/模型/token 上限、日志保留与脱敏、轮询尾延迟、取消/暂停/恢复和 uncertain 边界；链接恢复诊断与性能报告 | 文档变更；引用的压力回归已由 codex/observability-load-tests 验证 Python 1/1、Node 6/6；diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
