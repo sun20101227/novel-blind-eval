@@ -320,7 +320,7 @@ with accounts.connect() as c:
             db.set_meta(c, 'synthetic_checkpoint', 'saved')
         with accounts.connect() as c:
             tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertEqual(tables, {'meta', 'participants', 'users', 'sessions', 'email_codes', 'recovery_codes', 'auth_limits', 'integration_settings'})
+            self.assertEqual(tables, {'meta', 'participants', 'users', 'sessions', 'email_codes', 'recovery_codes', 'auth_limits', 'integration_settings', 'account_audit'})
             self.assertIsNone(c.execute("SELECT * FROM participants WHERE nickname='reading activity'").fetchone())
         with db.connect() as c:
             for table in ('sessions', 'email_codes', 'recovery_codes', 'auth_limits'):
