@@ -1,7 +1,7 @@
-App.mount(({ $, api, header, setTimeout, toast, on }) => {
+App.mount(({ $, api, header, poll, pollStatus, toast, on, document, signal }) => {
   header('/automation');
   const root='/api/admin/automation', labels={queued:'等待处理',running:'正在处理',waiting:'等待读者反馈',failed:'处理失败',paused:'已暂停',interrupted:'已中断',budget_wait:'等待每日预算'};
-  let selected='', uploadKey='', uploadBody='', polling=false, lastList='', lastDetail='';
+  let selected='', uploadKey='', uploadBody='', lastList='', lastDetail='';
   const notice = value => $('#autoNotice').textContent=value;
   function estimate(){
     const n=Number($('#autoSamples').value), rounds=Number($('#autoRounds').value);
@@ -43,13 +43,14 @@ App.mount(({ $, api, header, setTimeout, toast, on }) => {
       const body={title:$('#autoTitle').value,source_id:$('#autoSource').value,source_kind:$('#autoKind').value,genre:$('#autoGenre').value,text:$('#autoText').value,sample_count:Number($('#autoSamples').value),max_rounds:Number($('#autoRounds').value),min_readers:Number($('#autoReaders').value),auto_improve:$('#autoImprove').checked};
       const serialized=JSON.stringify(body);if(serialized!==uploadBody){uploadKey=crypto.randomUUID();uploadBody=serialized;}
       const r=await api(root+'/texts',{method:'POST',headers:{'Idempotency-Key':uploadKey},body});selected=r.id;
-      notice(r.existing?'已找到相同任务，没有重复创建。':'原文已保存云盘，后台任务已排队。');App.saved(button.closest('section'));await list();await detail();
+      notice(r.existing?'已找到相同任务，没有重复创建。':'原文已保存云盘，后台任务已排队。');App.saved(button.closest('section'));await taskPoll.refresh();
     }catch(e){notice(e.message);}finally{button.disabled=false;}
   };
   $('#autoTasks').onclick=async e=>{const b=e.target.closest('[data-id]');if(!b)return;selected=b.dataset.id;try{await detail();$('#autoDetail').scrollIntoView({behavior:'instant',block:'start'});}catch(e){notice(e.message);}};
-  $('#autoDetail').onclick=async e=>{const b=e.target.closest('[data-action]');if(!b)return;b.disabled=true;try{await api(root+'/texts/'+selected+'/'+b.dataset.action,{method:'POST'});await list();await detail();}catch(e){notice(e.message);b.disabled=false;}};
-  $('#autoRefresh').onclick=()=>Promise.all([list(),detail()]).catch(e=>notice(e.message));
+  $('#autoDetail').onclick=async e=>{const b=e.target.closest('[data-action]');if(!b)return;b.disabled=true;try{await api(root+'/texts/'+selected+'/'+b.dataset.action,{method:'POST'});await taskPoll.refresh();}catch(e){notice(e.message);b.disabled=false;}};
+  $('#autoRefresh').onclick=()=>taskPoll.refresh().catch(e=>notice(e.message));
   on($('#autoSamples'),'input',estimate);on($('#autoRounds'),'input',estimate);estimate();
-  async function poll(){if(polling)return;polling=true;try{await list();await detail();}catch(e){if(e.name!=='AbortError')notice(e.message);}finally{polling=false;setTimeout(poll,5000);}}
-  loadSettings().then(poll).catch(e=>notice(e.message));
+  const sync=document.createElement('p');sync.className='meta';sync.setAttribute('role','status');$('#autoTasks').before(sync);
+  const taskPoll=poll(()=>Promise.all([list(),detail()]),{onState:s=>pollStatus(sync,s)});
+  loadSettings().catch(e=>notice(e.message));
 });

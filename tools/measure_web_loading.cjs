@@ -32,6 +32,11 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     for(const target of paths)for(let run=0;run<runs;run++){
       const context=await browser.newContext({viewport:{width:1440,height:1000},...(target==='/login'?{}:{storageState})});
       const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(()=>{
+        window.__webPerf={lcp_ms:0,long_tasks:[]};
+        new PerformanceObserver(list=>{for(const e of list.getEntries())window.__webPerf.lcp_ms=e.startTime;}).observe({type:'largest-contentful-paint',buffered:true});
+        new PerformanceObserver(list=>{for(const e of list.getEntries())window.__webPerf.long_tasks.push({start_ms:e.startTime,duration_ms:e.duration});}).observe({type:'longtask',buffered:true});
+      });
       const cdp=await context.newCDPSession(page);
       await cdp.send('Network.enable');
       await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:40,downloadThroughput:512*1024,uploadThroughput:512*1024});
@@ -44,6 +49,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
           const statics=all.filter(r=>new URL(r.name).pathname.startsWith('/static/'));
           const nav=performance.getEntriesByType('navigation')[0];
           return {fcp_ms:Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime||0),
+            lcp_ms:Math.round(window.__webPerf.lcp_ms),long_tasks:window.__webPerf.long_tasks,
+            dom_nodes:document.querySelectorAll('*').length,
             load_ms:Math.round(nav.loadEventEnd),requests:all.length+1,
             static_requests:statics.length,static_network_requests:statics.filter(r=>r.transferSize>0).length,
             static_transfer_bytes:statics.reduce((n,r)=>n+r.transferSize,0),
@@ -70,7 +77,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     }
     if(errors.length)throw new Error(errors.join('\n'));
     await context.close();
-    const output={baseline_ref:process.env.PERF_BASELINE_REF||null,browser:browser.version(),latency_ms:40,throughput_bytes_per_second:512*1024,runs,spa_navigation:'passed',results};
+    const interactions=process.env.PERF_INTERACTIONS==='1'?await require('./measure_web_interactions.cjs')({browser,base,storageState,output:process.argv[2]}):null;
+    const output={baseline_ref:process.env.PERF_BASELINE_REF||null,browser:browser.version(),latency_ms:40,throughput_bytes_per_second:512*1024,runs,spa_navigation:'passed',interactions,results};
     await fs.writeFile(process.argv[2]||path.join(temp,'result.json'),JSON.stringify(output,null,2));
   }finally{
     await browser?.close();child.kill();await new Promise(resolve=>child.exitCode!==null?resolve():child.once('exit',resolve));

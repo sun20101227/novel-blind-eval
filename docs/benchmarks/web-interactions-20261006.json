@@ -1,0 +1,58 @@
+{
+  "before": {
+    "summary_before_jobs": false,
+    "initial_rows": 100,
+    "initial_dom_nodes": 31135,
+    "initial_long_tasks_ms": [
+      106,
+      396
+    ]
+  },
+  "after": {
+    "summary_before_jobs": true,
+    "initial_rows": 20,
+    "initial_dom_nodes": 357,
+    "initial_long_tasks_ms": [
+      84
+    ],
+    "collapsed_step_nodes": 0,
+    "click_to_two_frames_ms": [
+      22.5,
+      30.800000000745058,
+      28.5,
+      29.90000000037253,
+      27.100000001490116,
+      29.90000000037253,
+      27.40000000037253,
+      29.299999998882413,
+      26.100000001490116,
+      28.09999999962747
+    ],
+    "long_tasks_ms": [
+      84
+    ],
+    "dom_nodes": 778,
+    "rapid_navigation": "passed",
+    "peak_parallel_jobs_reads": 1,
+    "retry_after_gap_ms": 12076,
+    "failure_recovery": "passed",
+    "departed_page_polling": "stopped",
+    "delayed_login": [
+      {
+        "browser_delay_ms": 5500,
+        "submits": 1,
+        "passed": true
+      },
+      {
+        "browser_delay_ms": 300000,
+        "submits": 1,
+        "passed": true
+      }
+    ]
+  },
+  "baseline_ref": "277ab94",
+  "tested_frontend_sha256": {
+    "static\\app.js": "21b63911970014ff7d2985ac5f603695d2a51cf4d417039c10bfa72f3a1e0063",
+    "static\\supply.js": "d86edad3aba168fc1267b8666fe37d0293d385629d0d7653a51f6ee3c2a25467"
+  }
+}

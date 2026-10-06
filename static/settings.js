@@ -1,4 +1,4 @@
-App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on, signal }) => {
+App.mount(({ $, api, document, header, sessionReady, poll, pollStatus, setTimeout, toast, on, signal }) => {
 header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
@@ -34,10 +34,9 @@ function showSection(name, updateUrl=false){
 
 const downloadRoot='/api/admin/system/downloads';
 const downloadLabels={queued:'等待下载',running:'正在采集',saved:'已存云盘',failed:'下载失败',interrupted:'已中断',cancelled:'已取消'};
-let downloadsLoading=false, downloadsConfigured=false, downloadSignature='', downloadChecked=false;
-async function loadDownloads(){
-  if(downloadsLoading)return;downloadsLoading=true;
-  try{
+let downloadsConfigured=false, downloadSignature='', downloadChecked=false;
+function loadDownloads(){return downloadPoll.refresh();}
+async function loadDownloadStatus(){
     const r=await adminApi(downloadRoot);
     downloadsConfigured=r.configured;
     $('#downloadSubmit').disabled=!r.configured;
@@ -49,7 +48,6 @@ async function loadDownloads(){
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
     App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
-  }finally{downloadsLoading=false;}
 }
 async function downloadClick(b){
   b.disabled=true;
@@ -79,7 +77,8 @@ async function downloadClick(b){
   }catch(e){$('#downloadNotice').textContent=e.message;}
   finally{b.disabled=b.id==='downloadSubmit'&&!downloadsConfigured;}
 }
-setInterval(()=>{if($('.settings-active')?.dataset.panel==='downloads'&&!document.hidden)loadDownloads().catch(e=>$('#downloadNotice').textContent=e.message);},5000);
+const downloadPoll=poll(loadDownloadStatus,{paused:()=>$('.settings-active')?.dataset.panel!=='downloads'||$('#panel').hidden,
+  onState:s=>{if(s.error)$('#downloadNotice').textContent=s.error.message+' · 将稍后重新获取任务状态';}});
 
 on(window,'hashchange',()=>showSection(location.hash.slice(1)));
 
@@ -197,14 +196,15 @@ document.addEventListener("click",async e=>{
   finally{b.disabled=false;}
 });
 $("#adminToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click();});
-let statusLoading=false;
-setInterval(async()=>{
-  if(statusLoading)return;
-  if((!token && sessionState.user?.role !== "admin") || document.hidden || $("#panel").hidden)return;
-  statusLoading=true;
-  try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else{renderStorage(next.storage);current.updates=next.updates;renderUpdates(next.updates);}}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
-  finally{statusLoading=false;}
-},20000);
+const sync=document.createElement('p');sync.className='meta';sync.setAttribute('role','status');$('#storageStatus').after(sync);
+let storageChanged=false;
+poll(async()=>{
+  const next=await adminApi('/api/admin/system');
+  // Polling updates status only; it must never re-fill an edited form.
+  storageChanged=current&&next.storage.ready!==current.storage.ready;
+  renderStorage(next.storage);if(current)current.updates=next.updates;renderUpdates(next.updates);
+},{interval:20000,maxDelay:120000,paused:()=>!current||(!token&&sessionState.user?.role!=='admin')||$('#panel').hidden,
+  onState:s=>{pollStatus(sync,s);if(storageChanged)sync.textContent+=' · 云盘状态已变化，当前输入已保留；完成编辑后刷新页面以重新载入设置。';}});
 sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403){$('#login').hidden=false;$('#panel').hidden=true;}else{$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
 
 });
