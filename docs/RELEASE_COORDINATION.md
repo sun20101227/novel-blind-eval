@@ -28,6 +28,7 @@
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/self-running-integration | 管理任务接口返回模型/提示词版本、后台暂停状态、任务/队列/模型并发与 token 门禁；任务页展示门禁、版本和可恢复检查点；依赖 auto-writing-orchestration 的长文预算与快照 | Python jobs 2/2；编排边界 2/2；Node 全量 60/60；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-observability | 任务错误详情与事件日志脱敏展示；预算/暂停/取消/恢复事件结构化记录；长文 checkpoint 仅审计模型/提示词版本与上下文长度，不返回提示词、正文或密钥 | Python jobs 4/4；恢复/诊断 12/12；Node 恢复与轮询 6/6；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/observability-load-tests | 新增后台高并发写作压力回归：有界队列超载拒绝、排队取消、失败恢复、Drive/后台计数释放；新增前端多轮询器 200 次刷新压力、单飞、4999/5000ms 尾延迟和取消清理回归 | Python observability load 1/1；Node 压力/轮询 6/6；Node 语法、Python 定向测试与 diff-check 通过；仅测试改动，未修改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
