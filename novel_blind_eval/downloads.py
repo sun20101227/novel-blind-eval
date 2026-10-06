@@ -23,15 +23,25 @@ CREATE TABLE IF NOT EXISTS download_jobs(
  file_name TEXT NOT NULL DEFAULT '', sha256 TEXT NOT NULL DEFAULT '',
  bytes INTEGER NOT NULL DEFAULT 0, chapters INTEGER NOT NULL DEFAULT 0,
  attempts INTEGER NOT NULL DEFAULT 0, rights_confirmed INTEGER NOT NULL DEFAULT 0,
- rights_confirmed_at TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+ rights_confirmed_at TEXT NOT NULL DEFAULT '', checkpoint TEXT NOT NULL DEFAULT 'queued',
+ resume_count INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+ lease_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_download_queue ON download_jobs(status,created_at);
 CREATE TABLE IF NOT EXISTS download_events(
  id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, event TEXT NOT NULL,
  message TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_download_events_job ON download_events(job_id,id);
+CREATE TABLE IF NOT EXISTS download_scheduler(
+ id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 1,
+ paused INTEGER NOT NULL DEFAULT 0, interval_seconds INTEGER NOT NULL DEFAULT 0,
+ last_run_at REAL NOT NULL DEFAULT 0, next_run_at REAL NOT NULL DEFAULT 0,
+ revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+INSERT OR IGNORE INTO download_scheduler(id,updated_at) VALUES(1,CURRENT_TIMESTAMP);
 """
 MAX_BATCH = 20
 MAX_PENDING = 100
+DEFAULT_SCHEDULE_INTERVAL = 0
+MAX_SCHEDULE_INTERVAL = 86400
 _worker = None
 _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
@@ -102,7 +112,52 @@ def status():
     configured = bool(os.environ.get('NOVEL_COLLECTOR_URL') and os.environ.get('NOVEL_COLLECTOR_TOKEN'))
     return dict(configured=configured, enabled=enabled(), interval_seconds=interval_seconds(),
                 backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
-                max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES)
+                max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES, schedule=schedule_status())
+
+
+def schedule_status():
+    """Return the durable queue scheduler state without exposing its lease."""
+    try:
+        with db.connect() as c:
+            row = c.execute('SELECT enabled,paused,interval_seconds,last_run_at,next_run_at,revision FROM download_scheduler WHERE id=1').fetchone()
+        if not row:
+            return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
+                        last_run_at=0, next_run_at=0, revision=0)
+        return dict(enabled=bool(row['enabled']), paused=bool(row['paused']),
+                    interval_seconds=int(row['interval_seconds']), last_run_at=float(row['last_run_at']),
+                    next_run_at=float(row['next_run_at']), revision=int(row['revision']))
+    except Exception:
+        # A missing/unavailable store must not make the health/status endpoint hang.
+        return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
+                    last_run_at=0, next_run_at=0, revision=0)
+
+
+def set_schedule(body):
+    require(isinstance(body, dict) and set(body) <= {'enabled', 'interval_seconds'}, '定时设置字段不正确')
+    enabled_value = body.get('enabled', True)
+    interval = body.get('interval_seconds', DEFAULT_SCHEDULE_INTERVAL)
+    require(type(enabled_value) is bool, '定时启用状态必须是布尔值')
+    require(type(interval) is int and 0 <= interval <= MAX_SCHEDULE_INTERVAL,
+            f'定时检查间隔应为 0–{MAX_SCHEDULE_INTERVAL} 秒')
+    now = time.time()
+    with db.write(), db.connect() as c:
+        row = c.execute('SELECT revision FROM download_scheduler WHERE id=1').fetchone()
+        revision = int(row['revision']) + 1 if row else 1
+        c.execute('INSERT INTO download_scheduler(id,enabled,paused,interval_seconds,last_run_at,next_run_at,revision,updated_at) '
+                  'VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled,interval_seconds=excluded.interval_seconds,'
+                  'next_run_at=excluded.next_run_at,revision=excluded.revision,updated_at=excluded.updated_at',
+                  (int(enabled_value), 0, interval, 0, now if interval else 0, revision, db.now()))
+    _wake.set()
+    logs.event('download.schedule.update')
+    return schedule_status()
+
+
+def set_scheduler_paused(value):
+    with db.write(), db.connect() as c:
+        c.execute('UPDATE download_scheduler SET paused=?,updated_at=? WHERE id=1', (int(bool(value)), db.now()))
+    _wake.set()
+    logs.event('download.schedule.paused' if value else 'download.schedule.resumed')
+    return schedule_status()
 
 
 def enabled():
@@ -199,7 +254,7 @@ def submit(body):
 
 def listing():
     with db.connect() as c:
-        items = [dict(r) for r in c.execute('SELECT * FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
+        items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,created_at,updated_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
         counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
     return dict(items=items, counts=counts)
 
@@ -208,19 +263,25 @@ def action(sid, action):
     with db.write(), db.connect() as c:
         row = c.execute('SELECT * FROM download_jobs WHERE id=?', (sid,)).fetchone()
         require(row, '下载任务不存在', 404)
-        if action == 'retry':
+        if action in ('retry', 'resume'):
             require(enabled(), '下载功能已停用，请联系管理员重新启用', 409)
             connection()
-            require(row['status'] in ('failed', 'interrupted', 'cancelled'), '此任务不需要重试', 409)
+            if action == 'resume':
+                require(row['status'] == 'interrupted', '只有中断任务可以恢复', 409)
+            else:
+                require(row['status'] in ('failed', 'interrupted', 'cancelled'), '此任务不需要重试', 409)
             count = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
             require(count < MAX_PENDING, '下载队列已满', 409)
-            state, message = 'queued', '已重新排队'
+            state, message = 'queued', '已恢复排队' if action == 'resume' else '已重新排队'
+            checkpoint = 'queued'
         elif action == 'cancel':
             require(row['status'] == 'queued', '只能取消尚未开始的任务', 409)
             state, message = 'cancelled', '已取消'
+            checkpoint = 'cancelled'
         else:
             require(False, '没有这个操作', 404)
-        c.execute('UPDATE download_jobs SET status=?,message=?,updated_at=? WHERE id=?', (state, message, db.now(), sid))
+        c.execute("UPDATE download_jobs SET status=?,message=?,checkpoint=?,lease_token='',lease_until=0,resume_count=resume_count+?,"
+                  'updated_at=? WHERE id=?', (state, message, checkpoint, int(action in ('retry', 'resume')), db.now(), sid))
     _wake.set()
     _record(sid, action, message)
     return dict(ok=True)
@@ -235,8 +296,23 @@ def job_log(sid):
 
 
 def recover():
-    with db.connect() as c:
-        c.execute("UPDATE download_jobs SET status='interrupted',message='服务重启或重新连接，请检查小说库后重试',updated_at=? WHERE status='running'", (db.now(),))
+    with db.write(), db.connect() as c:
+        rows = c.execute("SELECT id FROM download_jobs WHERE status='running'").fetchall()
+        # Keep the last durable checkpoint (collecting/validated) so a resume
+        # can explain where the interrupted attempt stopped; the lease itself
+        # is always cleared before an administrator may resume it.
+        c.execute("UPDATE download_jobs SET status='interrupted',lease_token='',lease_until=0,message='服务重启或重新连接，请检查小说库后恢复',updated_at=? WHERE status='running'", (db.now(),))
+    for row in rows:
+        _record(row['id'], 'interrupted', '服务重启或重新连接，等待管理员恢复')
+
+
+def _schedule_due(c, now):
+    row = c.execute('SELECT * FROM download_scheduler WHERE id=1').fetchone()
+    if not row or not row['enabled'] or row['paused']:
+        return False
+    if row['interval_seconds'] and row['next_run_at'] > now:
+        return False
+    return True
 
 
 from .runtime import periodic
@@ -248,16 +324,31 @@ def tick():
         return False
     task = False
     sid = None
+    lease = None
     try:
         cloud.store.begin_task()
         task = True
         with db.write(), db.connect() as c:
+            now = time.time()
+            if not _schedule_due(c, now):
+                return False
             row = c.execute("SELECT * FROM download_jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT 1").fetchone()
             if not row:
+                interval = int(c.execute('SELECT interval_seconds FROM download_scheduler WHERE id=1').fetchone()['interval_seconds'] or 0)
+                c.execute('UPDATE download_scheduler SET next_run_at=?,updated_at=? WHERE id=1',
+                          (now + interval if interval else 0, db.now()))
                 return False
             row = dict(row)
             sid = row['id']
-            c.execute("UPDATE download_jobs SET status='running',attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=?", (db.now(), sid))
+            lease = uuid.uuid4().hex
+            c.execute("UPDATE download_jobs SET status='running',checkpoint='collecting',lease_token=?,lease_until=?,attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=? AND status='queued'",
+                      (lease, now + 720, db.now(), sid))
+            if c.execute('SELECT changes()').fetchone()[0] != 1:
+                return False
+            sched = c.execute('SELECT interval_seconds FROM download_scheduler WHERE id=1').fetchone()
+            interval = int(sched['interval_seconds'] if sched else 0)
+            c.execute('UPDATE download_scheduler SET last_run_at=?,next_run_at=?,updated_at=? WHERE id=1',
+                      (now, now + interval if interval else 0, db.now()))
         global _last_request_at
         wait = interval_seconds() - (time.monotonic() - _last_request_at)
         if wait > 0:
@@ -274,14 +365,18 @@ def tick():
                 '采集结果为空或不是小说 TXT', 502)
         chapters = len(novel.chapters(text))
         digest = hashlib.sha256(raw).hexdigest()
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE download_jobs SET checkpoint='validated',updated_at=? WHERE id=? AND status='running' AND lease_token=?", (db.now(), sid, lease))
+            require(c.execute('SELECT changes()').fetchone()[0] == 1, '下载任务租约已失效，请检查云盘后恢复', 409)
         # Prefer upstream book metadata; don't append job IDs to book identities.
         found = re.search(r'^书名[：:]\s*([^\r\n]{1,160})', text[:1000], re.M)
         title = found.group(1).strip() if found else row['title']
         name = title.replace('/', '_').replace('\\', '_') + '.txt'
         file = cloud_books.upload(name, raw, uploader=cloud_books.actor(source='download'))
         with db.connect() as c:
-            c.execute("UPDATE download_jobs SET status='saved',message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=?",
-                      ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid))
+            c.execute("UPDATE download_jobs SET status='saved',checkpoint='saved',lease_token='',lease_until=0,message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=? AND status='running' AND lease_token=?",
+                      ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid, lease))
+            require(c.execute('SELECT changes()').fetchone()[0] == 1, '下载任务租约已失效，请检查云盘后恢复', 409)
         logs.event('download.saved', job_id=sid)
         _record(sid, 'saved', 'TXT 已校验并保存到云盘')
         return True
@@ -290,7 +385,7 @@ def tick():
         if sid and cloud.store.ready():
             try:
                 with db.connect() as c:
-                    c.execute("UPDATE download_jobs SET status='failed',message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=?", (db.now(), sid))
+                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=? AND status='running' AND lease_token=?", (db.now(), sid, lease))
             except (cloud.Unavailable, drive.DriveError):
                 pass
         logs.event('download.save_failed', error=exc, job_id=sid)
@@ -302,7 +397,7 @@ def tick():
             message = exc.msg if isinstance(exc, ApiError) else '采集失败，请检查采集服务；修复后可重试'
             try:
                 with db.connect() as c:
-                    c.execute("UPDATE download_jobs SET status='failed',message=?,updated_at=? WHERE id=?", (message, db.now(), sid))
+                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,message=?,updated_at=? WHERE id=? AND status='running' AND lease_token=?", (message, db.now(), sid, lease))
             except (cloud.Unavailable, drive.DriveError):
                 pass
             logs.event('download.failed', error=exc, job_id=sid)
@@ -324,7 +419,11 @@ def start_worker():
         def run():
             while True:
                 if not tick():
-                    _wake.wait(5)
+                    state = schedule_status()
+                    wait = 5
+                    if state['enabled'] and not state['paused'] and state['next_run_at']:
+                        wait = max(1, min(5, state['next_run_at'] - time.time()))
+                    _wake.wait(wait)
                     _wake.clear()
         _worker = threading.Thread(target=run, name='novel-downloads', daemon=True)
         _worker.start()
@@ -340,6 +439,14 @@ def handle(handler, method, path):
         return set_enabled(True)
     if path == base + '/disable' and method == 'POST':
         return set_enabled(False)
+    if path == base + '/schedule' and method == 'GET':
+        return schedule_status()
+    if path == base + '/schedule' and method in ('PUT', 'POST'):
+        return set_schedule(handler.body())
+    if path == base + '/pause' and method == 'POST':
+        return set_scheduler_paused(True)
+    if path == base + '/resume' and method == 'POST':
+        return set_scheduler_paused(False)
     if path == base and method == 'POST':
         return submit(handler.body())
     parts = path[len(base):].strip('/').split('/')

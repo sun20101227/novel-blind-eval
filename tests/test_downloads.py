@@ -2,6 +2,7 @@
 import json
 import os
 import threading
+import time
 import unittest
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -97,6 +98,55 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual([e['event'] for e in downloads.job_log(sid)['events']],
                          ['queued', 'running', 'failed', 'retry', 'running', 'saved'])
 
+    def test_configured_scheduler_pause_resume_and_due_window(self):
+        state = downloads.set_schedule({'enabled': True, 'interval_seconds': 60})
+        self.assertTrue(state['enabled']); self.assertFalse(state['paused'])
+        self.assertEqual(state['interval_seconds'], 60)
+        sid = self.submit(books=[dict(url='https://books.example/scheduled')])
+        with patch.object(downloads, 'request', return_value=TEXT) as request:
+            downloads.set_scheduler_paused(True)
+            self.assertFalse(downloads.tick())
+            request.assert_not_called()
+            downloads.set_scheduler_paused(False)
+            self.assertTrue(downloads.tick())
+            self.assertFalse(downloads.tick())
+            self.assertEqual(request.call_count, 1)
+        self.assertEqual(downloads.listing()['items'][0]['id'], sid)
+        self.assertEqual(downloads.listing()['items'][0]['status'], 'saved')
+
+    def test_recovery_keeps_checkpoint_and_explicit_resume_releases_lease(self):
+        sid = self.submit(books=[dict(url='https://books.example/recover')])
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE download_jobs SET status='running',checkpoint='validated',lease_token='secret-lease',lease_until=?,message='采集中' WHERE id=?",
+                      (time.time() + 600, sid))
+        downloads.recover()
+        item = downloads.listing()['items'][0]
+        self.assertEqual(item['status'], 'interrupted')
+        self.assertEqual(item['checkpoint'], 'validated')
+        self.assertEqual(item['resume_count'], 0)
+        with db.connect() as c:
+            row = c.execute('SELECT lease_token,lease_until FROM download_jobs WHERE id=?', (sid,)).fetchone()
+            self.assertEqual(row['lease_token'], '')
+            self.assertEqual(row['lease_until'], 0)
+        downloads.action(sid, 'resume')
+        item = downloads.listing()['items'][0]
+        self.assertEqual(item['status'], 'queued')
+        self.assertEqual(item['checkpoint'], 'queued')
+        self.assertEqual(item['resume_count'], 1)
+        with patch.object(downloads, 'request', return_value=TEXT):
+            self.assertTrue(downloads.tick())
+
+    def test_claim_lease_and_dedup_are_not_exposed(self):
+        sid = self.submit(books=[dict(url='https://books.example/locked')])
+        with patch.object(downloads, 'request', return_value=TEXT):
+            self.assertTrue(downloads.tick())
+        item = downloads.listing()['items'][0]
+        self.assertEqual(item['status'], 'saved')
+        self.assertEqual(item['checkpoint'], 'saved')
+        self.assertNotIn('lease_token', item)
+        self.assertNotIn('lease_until', item)
+        self.assertEqual(self.submit(books=[dict(url='https://books.example/locked')]), sid)
+
     def test_cancel_retry_and_queue_limit(self):
         sid = self.submit()
         downloads.action(sid, 'cancel')
@@ -190,6 +240,7 @@ class DownloadTest(unittest.TestCase):
         base = '/api/admin/system/downloads'
         self.assertEqual(client.call('GET', base)[0], 401)
         self.assertEqual(client.call('GET', base + '/missing/log')[0], 401)
+        self.assertEqual(client.call('GET', base + '/schedule')[0], 401)
         body = dict(books=[dict(url='https://books.example/book/1')], rights_confirmed=True)
         self.assertEqual(client.call('POST', base, body)[0], 401)
         headers = {'X-Admin-Token': config.ADMIN_TOKEN}
@@ -202,6 +253,11 @@ class DownloadTest(unittest.TestCase):
         code, result = client.call('GET', base, headers=headers)
         self.assertEqual(code, 200, result)
         self.assertEqual(result['items'][0]['status'], 'saved')
+        code, schedule = client.call('GET', base + '/schedule', headers=headers)
+        self.assertEqual(code, 200, schedule)
+        code, schedule = client.call('PUT', base + '/schedule', {'enabled': True, 'interval_seconds': 30}, headers)
+        self.assertEqual(code, 200, schedule)
+        self.assertEqual(schedule['interval_seconds'], 30)
         code, log = client.call('GET', f'{base}/{sid}/log', headers=headers)
         self.assertEqual(code, 200, log)
         self.assertEqual([e['event'] for e in log['events']], ['queued', 'running', 'saved'])

@@ -55,10 +55,15 @@ async function loadDownloadStatus(){
     }
     $('#downloadCounts').textContent=Object.entries(downloadLabels).map(([k,v])=>`${v} ${r.counts[k]||0}`).join(' · ')+'。显示最近 100 个任务；运行中的单本任务最多等待 10 分钟。';
     $('#downloadToggle').textContent=r.enabled?'停用下载':'启用下载';
+    const schedule=r.schedule||{};
+    const interval=$('#downloadScheduleInterval');
+    if(interval && document.activeElement!==interval)interval.value=String(schedule.interval_seconds||0);
+    const pause=$('#downloadSchedulePause');
+    if(pause)pause.textContent=schedule.paused?'恢复定时任务':'暂停定时任务';
     $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
-    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions"><button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
+    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.resume_count?` · 恢复 ${t.resume_count} 次`:''}${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions"><button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${t.status==='interrupted'?`<button class="ghost" data-download-action="resume" data-id="${esc(t.id)}">恢复任务</button>`:''}${['failed','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
 }
 async function downloadClick(b){
   b.disabled=true;
@@ -71,6 +76,15 @@ async function downloadClick(b){
     }else if(b.id==='downloadToggle'){
       const action=$('#downloadToggle').textContent==='停用下载'?'disable':'enable';
       await adminApi(downloadRoot+'/'+action,{method:'POST'});await loadDownloads();
+    }else if(b.id==='downloadScheduleSave'){
+      const interval=Number($('#downloadScheduleInterval').value);
+      if(!Number.isInteger(interval)||interval<0||interval>86400)throw new Error('自动检查间隔应为 0–86400 秒');
+      await adminApi(downloadRoot+'/schedule',{method:'PUT',body:{enabled:true,interval_seconds:interval}});
+      $('#downloadNotice').textContent='定时设置已保存';await loadDownloads();
+    }else if(b.id==='downloadSchedulePause'){
+      const paused=b.textContent.includes('恢复');
+      await adminApi(downloadRoot+'/'+(paused?'resume':'pause'),{method:'POST'});
+      $('#downloadNotice').textContent=paused?'定时任务已恢复':'定时任务已暂停';await loadDownloads();
     }else if(b.id==='downloadDryRun'){
       const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');

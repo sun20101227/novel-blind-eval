@@ -59,8 +59,10 @@
 - 相同规范化 URL 返回已有任务，不重复下载；失败、中断、取消的任务需点击“重新下载”。已存云盘任务不自动追更。dry-run 只校验、去重并返回预计变化，不入队、不调用采集器。停用下载会阻止新提交、重试和后台取队列，已运行的单本任务会完成。
 - 每个入队任务记录授权确认时间；授权只表示操作者已确认自己有权保存和使用作品，平台不会替操作者判断转载、训练或公开评测许可。
 - 页面展示最近 100 条记录和所有状态的数量，5 秒刷新一次；后台进程不依赖页面是否打开。
+- 管理员可在批量下载页设置自动检查间隔（0 表示每次后台唤醒都检查）并暂停/恢复定时任务；设置存入主数据库，重启后继续生效。队列停用与定时暂停是两层开关，恢复不会绕过来源白名单或授权确认。自动检查间隔只控制是否领取下一本，`NOVEL_DOWNLOAD_INTERVAL_SECONDS` 仍是采集请求之间的限速。
 - 已运行任务不支持强制取消；只能取消尚未开始的任务。运行中任务会完成或超时。
 - 重启/恢复时将运行中任务标为“已中断”，不盲目重放；原有排队任务继续。Drive 不可用时暂停，重新连接后恢复检查。
+- 中断时保留最近的采集/校验检查点并清除任务租约；管理员选择恢复后才重新排队，恢复计数和事件日志会保留，避免多个进程重复领取同一本。
 - 失败、中断和取消只能由管理员显式重试；任务日志保存最近 100 条状态事件，事件内容使用固定脱敏消息，不包含书籍正文、采集令牌、邮箱或完整上游响应。
 - 云盘响应不确定时沿用现有锁库机制，不提前报告成功；重连可能发现实际已保存。重试前可先检查小说库，内容去重可避免重复原文文件。
 - 16 MiB 单本上限；内存目录用满、章节报错、没有生成唯一成品 TXT、空文本、错误编码、验证码 HTML 都不会报告正常入库。
@@ -77,10 +79,14 @@
 | `GET /api/admin/system/downloads` | 配置状态、计数与最近任务（不返回令牌） |
 | `POST /api/admin/system/downloads/check` | 连接检查和域名白名单 |
 | `POST /api/admin/system/downloads` | `{ "books": [{ "url": "https://...", "title": "可选" }], "rights_confirmed": true }`；加 `dry_run:true` 只预览、不入队 |
-| `POST /api/admin/system/downloads/{id}/retry` | 失败/中断/已取消任务重新排队 |
+| `POST /api/admin/system/downloads/{id}/retry` | 失败/已取消任务重新排队 |
+| `POST /api/admin/system/downloads/{id}/resume` | 管理员显式恢复中断任务；沿用检查点并重新领取采集任务 |
 | `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |
 | `GET /api/admin/system/downloads/{id}/log` | 返回该任务最近 100 条脱敏状态事件 |
 | `POST /api/admin/system/downloads/enable` / `/disable` | 持久化启用或停用下载队列 |
+| `GET /api/admin/system/downloads/schedule` | 返回定时检查配置、暂停状态和最近运行时间 |
+| `PUT /api/admin/system/downloads/schedule` | `{ "enabled": true, "interval_seconds": 300 }`，保存定时检查配置 |
+| `POST /api/admin/system/downloads/pause` / `/resume` | 管理员暂停或恢复定时任务 |
 
 采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
 协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。

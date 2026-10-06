@@ -208,6 +208,10 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 MIGRATIONS = [
     ("download_jobs", "rights_confirmed", "INTEGER NOT NULL DEFAULT 0"),
     ("download_jobs", "rights_confirmed_at", "TEXT NOT NULL DEFAULT ''"),
+    ("download_jobs", "checkpoint", "TEXT NOT NULL DEFAULT 'queued'"),
+    ("download_jobs", "resume_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_jobs", "lease_token", "TEXT NOT NULL DEFAULT ''"),
+    ("download_jobs", "lease_until", "REAL NOT NULL DEFAULT 0"),
     ("premises", "source_file_id", "TEXT DEFAULT ''"),
     ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),
@@ -316,6 +320,12 @@ def init():
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        # Older queue rows had no lifecycle checkpoint. Preserve their known
+        # terminal state instead of presenting saved/failed work as queued.
+        if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='download_jobs'").fetchone():
+            c.execute("UPDATE download_jobs SET checkpoint=CASE status WHEN 'saved' THEN 'saved' WHEN 'failed' THEN 'failed' "
+                      "WHEN 'cancelled' THEN 'cancelled' WHEN 'interrupted' THEN 'interrupted' WHEN 'running' THEN 'collecting' "
+                      "ELSE checkpoint END WHERE checkpoint='queued' AND status!='queued'")
         c.execute('CREATE INDEX IF NOT EXISTS ix_generation_job ON generation_runs(last_job_id)')
         c.execute("UPDATE generation_runs SET blocked_window='',error='' WHERE status='finished' AND (blocked_window!='' OR error!='')")
         if not c.execute("SELECT 1 FROM variants WHERE kind='human'").fetchone():
