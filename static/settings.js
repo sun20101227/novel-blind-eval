@@ -13,9 +13,15 @@ const fields = [
   ["RATE_LIMIT_PER_MIN","每分钟请求上限","number"]
 ];
 
-function showSection(name){
+function showSection(name, updateUrl=false){
+  const tab=[...document.querySelectorAll('[data-section]')].find(el=>el.dataset.section===name);
+  if(!tab || tab.disabled)name='storage';
   document.querySelectorAll("[data-panel]").forEach(el=>el.classList.toggle("settings-active",el.dataset.panel===name));
   document.querySelectorAll("[data-section]").forEach(el=>{if(el.dataset.section===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
+  const selected=$('[data-section][aria-current]'), nav=$('.settings-nav');
+  nav.scrollLeft += selected.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth-selected.offsetWidth)/2;
+  if(updateUrl)history.replaceState(history.state,'','#'+name);
+
   if(name==='import')loadBooks().catch(e=>toast(e.message));
 }
 
@@ -29,6 +35,18 @@ async function loadBooks(more=false){
     if(more)$('#cloudBooks').insertAdjacentHTML('beforeend',html);else $('#cloudBooks').innerHTML=html||'<p>还没有上传小说。</p>';
     booksNext=r.next_page||'';$('#moreBooks').hidden=!booksNext;
   }finally{booksLoading=false;}
+}
+on(window,'hashchange',()=>showSection(location.hash.slice(1)));
+
+function renderUpdates(u){
+  const sha=/^[a-f0-9]{40}$/.test(u.current || '') ? u.current : '';
+  $('#currentVersion').textContent=u.version ? 'v'+u.version : sha ? '未标记版本' : '初始安装';
+  $('#versionChannel').textContent=u.channel==='release' ? 'Release 安装包' : '源码版本';
+  $('#currentCommit').textContent=sha ? '提交 '+sha.slice(0,8) : '此安装未记录提交编号';
+  $('#versionDetails').hidden=!sha;$('#fullCommit').textContent=sha;
+  $('#updateStatus').textContent=`${u.supervised ? '支持网页更新与自动重启' : '首次安装需通过 launcher.py 启动才能使用网页更新'}${u.message || u.last_result ? '\n'+(u.message || u.last_result) : ''}`;
+  $('#rollback').disabled=!u.supervised || !u.previous_available;
+
 }
 
 function renderStorage(s){
@@ -45,7 +63,7 @@ async function load(){
   renderStorage(s);
   $(".connection-details").open=!s.ready;
   document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=el.dataset.section!=="storage" && (s.backend==="local" || !(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
-  const active=$("[data-section][aria-current]");if(active?.disabled)showSection("storage");
+  showSection(location.hash.slice(1) || $('[data-section][aria-current]')?.dataset.section || 'storage');
   $("#driveLink").replaceChildren();
   if(s.folder_url){const a=document.createElement("a");a.href=s.folder_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="打开云盘工作目录";$("#driveLink").append(a);}
   $("#redirectUri").value=current.redirect_uri;
@@ -66,9 +84,7 @@ async function load(){
     $("#githubRepo").value=v.GITHUB_REPOSITORY || ""; $("#githubRef").value=v.GITHUB_REF || "main";
     $("#secretStatus").textContent=`读者口令：${current.settings.reader_password_set ? "已设置" : "未设置"}；模型密钥：${current.settings.llm_key_set ? "已设置" : "未设置"}；GitHub 令牌：${current.settings.github_key_set ? "已设置" : "未设置"}`;
   }
-  const u=current.updates;
-  $("#updateStatus").textContent=`当前版本：${u.current}\n${u.supervised ? "支持网页更新和自动重启" : "首次安装需通过 launcher.py 启动才能使用网页更新"}\n${u.message || u.last_result || ""}`;
-  $("#rollback").disabled=!u.supervised || !u.previous_available;
+  renderUpdates(current.updates);
 }
 
 async function encodedFile(input, max){
@@ -87,7 +103,7 @@ async function listFiles(){
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.closest('[data-mail-editor]'))return;
-  if(b.dataset.section){showSection(b.dataset.section);return;}
+  if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}
   b.disabled=true;
@@ -108,8 +124,9 @@ document.addEventListener("click",async e=>{
     }else if(b.id==="saveGithub"){
       await adminApi("/api/admin/system/settings",{method:"PUT",body:{GITHUB_REPOSITORY:$("#githubRepo").value,GITHUB_REF:$("#githubRef").value}});
       if($("#githubToken").value)await adminApi("/api/admin/system/credentials",{method:"PUT",body:{github_token:$("#githubToken").value}});
-      $("#githubToken").value="";candidate="";$("#installUpdate").disabled=true;toast("仓库配置已保存");await load();
+      $("#githubToken").value="";candidate="";$("#installUpdate").disabled=true;$('#candidatePanel').hidden=true;toast("仓库配置已保存");await load();
     }else if(b.id==="importNovel" || b.id==='uploadNovel'){
+
       const upload=await encodedFile("#novelFile",16*1024*1024);
       const file=await adminApi('/api/admin/system/books',{method:'POST',body:upload});
       $("#novelFile").value="";App.saved();$('#bookStatus').textContent='TXT 已保存并校验，可随时从云盘读取。';await loadBooks();
@@ -126,11 +143,13 @@ document.addEventListener("click",async e=>{
       const body=b.dataset.restore ? {file_id:b.dataset.restore} : await encodedFile("#legacyDb",128*1024*1024);
       await adminApi("/api/admin/system/restore",{method:"POST",body:{...body,confirm:"恢复"}});toast("数据已恢复");await load();
     }else if(b.id==="checkUpdate"){
+      candidate='';$('#installUpdate').disabled=true;$('#candidatePanel').hidden=true;
       const r=await adminApi("/api/admin/system/update/check",{method:"POST"});candidate=r.sha;
-      $("#updateCandidate").textContent=`${r.available ? "可安装版本" : "已是此版本"}：${r.sha}\n${r.message}`;
+      $('#candidatePanel').hidden=false;
+      $("#updateCandidate").textContent=`${r.available ? "发现更新" : "已是最新提交"} · ${r.sha.slice(0,8)}\n${r.message}`;
       $("#installUpdate").disabled=!r.available || !current.updates.supervised;
     }else if(b.id==="installUpdate"){
-      if(!confirm(`安装 ${candidate}？更新期间网站会短暂重启。`))return;
+      if(!confirm(`安装提交 ${candidate.slice(0,8)}？更新期间网站会短暂重启。`))return;
       await adminApi("/api/admin/system/update/install",{method:"POST",body:{sha:candidate,confirm:"更新"}});toast("更新已开始，稍后刷新状态",6000);
     }else if(b.id==="rollback"){
       if(!confirm("回到上一个代码版本？当前云盘数据会先备份；手动代码回滚保留当前数据。"))return;
@@ -145,7 +164,7 @@ document.addEventListener("click",async e=>{
 $("#adminToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click();});
 setInterval(async()=>{
   if((!token && sessionState.user?.role !== "admin") || document.hidden || $("#panel").hidden)return;
-  try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else renderStorage(next.storage);}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
+  try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else{renderStorage(next.storage);current.updates=next.updates;renderUpdates(next.updates);}}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
 },20000);
 sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403){$('#login').hidden=false;$('#panel').hidden=true;}else{$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
 

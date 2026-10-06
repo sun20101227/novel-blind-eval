@@ -41,9 +41,40 @@ def save_state(value):
     os.replace(temp, directory() / "state.json")
 
 
+def version_info(sha="initial"):
+    """Read the running code's metadata, never the configured update branch or pending target."""
+    def metadata(name):
+        try:
+            value = json.loads((config.ROOT / name).read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    release = metadata(".novel-blind-eval-release.json")
+    installed = metadata(".novel-blind-eval-install.json")
+    valid_sha = lambda value: isinstance(value, str) and re.fullmatch(r"[a-f0-9]{40}", value)
+    # Old launchers record "initial" on fresh archive installations.
+    if not valid_sha(sha) and valid_sha(installed.get("sha")):
+        sha = installed["sha"]
+    archive = valid_sha(sha) and sha == installed.get("sha") and installed.get("channel") == "release"
+    tag = str(installed.get("ref", "")) if archive else ""
+    version = str(release.get("version", ""))
+    if re.fullmatch(r"server-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+        version = tag.removeprefix("server-v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
+        version = ""
+    return dict(current=sha if valid_sha(sha) else "initial", version=version,
+                short_sha=sha[:8] if valid_sha(sha) else "", channel="release" if archive else "source")
+
+
 def status():
     s = state()
-    return dict(_status, supervised=os.environ.get("NOVEL_BLIND_EVAL_SUPERVISED") == "1", current=s.get("sha", "initial"),
+    # During a pending restart, state.json already points at the next release.
+    # The current process must continue to report the code it is actually running.
+    sha = s.get("sha", "initial")
+    if s.get("pending") and Path(s.get("current", "")).resolve() != config.ROOT.resolve():
+        sha = s.get("previous_sha", "initial")
+    return dict(_status, **version_info(sha), supervised=os.environ.get("NOVEL_BLIND_EVAL_SUPERVISED") == "1",
                 previous_available=bool(s.get("previous")), last_result=s.get("result", ""))
 
 
@@ -90,7 +121,7 @@ def check():
         raise ValueError("GitHub 未返回有效提交")
     _checked = dict(repo=repo, sha=sha, expires=time.monotonic() + 600)
     return dict(sha=sha, message=str(result.get("commit", {}).get("message", ""))[:500],
-                available=sha != state().get("sha"), url=f"https://github.com/{repo}/commit/{sha}")
+                available=sha != status()["current"], url=f"https://github.com/{repo}/commit/{sha}")
 
 
 def unpack(data, target):
@@ -149,7 +180,7 @@ def prepare_restart(target, sha):
             raise ValueError("请等生成、导入任务完成后更新")
         backup = cloud.store.backup("before-update")
         old = state()
-        save_state(dict(current=str(target), sha=sha, previous=old["current"], previous_sha=old["sha"],
+        save_state(dict(current=str(target), sha=sha, previous=old["current"], previous_sha=status()["current"],
                         pending=True, backup_id=backup["id"], result="等待启动新版本"))
         cloud.store.maintenance = True
     # The supervisor owns process restart and rollback. Never invoke a shell from a web request.

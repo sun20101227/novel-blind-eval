@@ -24,10 +24,11 @@
 
 let mode = 'login', verificationRequired = true;
 api('/api/config').then(c=>{verificationRequired=c.email_verification_required!==false;setMode(mode);}).catch(()=>{});
-async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#resetEmail').value,code:$('#resetCode').value,password:$('#resetPassword').value}});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
-$('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();resetAction('reset');};
+async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const body={email:$('#resetEmail').value};if(action==='reset'){body.code=$('#resetCode').value;body.password=$('#resetPassword').value;}const r=await api('/api/auth/'+action,{method:'POST',body});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
+$('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();return resetAction('reset');};
 function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
 function setMode(next){
+  if(next!==mode)$('#password').value='';
   mode=next; $('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mode===mode)));
   const registering=mode==='register', verifying=mode==='verify';
@@ -47,7 +48,9 @@ $('#authForm').addEventListener('submit', async e=>{
   e.preventDefault(); const btn=$('#submitBtn'); btn.disabled=true; $('#message').hidden=true;
   document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
   try{
-    const data=await api('/api/auth/'+mode,{method:'POST',body:{username:$('#username').value.trim(),email:$('#email').value.trim(),password:$('#password').value,code:$('#code').value.trim()}});
+    const body=mode==='verify'?{email:$('#email').value.trim(),code:$('#code').value.trim()}:{username:$('#username').value.trim(),password:$('#password').value};
+    if(mode==='register')body.email=$('#email').value.trim();
+    const data=await api('/api/auth/'+mode,{method:'POST',body});
     if(mode==='register'){
       if(data.verification_required===false){setMode('login');message('账户已创建，可以直接登录。');$('#password').focus();}
       else{setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}

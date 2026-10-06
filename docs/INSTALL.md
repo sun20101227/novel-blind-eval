@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.1.2**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
+当前服务器版为 **server-v2.1.3**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.1.2
+NOVEL_BLIND_EVAL_VERSION=server-v2.1.3
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
@@ -42,6 +42,12 @@ unset GITHUB_TOKEN
 5. 在 `/settings` 填写模型、私人 GitHub 仓库、分支和只读 token。安装脚本保存的 GitHub token 可复用；过期后在网页更换。
 
 服务器只保留授权凭据和代码。账号、邮箱、密码哈希、会话、文章、投票和非密钥设置随内存数据库同步保存到个人 Drive。每次变更经云盘确认才返回成功；连接失败暂停读写，不创建本地业务数据库。Google 授权、SMTP 和模型可用性需用自己的服务配置完成验证。
+
+### 密码的传输与保存
+
+注册、登录和修改密码等需要校验密码的操作，通过同源 HTTPS 请求提交原始密码。浏览器开发者工具的 Network / Payload 会显示浏览器持有的请求内容，这不能说明网络上以明文传输。公网部署必须使用 HTTPS；浏览器到 HTTPS 终结点之间由 TLS 加密。反向代理到应用的连接也应限制在本机或受保护的网络内。
+
+服务器使用每个密码独立的随机盐和 `scrypt` 计算密码哈希，账户表只保存哈希，不保存原始账号密码。不要用可重放的前端哈希代替 HTTPS。2.1.3 起，邮箱验证只发送邮箱与验证码，请求找回验证码只发送邮箱；注册完成或切换账户操作时清空原密码框。
 
 ### Google 授权后仍无法连接
 
