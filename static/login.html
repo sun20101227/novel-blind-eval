@@ -48,7 +48,7 @@ $('#authForm').addEventListener('submit', async e=>{
     const data=await api('/api/auth/'+mode,{method:'POST',body:{username:$('#username').value.trim(),email:$('#email').value.trim(),password:$('#password').value,code:$('#code').value.trim()}});
     if(mode==='register'){setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
     else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
-    else{sessionState=data; const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
+    else{sessionState=data; if(data.user?.must_change_password){location.replace('/account');return;} const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
   }catch(err){message(err.message,true);}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
 });
 $('#resendBtn').onclick=async()=>{const b=$('#resendBtn');b.disabled=true;try{if(!$('#email').reportValidity()||!$('#email').value)return;const r=await api('/api/auth/resend',{method:'POST',body:{email:$('#email').value.trim()}});message(r.message);}catch(e){message(e.message,true);}finally{b.disabled=false;}};

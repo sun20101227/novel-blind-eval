@@ -42,13 +42,17 @@ def route(c, action, body, ip, user):
                 c.execute('INSERT INTO recovery_codes VALUES(?,?,?,?,?,?,0) ON CONFLICT(user_id,purpose) DO UPDATE SET '
                           'email=excluded.email,digest=excluded.digest,expires=excluded.expires,sent_at=excluded.sent_at,attempts=0',
                           (uid,purpose,email,auth.digest(f'{uid}:{purpose}:{code}'),stamp+600,stamp))
-            try:
-                auth.send_mail(c,email,config.SITE_NAME+' · 账户验证',f'验证码：{code}\n10 分钟有效。请勿向他人提供；如非本人操作请忽略。')
-            except auth.AuthError:
-                with db.tx(c):
-                    c.execute('DELETE FROM recovery_codes WHERE user_id=? AND purpose=? AND sent_at=?', (uid,purpose,stamp))
-                if binding:
-                    raise
+            from .integrations import settings
+            mail_settings = settings(c)
+            def deliver():
+                try:
+                    auth.send_mail(mail_settings,email,config.SITE_NAME+' · 账户验证',f'验证码：{code}\n10 分钟有效。请勿向他人提供；如非本人操作请忽略。')
+                except auth.AuthError:
+                    with db.connect() as target, db.tx(target):
+                        target.execute('DELETE FROM recovery_codes WHERE user_id=? AND purpose=? AND sent_at=?', (uid,purpose,stamp))
+                    if binding:
+                        raise
+            return auth.Pending(deliver, {'ok': True, 'message': '绑定验证码已发送' if binding else '如果邮箱已绑定账户，找回验证码已发送'}), None
         return {'ok': True, 'message': '绑定验证码已发送' if binding else '如果邮箱已绑定账户，找回验证码已发送'}, None
     if action not in ('reset', 'email-confirm'):
         raise auth.AuthError('未知账户操作')
@@ -69,7 +73,7 @@ def route(c, action, body, ip, user):
                     except sqlite3.IntegrityError:
                         raise auth.AuthError('此邮箱已被其他账户使用') from None
                 else:
-                    c.execute('UPDATE users SET password_hash=? WHERE id=?', (hashed,target['id']))
+                    c.execute('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?', (hashed,target['id']))
                     c.execute('DELETE FROM sessions WHERE user_id=?', (target['id'],))
                 c.execute('DELETE FROM recovery_codes WHERE user_id=?', (target['id'],))
     if not valid:

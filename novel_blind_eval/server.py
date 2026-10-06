@@ -10,12 +10,13 @@ import time
 import uuid
 import html
 import os
+import io
 from collections import defaultdict
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-from . import arena, auth, config, db, integrations, llm, stats, textutil
+from . import arena, auth, config, db, integrations, llm, stats, textutil, logs
 
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
@@ -99,6 +100,9 @@ class Handler(BaseHTTPRequestHandler):
         return len(q) <= config.RATE_LIMIT_PER_MIN
 
     def send_json(self, obj, status=200, extra_headers=None):
+        if getattr(self, "_collect_response", False):
+            self._pending_response = lambda: self.send_json(obj, status, extra_headers)
+            return
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -110,20 +114,62 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
+        return self._body
+
+    def read_body(self, path):
+        need(not self.headers.get("Transfer-Encoding"), "不支持分块请求", 400)
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ApiError(400, "格式不对") from None
-        limit = 180 * 1024 * 1024 if self.path in ("/api/admin/system/import", "/api/admin/system/restore") and self.is_admin() else config.MAX_BODY
+        large = path in ("/api/admin/system/import", "/api/admin/system/restore", "/api/admin/ops/upload")
+        if large:
+            if not self.token_admin():
+                with db.connect() as c:
+                    self._user = auth.session(c, self.read_session_token())
+                need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
+                self.require_password_change(path)
+            self.validate_write(self.command, path)
+        limit = 180 * 1024 * 1024 if large else config.MAX_BODY
         need(0 <= n <= limit, "内容太大", 413)
-        if not n:
-            return {}
+        deadline = time.monotonic() + (120 if large else 15)
+        raw = bytearray()
         try:
-            value = json.loads(self.rfile.read(n).decode("utf-8"))
-            need(isinstance(value, dict), "请求内容必须是对象")
-            return value
+            while len(raw) < n:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                self.connection.settimeout(remaining)
+                block = self.rfile.read1(min(65536, n - len(raw)))
+                need(block, "请求内容不完整", 400)
+                raw.extend(block)
+        except TimeoutError:
+            self.close_connection = True
+            raise ApiError(408, "请求读取超时，请重试") from None
+        finally:
+            self.connection.settimeout(15)
+        if path == '/api/admin/ops/upload':
+            self._upload = io.BytesIO(raw)
+            return
+        try:
+            self._body = json.loads(raw.decode("utf-8")) if raw else {}
+            need(isinstance(self._body, dict), "请求内容必须是对象")
         except (ValueError, UnicodeDecodeError):
-            raise ApiError(400, "格式不对")
+            raise ApiError(400, "格式不对") from None
+
+    def require_password_change(self, path):
+        if self._user and self._user["must_change_password"] and not self.token_admin():
+            need(path in ("/account", "/static/account.html", "/api/auth/me", "/api/auth/password", "/api/auth/logout"),
+                 "请先在账户页修改初始密码", 403)
+
+    def redirect(self, target):
+        if self._collect_response:
+            self._pending_response = lambda: self.redirect(target)
+            return
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def participant(self, c):
         need(self._user, "请先登录并验证邮箱", 401)
@@ -178,6 +224,21 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("PUT")
 
     def dispatch(self, method):
+        self._collect_response = True
+        self._pending_response = None
+        self._body = {}
+        self.connection.settimeout(15)
+        try:
+            self._dispatch(method)
+        finally:
+            self._collect_response = False
+        if self._pending_response:
+            try:
+                self._pending_response()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+                self.close_connection = True
+
+    def _dispatch(self, method):
         from . import cloud, drive, system
         self._set_cookie = None
         self._user = None
@@ -185,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
         path = url.path.rstrip("/") or "/"
         try:
             if path == "/api/health" and method == "GET":
-                ready = config.STORAGE_BACKEND != "drive" or cloud.store.status()["ready"]
+                ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
                 return self.send_json({"ok": ready, "instance": os.environ.get("NOVEL_BLIND_EVAL_BOOT_ID", INSTANCE_ID)}, 200 if ready else 503)
             if path == "/api/oauth/callback" and method == "GET":
                 return self.oauth_callback(parse_qs(url.query))
@@ -195,6 +256,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.static(name)
                 if path == "/api/config":
                     return self.send_json(self.api_config(None, [], {}))
+            if method != "GET":
+                self.validate_write(method, path)
+                self.read_body(path)
             if path == "/api/admin/system" or path.startswith("/api/admin/system/"):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
@@ -202,6 +266,7 @@ class Handler(BaseHTTPRequestHandler):
                     with db.connect() as c:
                         self._user = auth.session(c, self.read_session_token())
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
+                self.require_password_change(path)
                 self.validate_write(method, path)
                 # OAuth, reconnect, restore and update must run outside the database lock.
                 out = system.handle(self, method, path)
@@ -209,24 +274,17 @@ class Handler(BaseHTTPRequestHandler):
             with db.connect() as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
+                self.require_password_change(path)
                 if method == "GET" and (path in PAGES or path.startswith("/static/")):
                     # Protect direct /static/foo.html access too; scripts/styles stay public.
                     name = PAGES.get(path) or path[len("/static/"):]
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
-                            self.send_response(302)
-                            self.send_header("Location", "/login?next=" + quote(path, safe=""))
-                            self.send_header("Content-Length", "0")
-                            self.end_headers()
-                            return
+                            return self.redirect("/login?next=" + quote(path, safe=""))
                         if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
-                        self.send_response(302)
-                        self.send_header("Location", "/settings")
-                        self.send_header("Content-Length", "0")
-                        self.end_headers()
-                        return
+                        return self.redirect("/settings")
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
@@ -235,11 +293,7 @@ class Handler(BaseHTTPRequestHandler):
                         target = "/integrations?drive=connected"
                     except ApiError as e:
                         target = "/integrations?drive=error&message=" + quote(e.msg[:200], safe="")
-                    self.send_response(302)
-                    self.send_header("Location", target)
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
+                    return self.redirect(target)
                 need(path.startswith("/api/"), "找不到这个页面", 404)
                 need(self.rate_ok(), "请求太频繁了，稍等一会儿再试", 429)
                 self.validate_write(method, path)
@@ -263,8 +317,8 @@ class Handler(BaseHTTPRequestHandler):
                                 offset,total = int(q.get('offset',['-1'])[0]),int(q.get('total',['0'])[0])
                             except ValueError:
                                 raise ApiError(400, '上传偏移不正确') from None
-                            return self.send_json(operations.receive_chunk(self.rfile,length,q.get('kind',[''])[0],q.get('name',[''])[0],q['upload_id'][0],offset,total))
-                        return self.send_json(operations.receive(self.rfile, length, q.get('kind', [''])[0], q.get('name', [''])[0]))
+                            return self.send_json(operations.receive_chunk(self._upload,length,q.get('kind',[''])[0],q.get('name',[''])[0],q['upload_id'][0],offset,total))
+                        return self.send_json(operations.receive(self._upload, length, q.get('kind', [''])[0], q.get('name', [''])[0]))
                     if path == '/api/admin/ops/download' and method == 'GET':
                         file = operations.file_path(q.get('kind', [''])[0], q.get('name', [''])[0])
                         self.send_response(200)
@@ -286,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         need(method == "POST", "没有这个接口", 404)
                         out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
+                        if isinstance(out, auth.Pending):
+                            out = Deferred(out.run)
                         if cookie is not None:
                             self.session_cookie(cookie)
                 else:
@@ -308,7 +364,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError):
             self.send_json({"error": "输入格式不正确，请检查填写内容"}, 400)
         except Exception as e:  # noqa: BLE001
-            self.send_json({"error": "服务器操作失败，请检查云盘连接或稍后重试"}, 500)
+            number = logs.event("http.request", error=e)
+            self.send_json({"error": "服务器操作失败（编号 " + number + "），请联系管理员"}, 500)
 
     def oauth_callback(self, query):
         from . import cloud, credentials, drive
@@ -339,6 +396,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def static(self, name):
+        if getattr(self, "_collect_response", False):
+            f = (config.STATIC_DIR / name).resolve()
+            need(f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file(), "找不到这个页面", 404)
+            self._pending_response = lambda: self.static(name)
+            return
         f = (config.STATIC_DIR / name).resolve()
         need(f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file(), "找不到这个页面", 404)
         data = f.read_bytes()
@@ -630,6 +692,8 @@ class Handler(BaseHTTPRequestHandler):
         return f"{scheme}://{host}/api/admin/settings/drive/callback"
 
     def admin(self, c, method, parts, q):
+        if parts == ["logs"] and method == "GET":
+            return {"lines": logs.tail()}
         if parts == ["ops", "model-test"] and method == "POST":
             self.body()
             need(llm.enabled(), "先在系统设置中保存模型地址、名称和密钥")
@@ -700,8 +764,11 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["settings", "mail-test"] and method == "POST":
             email = str(b.get("email", "")).strip()
             need(len(email) <= 254 and re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email), "请输入有效邮箱")
-            auth.send_mail(c, email, config.SITE_NAME + " · 邮件测试", "邮件配置成功，读者现在可以注册并验证邮箱。")
-            return {"ok": True}
+            mail_settings = integrations.settings(c)
+            def deliver():
+                auth.send_mail(mail_settings, email, config.SITE_NAME + " · 邮件测试", "邮件配置成功，读者现在可以注册并验证邮箱。")
+                return {"ok": True}
+            return Deferred(deliver)
         if parts == ["settings", "drive-test"] and method == "POST":
             from .drive_backup import DriveClient, DriveError
             try:
@@ -974,6 +1041,7 @@ def _auto_backup():
 
 
 def serve():
+    logs.setup()
     if config.STORAGE_BACKEND == "local":
         db.init()
     httpd = ThreadingHTTPServer((config.HOST, config.PORT), Handler)

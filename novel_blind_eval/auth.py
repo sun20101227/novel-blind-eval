@@ -40,6 +40,16 @@ class AuthError(Exception):
         self.status = status
 
 
+class Pending:
+    """Prepared external work, executed by the handler after releasing its connection."""
+    def __init__(self, action, result):
+        self.action, self.result = action, result
+
+    def run(self):
+        self.action()
+        return self.result
+
+
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -61,11 +71,17 @@ def check_password(password, stored):
 
 def init(c):
     c.executescript(SCHEMA)
+    if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
+        c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
     from . import recovery
     c.executescript(recovery.SCHEMA)
     # Startup never resets an existing account's password or role.
     if not c.execute("SELECT 1 FROM users WHERE username='admin'").fetchone():
         create_user(c, "admin", None, config.ADMIN_TOKEN if config.STORAGE_BACKEND == "drive" else "admin", role="admin", verified=True)
+    if config.STORAGE_BACKEND == "drive":
+        for row in c.execute("SELECT id,password_hash FROM users WHERE role='admin'").fetchall():
+            if check_password("admin", row["password_hash"]):
+                c.execute("UPDATE users SET must_change_password=1 WHERE id=?", (row["id"],))
 
 
 def create_user(c, username, email, password, *, role="reader", verified=False):
@@ -77,7 +93,7 @@ def create_user(c, username, email, password, *, role="reader", verified=False):
 
 
 def user_info(user):
-    return {k: user[k] for k in ("id", "username", "email", "role", "verified")}
+    return {k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")}
 
 
 def session(c, token):
@@ -105,7 +121,7 @@ def validate_password(password):
 
 def send_mail(c, address, subject, content):
     from .integrations import settings
-    s = settings(c)
+    s = c if isinstance(c, dict) else settings(c)
     if not s["SMTP_HOST"] or not s["SMTP_FROM"]:
         raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
     msg = EmailMessage()
@@ -139,13 +155,17 @@ def send_code(c, user):
         c.execute("INSERT INTO email_codes VALUES(?,?,?,?,0) ON CONFLICT(user_id) DO UPDATE SET "
                   "digest=excluded.digest, expires=excluded.expires, sent_at=excluded.sent_at, attempts=0",
                   (user["id"], hashed, now + 600, now))
-    try:
-        send_mail(c, user["email"], f"{config.SITE_NAME} · 验证邮箱",
-                  f"你的验证码是：{code}\n\n10 分钟内有效。请在注册页面输入，验证成功后才能阅读和投票。\n如果不是你本人申请，请忽略这封邮件。")
-    except AuthError:
-        with db.tx(c):
-            c.execute("DELETE FROM email_codes WHERE user_id=? AND digest=?", (user["id"], hashed))
-        raise
+    from .integrations import settings
+    mail_settings, user = settings(c), dict(user)
+    def deliver():
+        try:
+            send_mail(mail_settings, user["email"], f"{config.SITE_NAME} · 验证邮箱",
+                      f"你的验证码是：{code}\n\n10 分钟内有效。请在注册页面输入，验证成功后才能阅读和投票。\n如果不是你本人申请，请忽略这封邮件。")
+        except AuthError:
+            with db.connect() as target, db.tx(target):
+                target.execute("DELETE FROM email_codes WHERE user_id=? AND digest=?", (user["id"], hashed))
+            raise
+    return deliver
 
 
 def route(c, action, body, ip, user=None, token=""):
@@ -170,14 +190,14 @@ def route(c, action, body, ip, user=None, token=""):
             if c.execute("SELECT 1 FROM users WHERE username=? OR email=?", (name, email)).fetchone():
                 raise AuthError("用户名或邮箱已注册；尚未验证的邮箱可以重发验证码", 409)
             uid = create_user(c, name, email, password)
-        send_code(c, c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
-        return {"ok": True, "email": email}, None
+        delivery = send_code(c, c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+        return Pending(delivery, {"ok": True, "email": email}), None
     if action == "resend":
         limit(c, "email:" + ip, 8, 3600)
         email = str(body.get("email", "")).strip().lower()[:254]
         pending = c.execute("SELECT * FROM users WHERE email=? AND verified=0 AND disabled=0", (email,)).fetchone()
         if pending:
-            send_code(c, pending)
+            return Pending(send_code(c, pending), {"ok": True, "message": "如果邮箱尚未验证，验证码已发送"}), None
         return {"ok": True, "message": "如果邮箱尚未验证，验证码已发送"}, None
     if action == "verify":
         limit(c, "verify:" + ip, 30, 900)
@@ -224,7 +244,9 @@ def route(c, action, body, ip, user=None, token=""):
         validate_password(body.get("password"))
         new_hash = password_hash(body["password"])
         with db.tx(c):
-            c.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, user["id"]))
+            c.execute("UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?", (new_hash, user["id"]))
             c.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+            c.execute("DELETE FROM recovery_codes WHERE user_id=?", (user["id"],))
+            c.execute("DELETE FROM email_codes WHERE user_id=?", (user["id"],))
         return {"ok": True}, ""
     raise AuthError("没有这个接口", 404)

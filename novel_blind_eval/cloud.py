@@ -79,6 +79,8 @@ class Store:
             self.client = client
             try:
                 memory = self.database(data)
+                from .migration import sanitize
+                sanitize(memory)
             except Exception:
                 self.error = "云盘数据库校验失败，请在本页选择云盘备份恢复"
                 raise Unavailable(self.error) from None
@@ -139,6 +141,15 @@ class Store:
                         folder_url=(f"https://drive.google.com/drive/folders/{self.client.folder}" if self.client else ""),
                         authorized=bool(credentials.get("google_refresh_token")))
 
+    def ready(self):
+        """Health checks never wait for a slow Drive upload or a business request."""
+        if not self.lock.acquire(blocking=False):
+            return False
+        try:
+            return not self.error and self.memory is not None and not self.maintenance
+        finally:
+            self.lock.release()
+
     def backup(self, tag="manual"):
         with self.lock:
             self.require()
@@ -160,7 +171,12 @@ class Store:
     def restore(self, data):
         from . import db
         candidate = self.database(data)
-        candidate.close()
+        try:
+            from .migration import sanitize
+            sanitize(candidate)
+            data = candidate.serialize()
+        finally:
+            candidate.close()
         with self.lock:
             if self.active_tasks or self.maintenance:
                 raise Unavailable("请等后台任务结束再恢复数据")
@@ -170,7 +186,16 @@ class Store:
                 previous = self.client.open()
                 if previous:
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
-                    self.client.create(f"novel-blind-eval-{stamp}-before-recovery.sqlite", previous, "backup")
+                    try:
+                        old = self.database(previous)
+                    except (Unavailable, sqlite3.DatabaseError):
+                        old = None
+                    if old is not None:
+                        try:
+                            sanitize(old)
+                            self.client.create(f"novel-blind-eval-{stamp}-before-recovery.sqlite", old.serialize(), "backup")
+                        finally:
+                            old.close()
                 self.durable = b""
             else:
                 if self.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone():
