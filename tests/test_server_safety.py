@@ -1,13 +1,15 @@
 import http.client
+import io
 import json
 import socket
 import threading
 import time
 import unittest
+import urllib.error
 from unittest.mock import patch
 
 import test_cloud as fixture
-from novel_blind_eval import auth, cloud, config, credentials, db, logs, server
+from novel_blind_eval import auth, cloud, config, credentials, db, llm, logs, server
 
 
 class SafetyTest(unittest.TestCase):
@@ -106,6 +108,81 @@ class SafetyTest(unittest.TestCase):
             self.assertEqual(self.call('/api/auth/forgot', {'email': 'owner@example.test'})[0], 200)
         self.assertEqual(self.call('/api/auth/password', {'current': 'test-token', 'password': 'new-password'}, True)[0], 200)
         self.assertEqual(self.call('/api/auth/reset', {'email': 'owner@example.test', 'code': '123456', 'password': 'attacker-password'})[0], 400)
+
+    def test_cloud_model_test_accepts_settings_and_legacy_urls(self):
+        self.assertEqual(self.login()[0], 200)
+        version = self.fixture.remote.version
+        reply = json.dumps({'choices': [{'message': {'content': 'OK'}}]}).encode()
+        with patch.multiple(config, LLM_BASE_URL='https://model.example.test/v1', LLM_MODEL='test-model',
+                            LLM_API_KEY='synthetic-model-key'), \
+             patch('urllib.request.urlopen', side_effect=lambda *a, **k: io.BytesIO(reply)) as request:
+            for route in ('settings', 'ops'):
+                with self.subTest(route=route):
+                    status, out = self.call('/api/admin/' + route + '/model-test', {}, True)
+                    self.assertEqual(status, 200, out)
+                    self.assertEqual(out, {'ok': True})
+            self.assertEqual(request.call_count, 2)
+            for args, kwargs in request.call_args_list:
+                req = args[0]
+                self.assertEqual(req.full_url, 'https://model.example.test/v1/chat/completions')
+                self.assertEqual(json.loads(req.data)['max_tokens'], 8)
+                self.assertEqual(json.loads(req.data)['model'], 'test-model')
+        self.assertEqual(self.fixture.remote.version, version)
+
+    def test_cloud_model_test_keeps_auth_csrf_and_local_ops_boundaries(self):
+        with patch.object(llm, 'chat') as request:
+            for route in ('settings', 'ops'):
+                self.assertEqual(self.call('/api/admin/' + route + '/model-test', {})[0], 401)
+            self.assertEqual(self.login()[0], 200)
+            original_csrf, self.csrf = self.csrf, 'invalid'
+            for route in ('settings', 'ops'):
+                self.assertEqual(self.call('/api/admin/' + route + '/model-test', {}, True)[0], 403)
+            self.csrf = original_csrf
+            self.assertEqual(self.call('/api/admin/ops/status', authenticated=True)[0], 409)
+            self.assertEqual(self.call('/api/admin/ops/jobs', {}, True)[0], 409)
+            self.assertEqual(self.call('/api/admin/ops/model-test', authenticated=True)[0], 409)
+            with db.connect() as c:
+                auth.create_user(c, 'reader-model', 'reader@example.test', 'reader-password', verified=True)
+            self.assertEqual(self.call('/api/auth/login', {'username': 'reader-model', 'password': 'reader-password'})[0], 200)
+            for route in ('settings', 'ops'):
+                self.assertEqual(self.call('/api/admin/' + route + '/model-test', {}, True)[0], 403)
+            request.assert_not_called()
+
+    def test_cloud_model_test_does_not_hold_database_lock(self):
+        self.assertEqual(self.login()[0], 200)
+        entered, release = threading.Event(), threading.Event()
+        output = []
+        def chat(*args, **kwargs):
+            entered.set()
+            release.wait(5)
+            return 'OK'
+        with patch.object(llm, 'enabled', return_value=True), patch.object(llm, 'chat', side_effect=chat):
+            thread = threading.Thread(target=lambda: output.append(self.call('/api/admin/settings/model-test', {}, True)))
+            thread.start()
+            try:
+                self.assertTrue(entered.wait(2))
+                start = time.monotonic()
+                self.assertEqual(self.call('/api/auth/me')[0], 200)
+                self.assertEqual(self.call('/api/health')[0], 200)
+                self.assertLess(time.monotonic() - start, 1)
+            finally:
+                release.set()
+                thread.join()
+        self.assertEqual(output, [(200, {'ok': True})])
+
+    def test_cloud_model_test_reports_configuration_and_safe_connection_errors(self):
+        self.assertEqual(self.login()[0], 200)
+        with patch.object(llm, 'enabled', return_value=False), patch.object(llm, 'chat') as request:
+            self.assertEqual(self.call('/api/admin/settings/model-test', {}, True)[0], 400)
+            request.assert_not_called()
+        failure = urllib.error.HTTPError('https://model.example.test/v1/chat/completions', 401,
+                                         'synthetic-private-error', {}, io.BytesIO(b'synthetic-secret-response'))
+        with patch.multiple(config, LLM_BASE_URL='https://model.example.test/v1', LLM_MODEL='test-model',
+                            LLM_API_KEY='synthetic-model-key'), patch('urllib.request.urlopen', side_effect=failure):
+            status, out = self.call('/api/admin/settings/model-test', {}, True)
+        self.assertEqual(status, 502, out)
+        self.assertIn('错误编号', out['error'])
+        self.assertNotIn('synthetic-', json.dumps(out) + '\n'.join(logs.tail()))
 
     def legacy(self, weak=False):
         candidate = cloud.Store.database(self.fixture.remote.data)

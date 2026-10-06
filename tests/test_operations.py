@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
-from novel_blind_eval import auth, config, db, integrations, operations, update
+from novel_blind_eval import auth, config, db, integrations, llm, operations, update
 try:
     from tests import test_auth as auth_fixture
 except ImportError:
@@ -61,6 +61,14 @@ class CloudAdminTest(unittest.TestCase):
         for change in [{'LLM_TEMPERATURE':'nan'}, {'LLM_CONCURRENCY':'0'}, {'BACKUP_KEEP':'0'},
                        {'PUBLIC_URL':'https://user:secret@evil.test'}, {'UPDATE_CHANNEL':'anything'}, {'HOST':'0.0.0.0'}]:
             self.assertEqual(self.client.call('PUT','/api/admin/settings',change)[0],400)
+
+    def test_local_model_test_accepts_settings_and_legacy_urls(self):
+        with patch.object(llm, 'enabled', return_value=True), patch.object(llm, 'chat', return_value='OK') as request:
+            for route in ('settings', 'ops'):
+                status, out = self.client.call('POST', '/api/admin/' + route + '/model-test', {})
+                self.assertEqual(status, 200, out)
+                self.assertEqual(out, {'ok': True})
+            self.assertEqual(request.call_count, 2)
 
     def test_upload_download_authorization_and_path_validation(self):
         self.assertEqual(self.upload('books','test.txt',b'book')[0],200)

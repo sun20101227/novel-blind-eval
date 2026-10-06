@@ -303,7 +303,8 @@ class Handler(BaseHTTPRequestHandler):
                     from . import operations, update
                     need(not (operations.root() / 'restore.json').exists(), '正在恢复备份，请稍后重新登录', 503)
                     need(not update._job.get('running'), '正在更新，请稍后提交', 503)
-                if path.startswith('/api/admin/ops/'):
+                # The legacy model-test URL is shared by both storage backends.
+                if path.startswith('/api/admin/ops/') and not (path == '/api/admin/ops/model-test' and method == 'POST'):
                     need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
                     need(config.STORAGE_BACKEND == 'local', '云盘模式请在系统设置中管理数据', 409)
                     q = parse_qs(url.query)
@@ -794,11 +795,12 @@ class Handler(BaseHTTPRequestHandler):
     def admin(self, c, method, parts, q):
         if parts == ["logs"] and method == "GET":
             return {"lines": logs.tail()}
-        if parts == ["ops", "model-test"] and method == "POST":
+        if parts in (["settings", "model-test"], ["ops", "model-test"]) and method == "POST":
             self.body()
             need(llm.enabled(), "先在系统设置中保存模型地址、名称和密钥")
+            endpoint = llm.endpoint()
             def test_model():
-                self._ask(llm.chat, [{"role": "user", "content": "Reply OK."}])
+                self._ask(llm.chat, [{"role": "user", "content": "Reply OK."}], max_tokens=8, ep=endpoint)
                 return {"ok": True}
             return Deferred(test_model)
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
@@ -884,13 +886,6 @@ class Handler(BaseHTTPRequestHandler):
                     return operations.schedule_restore(b.get('name'))
                 need(update.supervised(), '当前部署未配置自动重启，需要首次安装时配置进程守护', 409)
                 update._restart_soon()
-                return {'ok': True}
-            if parts == ['ops', 'model-test'] and method == 'POST':
-                need(llm.enabled(), '先在服务设置保存模型地址、名称和密钥')
-                try:
-                    llm.chat([{'role': 'user', 'content': 'Reply OK.'}], max_tokens=8)
-                except Exception:
-                    raise ApiError(502, '模型连接失败，请检查地址、模型名、密钥和服务器出站网络') from None
                 return {'ok': True}
             raise ApiError(404, '没有这个运维接口')
         if parts == ["settings", "drive", "start"] and method == "POST":
@@ -1175,10 +1170,10 @@ class Handler(BaseHTTPRequestHandler):
         raise ApiError(404, "没有这个管理接口")
 
     @staticmethod
-    def _ask(fn, *args):
+    def _ask(fn, *args, **kwargs):
         """调用大模型起草 / 总结，把出错变成管理页面能看懂的提示。"""
         try:
-            return fn(*args)
+            return fn(*args, **kwargs)
         except llm.Blocked:
             raise ApiError(422, "被模型的内容审核拦下了，请重试或手动修改")
         except llm.LLMError as e:
