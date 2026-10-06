@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 import test_cloud
-from novel_blind_eval import config, db, generation_control as control, llm, models, model_transport as transport, schedules
+from novel_blind_eval import cloud, config, db, generation_control as control, llm, models, model_transport as transport, runtime, schedules
 
 
 class Windows(unittest.TestCase):
@@ -58,9 +58,14 @@ class Supply(unittest.TestCase):
         end=time.monotonic()+6
         while time.monotonic()<end:
             with db.connect() as c:job=dict(c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone())
-            if job['status']!='running' and jid not in llm._active_jobs:return job
+            # Terminal job state is durable before Drive and pool cleanup. These
+            # isolated tests reconnect/tear down only after both reservations end.
+            pool=runtime.background().snapshot()
+            if (job['status']!='running' and jid not in llm._active_jobs
+                    and not self.store.active_tasks and not (pool['active'] or pool['queued'])):
+                return job
             time.sleep(.01)
-        self.fail('job did not finish')
+        self.fail(f'job did not drain: status={job["status"]}, cloud_tasks={self.store.active_tasks}, pool={pool}')
 
     def window(self,cap=100):
         with db.connect() as c:return schedules.run_once(c,dict(variant_ids=[self.vid],call_limit=cap))['run_id']
@@ -83,6 +88,67 @@ class Supply(unittest.TestCase):
                 self.assertEqual(c.execute('SELECT calls FROM schedule_runs WHERE id=?',(wid,)).fetchone()[0],4)
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE variant_id=?',(self.vid,)).fetchone()[0],1)
                 self.assertEqual(llm.generation_plan(c,self.vid,[self.pid])['total'],0)
+
+    def cleanup_boundary(self, *, failed):
+        cloud_entered,cloud_release=threading.Event(),threading.Event()
+        pool_entered,pool_release=threading.Event(),threading.Event()
+        observed=threading.Event();pool=runtime.background()
+        end_task,close,snapshot=self.store.end_task,runtime.Lease.close,pool.snapshot
+
+        def delayed_cloud_release():
+            cloud_entered.set()
+            cloud_release.wait()  # The test's finally always releases both gates.
+            end_task()
+
+        def delayed_pool_release(lease):
+            if lease.pool is pool:
+                pool_entered.set()
+                pool_release.wait()
+            close(lease)
+
+        def observe_waiter():
+            state=snapshot()
+            if threading.current_thread().name.startswith('cleanup-waiter'):
+                observed.set()
+            return state
+
+        reply=transport.ModelError('synthetic failure') if failed else self.reply
+        with patch.object(transport,'complete',side_effect=reply), \
+                patch.object(self.store,'end_task',side_effect=delayed_cloud_release), \
+                patch.object(runtime.Lease,'close',delayed_pool_release), \
+                patch.object(pool,'snapshot',side_effect=observe_waiter), \
+                ThreadPoolExecutor(max_workers=1,thread_name_prefix='cleanup-waiter') as waiter:
+            jid=llm.start_job(self.vid,[self.pid])
+            try:
+                self.assertTrue(cloud_entered.wait(3))
+                # Reproduce the former predicate while the real Drive guard is busy.
+                with db.read() as c:
+                    job=dict(c.execute('SELECT * FROM jobs WHERE id=?',(jid,)).fetchone())
+                self.assertEqual(job['status'],'failed' if failed else 'finished')
+                self.assertNotIn(jid,llm._active_jobs)
+                self.assertEqual(self.store.active_tasks,1)
+                with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+                    self.attach()
+                finished=waiter.submit(self.wait,jid)
+                self.assertTrue(observed.wait(2))
+                self.assertFalse(finished.done())
+                observed.clear();cloud_release.set()
+                self.assertTrue(pool_entered.wait(3))
+                self.assertEqual(self.store.active_tasks,0)
+                self.assertTrue(observed.wait(2))
+                self.assertEqual(snapshot()['queued'],1)
+                self.assertFalse(finished.done())
+            finally:
+                cloud_release.set();pool_release.set()
+            self.assertEqual(finished.result(timeout=3)['status'],job['status'])
+        self.assertEqual(snapshot()['active']+snapshot()['queued'],0)
+        self.attach()
+
+    def test_finished_waits_for_drive_and_pool_cleanup_before_reconnect(self):
+        self.cleanup_boundary(failed=False)
+
+    def test_failed_waits_for_drive_and_pool_cleanup_before_reconnect(self):
+        self.cleanup_boundary(failed=True)
 
     def test_cap_prevents_retry_and_zero_calls_after_target(self):
         wid=self.window(1)
