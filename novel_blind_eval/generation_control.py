@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS model_calls(
  job_id INTEGER, window_id TEXT, status TEXT NOT NULL, result TEXT DEFAULT '',
  metadata TEXT DEFAULT '{}', created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_call_replay ON model_calls(run_id,request_hash,status);
+CREATE INDEX IF NOT EXISTS ix_call_job_status ON model_calls(job_id,status);
 """
 local = threading.local()
 _live, _lock = {}, threading.Lock()
@@ -173,7 +174,7 @@ def retry(job_id):
                 schedules.check_window(c, job['schedule_run_id'])
                 request['schedule_run_id'] = job['schedule_run_id']
         c.execute("UPDATE model_calls SET status='acknowledged' WHERE job_id=? AND status IN ('sending','uncertain')", (job_id,))
-        c.execute("UPDATE generation_runs SET status='pending',blocked_window='',error='' WHERE last_job_id=? AND status IN ('uncertain','paused','failed')", (job_id,))
+        c.execute("UPDATE generation_runs SET status='pending',blocked_window='',error='' WHERE last_job_id=? AND status IN ('pending','uncertain','paused','failed')", (job_id,))
         c.execute("UPDATE jobs SET cancelled=0 WHERE id=?", (job_id,))
     if defer_to_window:
         with db.connect() as c:

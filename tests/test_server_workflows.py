@@ -53,7 +53,7 @@ class ModelTests(unittest.TestCase):
     def test_incomplete_or_truncated_responses_never_publish(self):
         with self.assertRaises(ConnectionError):
             llm._response_text(io.BytesIO(b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'), time.monotonic()+10)
-        with patch('urllib.request.urlopen', return_value=io.BytesIO(b'{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}]}')):
+        with patch('novel_blind_eval.model_transport.open_request', return_value=io.BytesIO(b'{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}]}')):
             with self.assertRaises(llm.LLMError):
                 llm.chat([], ep=self.ep)
 

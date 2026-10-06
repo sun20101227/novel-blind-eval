@@ -71,7 +71,8 @@
 <button class="ghost" id="saveGithub">保存仓库配置</button>
 <div class="update-recovery"><div><h3>更新与恢复</h3><p>更新前会在云盘保存恢复点。新版本启动失败时，自动恢复原版本及更新前的数据。</p></div><button class="ghost" id="rollback">回滚代码版本</button></div>
 </section>
-<section class="settings-section" data-panel="security"><h2>管理口令</h2><p>持有管理口令的人可以管理云盘数据和安装代码，请只交给站点所有者。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></section>
-</div></div></main>
-<script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/model-services.js"></script><script src="/static/settings.js"></script>
+</div>
+<section class="settings-section" data-panel="security"><div id="adminKeySettings"></div><details class="service-block"><summary>站点管理口令</summary><p>保留管理口令用于初始配置与云盘恢复。它独立于管理员 API 密钥和账号密码。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></details></section>
+</div></main>
+<script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/model-services.js"></script><script src="/static/admin-key.js"></script><script src="/static/settings.js"></script>
 </body></html>

@@ -168,7 +168,7 @@ class GenerationTest(unittest.TestCase):
         with db.connect() as c:
             c.execute("INSERT INTO texts(variant_id,premise_id,content,spec) VALUES(?,?,?,'old')",
                       (self.vid, self.pids[0], "旧文"))
-        env = dict(os.environ, DATA_DIR=self.tmp.name, DB_PATH=str(config.DB_PATH), ADMIN_TOKEN="test-only",
+        env = dict(os.environ, STORAGE_BACKEND='local', DATA_DIR=self.tmp.name, DB_PATH=str(config.DB_PATH), ADMIN_TOKEN="test-only",
                    LLM_BASE_URL="http://127.0.0.1:1/v1", LLM_API_KEY="test-only", LLM_MODEL="mock")
         run = subprocess.run([sys.executable, "run.py", "generate", "--variant", str(self.vid), "--dry-run"],
                              cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, encoding="utf-8", timeout=10)

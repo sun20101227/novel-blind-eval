@@ -188,8 +188,8 @@
       const el=summary.parentElement;if(el.tagName!=='DETAILS')return;
       e.preventDefault();disclosure(el,!(el.dataset.expanded?el.dataset.expanded==='true':el.open),signal);
     },signal);
-    listen(root,'cancel',e=>{if(e.target.tagName==='DIALOG'){e.preventDefault();closeDialog(e.target,undefined,signal);}},signal,true);
-    listen(root,'submit',e=>{if(e.target.getAttribute('method')==='dialog'){e.preventDefault();closeDialog(e.target.closest('dialog'),e.submitter?.value,signal);}},signal);
+    listen(root,'cancel',e=>{if(!e.defaultPrevented&&e.target.tagName==='DIALOG'){e.preventDefault();closeDialog(e.target,undefined,signal);}},signal,true);
+    listen(root,'submit',e=>{if(!e.defaultPrevented&&e.target.getAttribute('method')==='dialog'){e.preventDefault();closeDialog(e.target.closest('dialog'),e.submitter?.value,signal);}},signal);
     listen(signal,'abort',()=>{
       watcher.disconnect();for(const [el,item] of active)if(item.signal===signal)cancel(el);
       for(const [el,item] of pending)if(item.signal===signal)pending.delete(el);

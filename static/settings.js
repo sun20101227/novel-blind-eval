@@ -1,9 +1,10 @@
-App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on, signal }) => {
 header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
+const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal);
 const fields = [
   ["SITE_NAME","网站名称","text"],
   ["LLM_CONCURRENCY","全站模型请求并发（1–10）","number"],
@@ -16,6 +17,7 @@ const fields = [
 
 function showSection(name, updateUrl=false){
   const previous=$('[data-section][aria-current]')?.dataset.section;
+  if(name!=='security')keyEditor.clear();
   if(name==='import'){App.navigate('/library');return;}
   const tab=[...document.querySelectorAll('[data-section]')].find(el=>el.dataset.section===name);
   if(!tab || tab.disabled)name='storage';
@@ -105,8 +107,9 @@ async function load(){
   const s=current.storage;
   renderStorage(s);
   $(".connection-details").open=!s.ready;
-  document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=el.dataset.section!=="storage" && (!(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
+  document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=!['storage','security'].includes(el.dataset.section) && (!(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
   showSection(location.hash.slice(1) || $('[data-section][aria-current]')?.dataset.section || 'storage');
+  await keyEditor.load();
   $("#driveLink").replaceChildren();
   if(s.folder_url){const a=document.createElement("a");a.href=s.folder_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="打开云盘工作目录";$("#driveLink").append(a);}
   $("#redirectUri").value=current.redirect_uri;
@@ -144,7 +147,7 @@ async function listFiles(){
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b||b.disabled)return;
-  if(b.closest('[data-mail-editor], #modelServices'))return;
+  if(b.closest('[data-mail-editor], #modelServices, #adminKeySettings'))return;
   if(b.closest('[data-panel="downloads"]')&&!b.dataset.section){await downloadClick(b);return;}
   if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;

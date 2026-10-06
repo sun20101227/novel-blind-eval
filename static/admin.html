@@ -28,7 +28,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
     <div id="body"></div>
   </section>
 </main>
-<dialog id="ved">
+<dialog id="ved" aria-labelledby="vedTitle" data-unsaved>
   <h2 id="vedTitle" style="margin-top:0"></h2>
   <p class="note warn" id="vedWarn" hidden>这种写法已经有文章了。保存会创建新版本，旧版本及其文章、评价将保留。</p>
   <label class="f"><span>名字</span><input type="text" id="vName" maxlength="40"></label>
@@ -298,7 +298,7 @@ document.addEventListener("click", async e => {
     if(b.dataset.goto){ tab = "variants"; await load(); document.getElementById("v" + b.dataset.goto)?.scrollIntoView(); return; }
     if(b.dataset.edit || b.dataset.copy){ openEditor(OV.variants.find(v => String(v.id) === (b.dataset.edit || b.dataset.copy)), !!b.dataset.copy); return; }
     if(b.id === "vSave"){ await saveEditor(); return; }
-    if(b.id === "vCancel"){ App.motion.closeDialog($("#ved")); return; }
+    if(b.id === "vCancel"){ const d=$("#ved");if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return; }
     if(b.id === "saveBw"){ const r = await aapi("/api/admin/banned", {method:"PUT", body:{text:$("#bw").value}}); toast(`已保存，共 ${r.words} 个词`); return; }
     if(b.dataset.addbw){ $("#bw").value = $("#bw").value.replace(/\s*$/, "\n") + b.dataset.addbw + "\n"; b.remove(); return; }
     if(b.id === "expSave"){ const r = await aapi("/api/admin/export_save", {method:"POST"}); toast("已保存到 " + r.path, 6000); return; }

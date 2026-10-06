@@ -95,6 +95,37 @@ class Supply(unittest.TestCase):
             jid=schedules.run_window(wid2)[0];self.assertEqual(self.wait(jid)['done'],1)
             before=calls.call_count;schedules.run_window(wid2);self.assertEqual(calls.call_count,before)
 
+    def test_successful_retry_unblocks_remaining_premises_in_same_window(self):
+        for historical in (False, True):
+            with self.subTest(historical=historical):
+                with db.connect() as c:
+                    c.executemany("INSERT INTO premises(text) VALUES(?)", [('next story '+str(historical),), ('another story '+str(historical),)])
+                wid=self.window(100)
+                with patch.object(transport,'complete',side_effect=transport.ModelError('bad parameters')):
+                    jid=schedules.run_window(wid)[0];self.wait(jid)
+                with db.connect() as c:
+                    self.assertEqual(c.execute('SELECT status FROM generation_runs WHERE last_job_id=?',(jid,)).fetchone()[0],'failed')
+                    if historical:c.execute("UPDATE generation_runs SET status='pending' WHERE last_job_id=?",(jid,))
+                with patch.object(transport,'complete',side_effect=self.reply):
+                    self.assertEqual(self.wait(control.retry(jid))['done'],1)
+                    next_jobs=schedules.run_window(wid)
+                    self.assertTrue(next_jobs)
+                    for next_id in next_jobs:self.wait(next_id)
+                with db.connect() as c:
+                    self.assertFalse(c.execute("SELECT 1 FROM generation_runs WHERE status='finished' AND blocked_window!=''").fetchone())
+
+    def test_startup_only_clears_finished_blocks_and_preserves_uncertain_calls(self):
+        with db.connect() as c:
+            for status in ('finished','pending','uncertain'):
+                c.execute('INSERT INTO generation_runs(id,variant_id,premise_id,fingerprint,status,blocked_window,error) VALUES(?,?,?,?,?,?,?)',
+                          (status,self.vid,self.pid,'synthetic',status,'window','previous error'))
+        db.init();db.init()
+        with db.connect() as c:
+            rows={r['id']:dict(r) for r in c.execute('SELECT * FROM generation_runs')}
+        self.assertEqual(rows['finished']['blocked_window'],'');self.assertEqual(rows['finished']['error'],'')
+        for status in ('pending','uncertain'):
+            self.assertEqual(rows[status]['status'],status);self.assertEqual(rows[status]['blocked_window'],'window')
+
     def test_uncertain_result_requires_explicit_retry(self):
         wid=self.window()
         with patch.object(transport,'complete',side_effect=transport.ModelError('未确认',uncertain=True)):

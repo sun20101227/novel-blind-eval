@@ -90,9 +90,11 @@ def connection_error(exc):
 
 def _response_text(response, deadline):
     """Accept JSON or SSE without retaining reasoning or partial failed responses."""
-    first = response.readline()
+    from . import model_transport
+    lines = iter(model_transport.response_lines(response, deadline))
+    first = next(lines, b'')
     if not first.startswith((b'data:', b':', b'event:')) and first.strip():
-        data = json.loads(first + response.read())
+        data = json.loads(first + b''.join(lines))
         choice = (data.get('choices') or [{}])[0]
         return (choice.get('message') or {}).get('content') or '', choice.get('finish_reason'), data.get('usage') or {}
     chunks, usage, finish, completed = [], {}, None, False
@@ -115,7 +117,7 @@ def _response_text(response, deadline):
                 if isinstance(delta.get('content'), str):
                     chunks.append(delta['content'])
                 finish = choice.get('finish_reason') or finish
-        line = response.readline()
+        line = next(lines, b'')
     if not completed and not finish:
         raise ConnectionError('incomplete stream')
     return ''.join(chunks), finish, usage
@@ -123,6 +125,7 @@ def _response_text(response, deadline):
 
 def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
     """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
+    from . import model_transport
     ep = ep or endpoint({"model": model} if model else None)
     body = json.dumps({"model": ep["model"], "messages": messages,
                        "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
@@ -135,7 +138,7 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
         started = time.monotonic()
         _usage.calls = getattr(_usage, "calls", 0) + 1
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with model_transport.open_request(req, timeout=timeout) as r:
                 content, finish, usage = _response_text(r, started + timeout)
             _usage.tokens = getattr(_usage, "tokens", 0) + int(usage.get("total_tokens") or 0)
             text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
@@ -149,6 +152,13 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
             raise
         except LLMError:
             raise
+        except model_transport.ModelError as e:
+            logs.event('model_call', error=e, elapsed=time.monotonic() - started)
+            if not e.retryable or attempt == attempts:
+                error = LLMError(str(e))
+                error.uncertain = e.uncertain
+                raise error from None
+            time.sleep(min(2 ** (attempt - 1), 8))
         except Exception as e:
             error_id = logs.event("model_call", error=e, elapsed=time.monotonic() - started)
             code = getattr(e, "code", None)
@@ -463,7 +473,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             p['_target_chars'] = target_chars(p)
             p['_excerpt_chars'] = config.EXCERPT_CHARS
             fingerprint = hashlib.sha256(json.dumps(generation_record(v, p), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-            resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='pending' ORDER BY created_at,id",
+            resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status IN ('pending','paused','failed') ORDER BY created_at,id",
                                     (variant_id, p['id'], fingerprint))) if mode == 'fill' else []
             if c.execute("SELECT 1 FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='uncertain'", (variant_id, p['id'], fingerprint)).fetchone():
                 raise ConfigurationChanged('上次请求结果未确认，请在任务页明确重试')
@@ -526,22 +536,19 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 if outdated:
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 if run_id:
-                    c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid() WHERE id=?", (run_id,))
+                    c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid(),blocked_window='',error='' WHERE id=?", (run_id,))
                 c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
         except Exception as e:
             from .writing import Rejected
             error_id = logs.event("generation_article", error=e)
             with db.write(), db.connect() as c:
-                if run_id and isinstance(e, Rejected):
-                    c.execute("UPDATE generation_runs SET status='rejected' WHERE id=?", (run_id,))
                 if run_id:
                     uncertain = getattr(e, 'uncertain', False) or '未确认' in str(e)
-                    if uncertain:
-                        c.execute("UPDATE generation_runs SET status='uncertain' WHERE id=?", (run_id,))
+                    status = 'rejected' if isinstance(e, Rejected) else 'uncertain' if uncertain else 'paused' if isinstance(e, control.Paused) else 'failed'
                     blocked = schedule_run_id or ''
                     if isinstance(e, control.Paused) and '取消' not in str(e):
                         blocked = ''
-                    c.execute("UPDATE generation_runs SET error=?,blocked_window=? WHERE id=?", (str(e)[:600] if isinstance(e, (ValueError, LLMError)) else '步骤未完成', blocked, run_id))
+                    c.execute("UPDATE generation_runs SET status=?,error=?,blocked_window=? WHERE id=?", (status, str(e)[:600] if isinstance(e, (ValueError, LLMError)) else '步骤未完成', blocked, run_id))
                 c.execute("UPDATE jobs SET failed=failed+1,calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
                           (_usage.calls, _usage.tokens, f"{str(e) if isinstance(e, (Rejected, control.Paused, LLMError)) else '模型未返回正文' if isinstance(e, Blocked) else '生成失败，可补缺重试'}（错误编号 {error_id}）", db.now(), job_id))
         finally:

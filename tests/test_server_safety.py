@@ -115,7 +115,7 @@ class SafetyTest(unittest.TestCase):
         reply = json.dumps({'choices': [{'message': {'content': 'OK'}}]}).encode()
         with patch.multiple(config, LLM_BASE_URL='https://model.example.test/v1', LLM_MODEL='test-model',
                             LLM_API_KEY='synthetic-model-key'), \
-             patch('urllib.request.urlopen', side_effect=lambda *a, **k: io.BytesIO(reply)) as request:
+             patch('novel_blind_eval.model_transport.open_request', side_effect=lambda *a, **k: io.BytesIO(reply)) as request:
             for route in ('settings', 'ops'):
                 with self.subTest(route=route):
                     status, out = self.call('/api/admin/' + route + '/model-test', {}, True)
@@ -178,7 +178,7 @@ class SafetyTest(unittest.TestCase):
         failure = urllib.error.HTTPError('https://model.example.test/v1/chat/completions', 401,
                                          'synthetic-private-error', {}, io.BytesIO(b'synthetic-secret-response'))
         with patch.multiple(config, LLM_BASE_URL='https://model.example.test/v1', LLM_MODEL='test-model',
-                            LLM_API_KEY='synthetic-model-key'), patch('urllib.request.urlopen', side_effect=failure):
+                            LLM_API_KEY='synthetic-model-key'), patch('novel_blind_eval.model_transport.open_request', side_effect=failure):
             status, out = self.call('/api/admin/settings/model-test', {}, True)
         self.assertEqual(status, 502, out)
         self.assertIn('错误编号', out['error'])

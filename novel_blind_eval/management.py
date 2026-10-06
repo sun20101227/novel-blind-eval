@@ -7,6 +7,44 @@ from . import db, llm, models, schedules, generation_control as control
 RESOURCES = {'model-groups', 'model-profiles', 'model-routing', 'strategies', 'jobs', 'generation-schedules', 'workspace'}
 
 
+def jobs_snapshot(c):
+    """Copy only the selected jobs' metadata while the shared connection is locked."""
+    rows = llm.job_rows(c, limit=100)
+    ids = [r['id'] for r in rows]
+    if not ids:
+        return rows, [], [], []
+    marks = ','.join('?' for _ in ids)
+    variants = [dict(r) for r in c.execute(f'SELECT id,name,model_snapshot FROM variants WHERE id IN '
+                                         f'(SELECT variant_id FROM jobs WHERE id IN ({marks}))', ids)]
+    calls = [dict(r) for r in c.execute(f'SELECT job_id,status,metadata FROM model_calls WHERE job_id IN ({marks})', ids)]
+    steps = [dict(r) for r in c.execute('SELECT r.last_job_id,s.stage,s.created_at,r.premise_id,r.status,r.error '
+                                      'FROM generation_runs r JOIN generation_steps s ON s.run_id=r.id '
+                                      f'WHERE r.last_job_id IN ({marks}) ORDER BY s.created_at', ids)]
+    return rows, variants, calls, steps
+
+
+def jobs_response(snapshot):
+    rows, variants, calls, steps = snapshot
+    variants = {v['id']: v for v in variants}
+    by_id = {r['id']: r for r in rows}
+    for row in rows:
+        variant = variants.get(row['variant_id'])
+        binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
+        row.update(scheme_name=variant['name'] if variant else '小说导入', model=binding.get('model', ''),
+                   usage_unknown=False, uncertain=False, failures={}, steps=[], live=control.live(row['id']))
+    for call in calls:
+        row = by_id[call['job_id']]
+        metadata = json.loads(call['metadata'])
+        row['usage_unknown'] |= call['status'] == 'succeeded' and 'total_tokens' not in (metadata.get('usage') or {})
+        row['uncertain'] |= call['status'] in ('sending', 'uncertain')
+        category = metadata.get('category')
+        if category:
+            row['failures'][category] = row['failures'].get(category, 0) + 1
+    for step in steps:
+        by_id[step.pop('last_job_id')]['steps'].append(step)
+    return {'jobs': rows}
+
+
 def handle(c, method, parts, body):
     from .server import Deferred, ApiError
     def checked(fn):
@@ -75,24 +113,8 @@ def _handle(c, method, parts, body):
             return schedules.save(c, body, identifier)
     if root == 'jobs':
         if method == 'GET':
-            rows = llm.job_rows(c, limit=100)
-            for row in rows:
-                variant = c.execute('SELECT name,model_snapshot FROM variants WHERE id=?', (row['variant_id'],)).fetchone()
-                binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
-                row['scheme_name'] = variant['name'] if variant else '小说导入'
-                row['model'] = binding.get('model', '')
-                calls = [dict(r) for r in c.execute('SELECT status,metadata FROM model_calls WHERE job_id=?', (row['id'],))]
-                row['usage_unknown'] = any(r['status']=='succeeded' and 'total_tokens' not in json.loads(r['metadata']).get('usage', {}) for r in calls)
-                failures = {}
-                for call in calls:
-                    category = json.loads(call['metadata']).get('category')
-                    if category:
-                        failures[category] = failures.get(category, 0)+1
-                row['failures'] = failures
-                row['live'] = control.live(row['id'])
-                row['steps'] = db.rows(c.execute('SELECT s.stage,s.created_at,r.premise_id,r.status,r.error FROM generation_steps s JOIN generation_runs r ON r.id=s.run_id WHERE r.last_job_id=? ORDER BY s.created_at', (row['id'],)))
-                row['uncertain'] = bool(c.execute("SELECT 1 FROM model_calls WHERE job_id=? AND status IN ('sending','uncertain')", (row['id'],)).fetchone())
-            return {'jobs': rows}
+            snapshot = jobs_snapshot(c)
+            return Deferred(lambda: jobs_response(snapshot))
         if action == 'resume' and method == 'POST':
             need(body.get('confirm_retry') is True, '请明确确认重试；上游未确认的请求可能再次计费')
             return Deferred(lambda: {'job_id': control.retry(int(identifier))})

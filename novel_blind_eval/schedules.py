@@ -192,7 +192,7 @@ def run_window(wid):
                 v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
                 if spec.get("fingerprints", {}).get(str(vid)) != llm.generation_record(v, {"text": ""}):
                     raise Paused("评测方案发生变化，请重新保存计划")
-                if c.execute("SELECT 1 FROM generation_runs WHERE variant_id=? AND (status='uncertain' OR blocked_window=?)", (vid, wid)).fetchone():
+                if c.execute("SELECT 1 FROM generation_runs WHERE variant_id=? AND status!='finished' AND (status='uncertain' OR blocked_window=?)", (vid, wid)).fetchone():
                     problems.append("有执行项等待重试，请查看生成任务")
                     continue
                 plan = llm.generation_plan(c, vid, ids, spec["samples"])
