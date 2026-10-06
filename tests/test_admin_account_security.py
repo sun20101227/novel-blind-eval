@@ -3,6 +3,7 @@ import http.client
 import json
 import threading
 import unittest
+from collections import defaultdict
 from urllib.parse import urlsplit
 from unittest.mock import patch
 
@@ -18,6 +19,8 @@ class AccountSecurityChecks:
         return accounts.connect() if self.cloud_mode else db.connect()
 
     def prepare(self):
+        quota = patch.object(server, '_rate', defaultdict(list))
+        quota.start(); self.addCleanup(quota.stop)
         with self.identity() as c:
             self.reader_id = auth.create_user(c, 'security-reader', 'reader@example.test',
                                               'reader-password', verified=True)
@@ -178,6 +181,18 @@ class AccountSecurityChecks:
         with self.identity() as c:
             c.execute('UPDATE users SET must_change_password=1 WHERE id=?', (self.primary_id,))
         self.assertEqual(self.role('admin')[0], 403)
+        self.assertEqual(self.row(self.reader_id)['role'], 'reader')
+
+    def test_session_revoked_while_waiting_for_write_lock_cannot_change_roles(self):
+        # In local mode initial authentication happens before acquiring the
+        # writer lock. A password change may revoke that session meanwhile.
+        enter = db.tx.__enter__
+        def revoke_before_mutation(transaction):
+            result = enter(transaction)
+            transaction.c.execute('DELETE FROM sessions WHERE user_id=?', (self.primary_id,))
+            return result
+        with patch.object(db.tx, '__enter__', revoke_before_mutation):
+            self.assert_rejected(self.role('admin'))
         self.assertEqual(self.row(self.reader_id)['role'], 'reader')
 
     def test_duplicate_api_credentials_never_fall_back_to_primary_session(self):
