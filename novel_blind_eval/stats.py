@@ -34,12 +34,17 @@ def boot_diff(a, b, iters=2000, seed=13):
     return statistics.mean(a) - statistics.mean(b), d[int(0.025 * iters)], d[int(0.975 * iters)]
 
 
+NEAR_HUMAN = 0.5    # 像人分差在这个范围以内，算“和真人很接近”
+
+
 def verdict_vs_human(d, lo, hi):
     if hi < 0:
         return "和真人还有差距"
     if lo > 0:
         return "比真人还像人"
-    if hi - lo <= 1.0 and abs(d) <= 0.5:
+    # 整个范围都落在 ±NEAR_HUMAN 以内才算很接近（等效检验）。只看差值的话，范围的下限可能还差得远；
+    # 范围跨过 0 只说明没检出差距，不等于没有差距
+    if -NEAR_HUMAN <= lo and hi <= NEAR_HUMAN:
         return "已经和真人很接近"
     return "还说不准（读的人或篇数还不够）"
 
@@ -139,8 +144,13 @@ def highlights(c, variant_id, only_retired=True, limit=30):
     """某种写法的文章里，读者最常划出来的句子。公开页面只显示已经下线的文章，避免泄露正在测的答案。"""
     q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
          "WHERE t.variant_id=? AND t.archived=0" + (" AND t.active=0" if only_retired else ""))
+    return _agg_highlights(c.execute(q, (variant_id,)), limit)
+
+
+def _agg_highlights(rs, limit):
+    """同一句话被几个人划过、最常贴的标签，按人数从多到少。"""
     agg = {}
-    for r in c.execute(q, (variant_id,)):
+    for r in rs:
         a = agg.setdefault((r["kind"], r["quote"]), {"who": set(), "tags": Counter(), "comments": []})
         a["who"].add(r["participant_id"])
         try:
@@ -185,6 +195,46 @@ def feedback(c, variant_id):
                 ai=[h for h in hs if h["kind"] == "ai"][:25],
                 human=[h for h in hs if h["kind"] == "human"][:10],
                 bad_tags=bad_tags.most_common(8), comments=comments[-20:])
+
+
+def preferences(c, limit=20):
+    """把全体读者的选择汇总成“读者在意什么”：各写法得分、整篇标签、被划的句子、备注。
+    给管理页面的「读者偏好」和“总结成新写法”用，包括还在测的文章（只给管理员看）。"""
+    kinds = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants")}
+    tags = defaultdict(list)                 # (good/bad, 标签) -> 贴了这个标签的判断的像人分
+    comments, n, n_ai = [], 0, 0
+    for r in c.execute("SELECT j.human, j.tags, j.comment, t.variant_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE t.archived=0 ORDER BY j.id"):
+        n += 1
+        try:
+            tg = json.loads(r["tags"] or "{}")
+        except ValueError:
+            tg = {}
+        for kind in ("good", "bad"):
+            for t in (tg.get(kind) or []) if isinstance(tg, dict) else []:
+                tags[(kind, t)].append(r["human"])
+        if kinds.get(r["variant_id"]) != "human":
+            n_ai += 1
+            if r["comment"]:
+                comments.append(r["comment"][:200])
+
+    def hl(kind, on_ai):
+        q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
+             "JOIN variants v ON v.id=t.variant_id WHERE h.kind=? AND t.archived=0 AND v.kind" + ("!='human'" if on_ai else "='human'"))
+        return _agg_highlights(c.execute(q, (kind,)), limit)
+
+    board = leaderboard(c)["variants"]
+    ranking = sorted((dict(id=v["id"], name=v["name"], human=v["human"], read=v["read"], judgments=v["judgments"],
+                           verdict=(v.get("vs_human") or {}).get("verdict", ""))
+                      for v in board if v["kind"] == "prompt" and v["human"] is not None), key=lambda x: -x["human"])
+    return dict(n_judgments=n, n_ai_judgments=n_ai,
+                human_score=next((v["human"] for v in board if v["kind"] == "human"), None),
+                ranking=ranking,
+                tags=sorted((dict(kind=k, tag=t, n=len(xs), human=statistics.mean(xs)) for (k, t), xs in tags.items()),
+                            key=lambda x: -x["n"]),
+                ai_tells=hl("ai", True),                 # AI 文章里被划成“像 AI”的句子：露馅的地方
+                ai_good=hl("human", True),               # AI 文章里被划成“像人”的句子：写对了的地方
+                human_suspected=hl("ai", False),         # 真人文章里被当成 AI 的句子：读者的误判
+                comments=comments[-30:])
 
 
 def banned_candidates(c, words, limit=40):

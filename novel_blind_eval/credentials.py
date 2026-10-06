@@ -6,7 +6,7 @@ from pathlib import Path
 
 _lock = threading.RLock()
 ALLOWED = {"admin_token", "google_client_id", "google_client_secret", "google_refresh_token",
-           "github_token", "llm_api_key"}
+           "github_token", "llm_api_key", "smtp_password", "other_llm_api_key"}
 
 
 def path():

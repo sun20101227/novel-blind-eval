@@ -10,18 +10,21 @@
 ## 代码结构
 
 ```
-run.py              启动入口和命令（serve / import / backup / export / info）
+run.py              启动入口和命令（serve / import / export-train / backup / export / info）
 start.sh, START.bat 启动脚本（Linux / Windows）
 novel_blind_eval/
   config.py         配置（全部来自环境变量 / .env）
   db.py             数据库表结构和工具函数
   server.py         网站和接口
-  llm.py            调用大模型、后台生成任务
-  stats.py          排行榜和统计
+  llm.py            调用大模型、后台生成任务、起草 / 总结写法
+  stats.py          排行榜、统计、读者偏好汇总
   textutil.py       文本清理、截取片段、禁用词
   novel.py          把小说导入成续写情境
+  trainset.py       导出训练数据（SFT / DPO）
   seed.py           初始的情境和写法
 static/             前端页面（纯 HTML + JS，没有构建步骤）
+train/              训练脚本（在 GPU 机器上跑，需要 unsloth / trl；网站本身不需要）
+docs/TRAINING.md    训练方法
 tests/              测试（只用标准库，自带一个假的大模型接口）
 ```
 
@@ -33,7 +36,6 @@ tests/              测试（只用标准库，自带一个假的大模型接口
 
 ## 下一步可以做的
 
-- 写法用不同模型生成（现在所有写法共用一个模型）
 - 用和真人判断最一致的 AI 评审先做初筛，减少需要真人读的文章数量
 - 长篇测试：同一种写法连续写多章，看会不会慢慢变回 AI 腔
 - 按题材、人称拆开看排行榜

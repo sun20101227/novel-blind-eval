@@ -59,6 +59,7 @@ DB_PATH = _path(env("DB_PATH", str(_default_db)))
 BACKUP_DIR = DATA_DIR / "backups"
 EXPORT_DIR = DATA_DIR / "exports"
 RAW_DIR = DATA_DIR / "raw"                       # 待导入的小说 txt
+TRAIN_DIR = DATA_DIR / "train"                   # 导出的训练数据（run.py export-train）
 BANNED_WORDS_FILE = DATA_DIR / "banned_words.txt"
 STATIC_DIR = ROOT / "static"
 STORAGE_BACKEND = env("STORAGE_BACKEND", "drive")
@@ -116,7 +117,19 @@ LLM_MODEL = env("LLM_MODEL", "")
 LLM_TEMPERATURE = env_float("LLM_TEMPERATURE", 0.9)
 LLM_CONCURRENCY = env_int("LLM_CONCURRENCY", 3)
 LLM_TIMEOUT = env_int("LLM_TIMEOUT", 300)
+# 写法里自己填了接口地址（比如自己训练、用 vLLM 起服务的模型）时用的 API key；vLLM 没设 --api-key 时随便填什么都行
+OTHER_LLM_API_KEY = env("OTHER_LLM_API_KEY", "EMPTY")
 CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长
 EXCERPT_CHARS = env_int("EXCERPT_CHARS", 900)       # 截给读者看的片段多长
 CONTEXT_CHARS = env_int("CONTEXT_CHARS", 2500)      # 续写模式：给 AI 看多长的前文
 CONT_MAX_CHARS = env_int("CONT_MAX_CHARS", 5000)    # 续写模式：AI 按真人这一章的字数写，最多写这么多（更长的章节只取前面这部分）
+
+# 网页端更新（管理页「从 GitHub 更新」）。仓库是私有的，要一个只读令牌：
+# GitHub → Settings → Developer settings → Fine-grained tokens，只选这个仓库，权限 Contents: Read-only
+UPDATE_REPO = env("UPDATE_REPO", "sun20101227/novel-blind-eval")   # GitHub 上的“所有者/仓库名”
+UPDATE_BRANCH = env("UPDATE_BRANCH", "main")
+UPDATE_CHANNEL = env("UPDATE_CHANNEL", "branch")       # branch = main 分支；release = server-v* Release
+UPDATE_RELEASE_PREFIX = env("UPDATE_RELEASE_PREFIX", "server-v")
+GITHUB_TOKEN = env("GITHUB_TOKEN", "")              # 也可以在管理页里填（存在数据目录的 .github_token，优先用它）
+UPDATE_API = env("UPDATE_API", "https://api.github.com")
+UPDATE_GIT_URL = env("UPDATE_GIT_URL", "")          # git 克隆的安装从哪里拉；空 = 有令牌时用 https://github.com/<UPDATE_REPO>.git，没有就用 origin

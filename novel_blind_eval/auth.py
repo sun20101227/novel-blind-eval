@@ -1,0 +1,230 @@
+"""SQLite accounts, expiring email codes, and revocable server-side sessions."""
+import hashlib
+import hmac
+import re
+import secrets
+import smtplib
+import ssl
+import time
+import uuid
+from email.message import EmailMessage
+
+from . import config, db
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(
+ id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+ email TEXT UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL,
+ role TEXT NOT NULL DEFAULT 'reader' CHECK(role IN ('reader','admin')),
+ verified INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
+ participant_id TEXT NOT NULL UNIQUE REFERENCES participants(id), created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions(
+ token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+ csrf TEXT NOT NULL, expires REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_session_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS email_codes(
+ user_id INTEGER PRIMARY KEY REFERENCES users(id), digest TEXT NOT NULL,
+ expires REAL NOT NULL, sent_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS auth_limits(key TEXT NOT NULL, stamp REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_auth_limits ON auth_limits(key,stamp);
+CREATE TABLE IF NOT EXISTS integration_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+
+class AuthError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def digest(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def password_hash(password):
+    salt = secrets.token_hex(16)
+    value = hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1).hex()
+    return f"scrypt${salt}${value}"
+
+
+def check_password(password, stored):
+    try:
+        _, salt, wanted = stored.split("$")
+        actual = hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1).hex()
+        return hmac.compare_digest(actual, wanted)
+    except (ValueError, TypeError):
+        return False
+
+
+def init(c):
+    c.executescript(SCHEMA)
+    from . import recovery
+    c.executescript(recovery.SCHEMA)
+    # Startup never resets an existing account's password or role.
+    if not c.execute("SELECT 1 FROM users WHERE username='admin'").fetchone():
+        create_user(c, "admin", None, config.ADMIN_TOKEN if config.STORAGE_BACKEND == "drive" else "admin", role="admin", verified=True)
+
+
+def create_user(c, username, email, password, *, role="reader", verified=False):
+    pid = uuid.uuid4().hex
+    c.execute("INSERT INTO participants(id,nickname,created_at,last_seen) VALUES(?,?,?,?)",
+              (pid, username, db.now(), db.now()))
+    return c.execute("INSERT INTO users(username,email,password_hash,role,verified,participant_id,created_at) "
+                     "VALUES(?,?,?,?,?,?,?)", (username, email, password_hash(password), role, int(verified), pid, db.now())).lastrowid
+
+
+def user_info(user):
+    return {k: user[k] for k in ("id", "username", "email", "role", "verified")}
+
+
+def session(c, token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token or ""):
+        return None
+    return c.execute("SELECT u.*, s.csrf FROM sessions s JOIN users u ON u.id=s.user_id "
+                     "WHERE s.token_hash=? AND s.expires>? AND u.verified=1 AND u.disabled=0",
+                     (digest(token), time.time())).fetchone()
+
+
+def limit(c, key, maximum, seconds):
+    now = time.time()
+    with db.tx(c):
+        c.execute("DELETE FROM auth_limits WHERE stamp<?", (now - 3600,))
+        count = c.execute("SELECT COUNT(*) FROM auth_limits WHERE key=? AND stamp>?", (key, now - seconds)).fetchone()[0]
+        if count >= maximum:
+            raise AuthError("尝试太频繁，请稍后再试", 429)
+        c.execute("INSERT INTO auth_limits VALUES(?,?)", (key, now))
+
+
+def validate_password(password):
+    if not isinstance(password, str) or not 8 <= len(password) <= 128:
+        raise AuthError("密码需要 8–128 个字符")
+
+
+def send_mail(c, address, subject, content):
+    from .integrations import settings
+    s = settings(c)
+    if not s["SMTP_HOST"] or not s["SMTP_FROM"]:
+        raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = s["SMTP_FROM"], address, subject
+    msg.set_content(content)
+    try:
+        ctx = ssl.create_default_context()
+        port = int(s["SMTP_PORT"])
+        if s["SMTP_SECURITY"] == "ssl":
+            smtp = smtplib.SMTP_SSL(s["SMTP_HOST"], port, timeout=20, context=ctx)
+        else:
+            smtp = smtplib.SMTP(s["SMTP_HOST"], port, timeout=20)
+        with smtp:
+            if s["SMTP_SECURITY"] == "starttls":
+                smtp.starttls(context=ctx)
+            if s["SMTP_USER"]:
+                smtp.login(s["SMTP_USER"], s["SMTP_PASSWORD"])
+            smtp.send_message(msg)
+    except (OSError, smtplib.SMTPException, ValueError):
+        raise AuthError("验证邮件发送失败，请检查邮件设置后重发", 503) from None
+
+
+def send_code(c, user):
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    now = time.time()
+    hashed = digest(f"{user['id']}:{code}")
+    with db.tx(c):
+        previous = c.execute("SELECT sent_at FROM email_codes WHERE user_id=?", (user["id"],)).fetchone()
+        if previous and now - previous[0] < 60:
+            raise AuthError("请等一分钟再重发验证码", 429)
+        c.execute("INSERT INTO email_codes VALUES(?,?,?,?,0) ON CONFLICT(user_id) DO UPDATE SET "
+                  "digest=excluded.digest, expires=excluded.expires, sent_at=excluded.sent_at, attempts=0",
+                  (user["id"], hashed, now + 600, now))
+    try:
+        send_mail(c, user["email"], f"{config.SITE_NAME} · 验证邮箱",
+                  f"你的验证码是：{code}\n\n10 分钟内有效。请在注册页面输入，验证成功后才能阅读和投票。\n如果不是你本人申请，请忽略这封邮件。")
+    except AuthError:
+        with db.tx(c):
+            c.execute("DELETE FROM email_codes WHERE user_id=? AND digest=?", (user["id"], hashed))
+        raise
+
+
+def route(c, action, body, ip, user=None, token=""):
+    """Return (JSON, optional raw session cookie value). Never return passwords/codes."""
+    if action in ('email-start', 'email-confirm', 'forgot', 'reset'):
+        from . import recovery
+        return recovery.route(c, action, body, ip, user)
+    if action == "register":
+        limit(c, "register:" + ip, 8, 3600)
+        name = str(body.get("username", "")).strip()
+        email = str(body.get("email", "")).strip().lower()
+        password = body.get("password", "")
+        if not re.fullmatch(r"[\w-]{2,32}", name) or name.casefold() == "admin":
+            raise AuthError("用户名为 2–32 个字母、数字、汉字或下划线；admin 为保留账号")
+        if len(email) > 254 or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+            raise AuthError("请输入有效的邮箱地址")
+        validate_password(password)
+        from .integrations import settings
+        if not settings(c)["SMTP_HOST"] or not settings(c)["SMTP_FROM"]:
+            raise AuthError("管理员还没有配置验证邮件，请稍后注册", 503)
+        with db.tx(c):
+            if c.execute("SELECT 1 FROM users WHERE username=? OR email=?", (name, email)).fetchone():
+                raise AuthError("用户名或邮箱已注册；尚未验证的邮箱可以重发验证码", 409)
+            uid = create_user(c, name, email, password)
+        send_code(c, c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone())
+        return {"ok": True, "email": email}, None
+    if action == "resend":
+        limit(c, "email:" + ip, 8, 3600)
+        email = str(body.get("email", "")).strip().lower()[:254]
+        pending = c.execute("SELECT * FROM users WHERE email=? AND verified=0 AND disabled=0", (email,)).fetchone()
+        if pending:
+            send_code(c, pending)
+        return {"ok": True, "message": "如果邮箱尚未验证，验证码已发送"}, None
+    if action == "verify":
+        limit(c, "verify:" + ip, 30, 900)
+        email = str(body.get("email", "")).strip().lower()[:254]
+        code = str(body.get("code", ""))[:10]
+        valid = False
+        with db.tx(c):
+            pending = c.execute("SELECT e.*,u.disabled FROM email_codes e JOIN users u ON u.id=e.user_id WHERE u.email=?", (email,)).fetchone()
+            if pending and not pending["disabled"] and pending["expires"] > time.time() and pending["attempts"] < 5:
+                c.execute("UPDATE email_codes SET attempts=attempts+1 WHERE user_id=?", (pending["user_id"],))
+                valid = hmac.compare_digest(pending["digest"], digest(f"{pending['user_id']}:{code}"))
+                if valid:
+                    c.execute("UPDATE users SET verified=1 WHERE id=?", (pending["user_id"],))
+                    c.execute("DELETE FROM email_codes WHERE user_id=?", (pending["user_id"],))
+        if not valid:
+            raise AuthError("验证码不正确、已过期或尝试次数过多，请重新获取")
+        return {"ok": True}, None
+    if action == "login":
+        login = str(body.get("username", "")).strip()[:254]
+        password = str(body.get("password", ""))[:129]
+        limit(c, "login-ip:" + ip, 30, 900)
+        limit(c, "login-user:" + digest(login.casefold()), 10, 900)
+        row = c.execute("SELECT * FROM users WHERE username=? OR email=?", (login, login)).fetchone()
+        stored = row["password_hash"] if row else "scrypt$dummy$" + "0" * 128
+        if not check_password(password, stored) or not row or row["disabled"]:
+            raise AuthError("账号或密码不正确", 401)
+        if not row["verified"]:
+            raise AuthError("请先验证邮箱再登录", 403)
+        raw, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        with db.tx(c):
+            c.execute("DELETE FROM sessions WHERE expires<? OR token_hash=?", (time.time(), digest(token)))
+            c.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(raw), row["id"], csrf, time.time() + 30 * 86400))
+        return {"user": user_info(row), "csrf": csrf}, raw
+    if action == "logout":
+        with db.tx(c):
+            c.execute("DELETE FROM sessions WHERE token_hash=?", (digest(token),))
+        return {"ok": True}, ""
+    if action == "password":
+        if not user:
+            raise AuthError("请先登录", 401)
+        limit(c, "password:" + str(user["id"]), 10, 900)
+        if not check_password(str(body.get("current", ""))[:129], user["password_hash"]):
+            raise AuthError("当前密码不正确")
+        validate_password(body.get("password"))
+        new_hash = password_hash(body["password"])
+        with db.tx(c):
+            c.execute("UPDATE users SET password_hash=? WHERE id=?", (new_hash, user["id"]))
+            c.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+        return {"ok": True}, ""
+    raise AuthError("没有这个接口", 404)

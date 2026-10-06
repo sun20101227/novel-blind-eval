@@ -31,18 +31,28 @@ class LLMError(Exception):
     pass
 
 
-def enabled():
-    return bool(config.LLM_BASE_URL and config.LLM_API_KEY and config.LLM_MODEL)
+def endpoint(variant=None):
+    """用哪个模型：写法里填了模型 / 接口地址就用它的（比如自己训练的模型），没填就用 .env 里的。"""
+    v = variant or {}
+    base = (v.get("base_url") or "").strip()
+    return dict(base_url=base or config.LLM_BASE_URL, model=(v.get("model") or "").strip() or config.LLM_MODEL,
+                key=config.OTHER_LLM_API_KEY if base else config.LLM_API_KEY)
 
 
-def chat(messages, temperature=None, max_tokens=8000, model=None):
-    """model：写法指定的模型（多模型路由由 models.py 接管前先忽略，用默认模型）。"""
-    body = json.dumps({"model": config.LLM_MODEL, "messages": messages,
+def enabled(variant=None):
+    ep = endpoint(variant)
+    return bool(ep["base_url"] and ep["key"] and ep["model"])
+
+
+def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
+    """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
+    ep = ep or endpoint({"model": model} if model else None)
+    body = json.dumps({"model": ep["model"], "messages": messages,
                        "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
                        "max_tokens": max_tokens}).encode()
-    req = urllib.request.Request(config.LLM_BASE_URL.rstrip("/") + "/chat/completions", data=body,
+    req = urllib.request.Request(ep["base_url"].rstrip("/") + "/chat/completions", data=body,
                                  headers={"Content-Type": "application/json",
-                                          "Authorization": f"Bearer {config.LLM_API_KEY}"})
+                                          "Authorization": f"Bearer {ep['key']}"})
     empty = 0
     for attempt in range(1, 5):
         try:
@@ -78,9 +88,34 @@ def premise_block(p):
 
 
 def _fill(tpl, **kw):
-    for k, v in kw.items():
-        tpl = tpl.replace("{" + k + "}", str(v))
-    return tpl
+    """一次性替换 {名字} 占位符；没给的占位符原样留着，填进去的内容里就算带花括号也不会被再替换一遍。"""
+    return re.sub(r"\{(\w+)\}", lambda m: str(kw[m.group(1)]) if m.group(1) in kw else m.group(0), tpl)
+
+
+def target_chars(p):
+    """这个情境要 AI 写多少字：续写情境和真人这一章一样长（导入时已按 CONT_MAX_CHARS 截过），普通情境用 CHAPTER_CHARS。
+    续写时要点是从真人整章提炼的，字数不对等的话，AI 要把同样多的剧情塞进更短的篇幅，开头那段读起来就会偏赶。"""
+    if p.get("context") and p.get("target_chars"):
+        return int(p["target_chars"])
+    return config.CHAPTER_CHARS
+
+
+def task_text(premise, n=None):
+    """程序统一加在最后的写作任务（不含写法自己的提示词）。所有写法共用，保证比较公平；
+    导出训练数据时也用它（可指定字数），保证训练和擂台上的提问方式一致。"""
+    return _fill(TASK_CONT if premise.get("context") else TASK, premise=premise_block(premise), n=n or target_chars(premise))
+
+
+def task_message(p):
+    return task_text(p)
+
+
+def spec(p):
+    """出题指纹：情境、前文、要点、设定卡、目标字数、任务措辞，任何一项变了指纹就变，旧文章算过期。"""
+    return hashlib.sha1(task_message(p).encode("utf-8")).hexdigest()[:12]
+
+
+SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
 
 
 def target_chars(p):
@@ -110,7 +145,7 @@ def generate(variant, premise):
     block = premise_block(premise)
     n = target_chars(premise)
     mt = min(8000, int(n * 1.5) + 500)
-    opts = dict(temperature=variant.get("temperature"), model=variant.get("model") or None)
+    opts = dict(temperature=variant.get("temperature"), ep=endpoint(variant))
     msgs = []
     if variant.get("system_prompt"):
         msgs.append({"role": "system", "content": _fill(variant["system_prompt"], banned_words=banned)})
@@ -130,7 +165,7 @@ def generate(variant, premise):
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
         revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, max_tokens=mt, model=opts["model"]))
+            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
@@ -176,7 +211,7 @@ def start_job(variant_id, premise_ids, samples=1):
             with db.write(), db.connect() as c:
                 c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,created_at) "
                           "VALUES(?,?,?,?,?,?,?,?,?)",
-                          (p["id"], variant_id, ex, full, config.LLM_MODEL, textutil.nchars(full), int(short), spec(p), db.now()))
+                          (p["id"], variant_id, ex, full, endpoint(v)["model"], textutil.nchars(full), int(short), spec(p), db.now()))
                 c.execute("UPDATE jobs SET done=done+1, updated_at=? WHERE id=?", (db.now(), job_id))
         except Exception as e:  # noqa: BLE001
             with db.write(), db.connect() as c:
@@ -216,15 +251,24 @@ def extract_beats(chapter):
     return chat([{"role": "user", "content": prompt}], temperature=0.2).strip()
 
 
+# 起草 / 总结写法时，告诉模型一种写法由哪几部分组成
+FORMAT = """写法的格式：
+- system_prompt：身份 / 系统提示词。
+- pre_steps：写正文前先做的步骤，最多 4 步，每步是一次单独的提问，用 {premise} 表示情境。
+- final_prefix：放在写作任务前面的一段话。写作任务（“根据情境写第一章”或“接着前文写下一章”，以及字数要求）由程序统一加在最后，你不用写。
+- post_steps：写完后的修改步骤，最多 2 步，每步是一次全新的请求，用 {draft} 表示初稿、{premise} 表示情境。
+- 任何地方都可以用 {banned_words}，会被替换成禁用词表（AI 常用的套话）。
+- 不要写死任何具体情节，所有情境都用这同一种写法。
+- 不要堆砌“文笔优美”“生动形象”这类空话，要写具体、能照着做的要求。"""
+
 DRAFT = """你是提示词工程师。下面是一种“让 AI 写小说”的写法（提示词），以及真人读者盲读它写出的文章后给的反馈。
 请根据反馈修改这种写法，让它写出的文章更难被认出是 AI、读者更想读下去。
 
 【当前写法】
-身份 / 系统提示词：
-{system_prompt}
+{current}
 
-写正文前的话：
-{final_prefix}
+【目前读者打分最高的另一种写法（可以借鉴它的做法）】
+{rival}
 
 【读者反馈】
 像人分（-2 肯定是AI … +2 肯定是人）：{score}
@@ -238,28 +282,78 @@ DRAFT = """你是提示词工程师。下面是一种“让 AI 写小说”的�
 {comments}
 
 修改要求：
-- 针对反复出现的问题做具体修改；不要堆砌“文笔优美”“生动形象”这类空话。
-- 不要写死任何具体情节，所有情境都要用这同一种写法。
-- 可以使用占位符 {{banned_words}}（会被替换成禁用词表）。
+- 针对反复出现的问题做具体修改。
 - 总长度不超过当前写法的 1.5 倍（当前写法很短时可以写到 300 字左右）。
+- 前置步骤和写完后的修改不需要改的话，就不要输出 pre_steps / post_steps，程序会沿用当前写法的。
+
+""" + FORMAT + """
 
 只输出 JSON，不要任何别的内容：
-{{"name": "新写法的名字（20 字以内）", "description": "一句话说明改了什么", "system_prompt": "...", "final_prefix": "..."}}"""
+{"name": "新写法的名字（20 字以内）", "description": "一句话说明改了什么", "system_prompt": "...", "pre_steps": ["..."], "final_prefix": "...", "post_steps": ["..."]}"""
+
+SUMMARY = """你是提示词工程师。真人读者在不知道来源的情况下，一篇一篇地读小说片段（有真人写的，也有 AI 用不同写法写的），
+判断是人写的还是 AI 写的、想不想读下去，并划出露馅的句子。下面是所有读者选择的汇总。
+请先总结读者的选择，再据此写一种新的写法，让 AI 写出的文章更难被认出是 AI、读者更想读下去。
+
+【各种写法的得分】（像人分：-2 肯定是AI … +2 肯定是人；想读分：-1 不想读 … +1 想读）
+{ranking}
+
+【得分最高的写法】
+{top}
+
+【得分最低的写法】
+{bottom}
+
+【读者给整篇贴的标签】（被贴的次数；贴了这个标签的那些判断的平均像人分）
+{tags}
+
+【AI 文章里，读者划出来觉得像 AI 的句子】（括号里是划的人数和标签）
+{ai_tells}
+
+【AI 文章里，读者划出来觉得像人的句子】
+{ai_good}
+
+【真人文章里，被读者当成 AI 的句子】（读者对这类写法也会误判，不一定要回避）
+{human_suspected}
+
+【读者备注】
+{comments}
+
+要求：
+- findings：总结读者的选择：读者靠什么认出 AI、喜欢什么、讨厌什么，高分写法和低分写法差在哪里。每条都要能在上面的数据里找到依据，不要编。
+- rules：据此定下的写作准则，每条都具体、能照着做。
+- 新写法优先在得分最高的写法上改，保留它有效的部分，针对读者反复指出的问题修改。不需要的部分给空字符串或空列表。
+
+""" + FORMAT + """
+
+只输出 JSON，不要任何别的内容：
+{"findings": ["每条一句话，3-8 条"], "rules": ["每条一句话，3-8 条"], "name": "新写法的名字（20 字以内）", "description": "一句话说明这种写法的思路", "system_prompt": "...", "pre_steps": [], "final_prefix": "...", "post_steps": []}"""
 
 
-def draft_improvement(variant, feedback):
-    """根据读者反馈让模型起草改进版写法。feedback 来自 stats.feedback()。返回 dict。"""
-    def lines(items):
-        return "\n".join(f"- {x['quote']}（{x['count']} 人{('，' + '、'.join(x['tags'])) if x['tags'] else ''}）"
-                         for x in items) or "（暂无）"
-    prompt = DRAFT.format(
-        system_prompt=variant.get("system_prompt") or "（空）",
-        final_prefix=variant.get("final_prefix") or "（空）",
-        score="—" if feedback["score"] is None else f"{feedback['score']:+.2f}",
-        arena=feedback.get("arena", "（暂无）"),
-        ai_quotes=lines(feedback["ai"]), human_quotes=lines(feedback["human"]),
-        bad_tags="、".join(f"{t}×{n}" for t, n in feedback["bad_tags"]) or "（暂无）",
-        comments="\n".join(f"- {c}" for c in feedback["comments"]) or "（暂无）")
+def describe(v):
+    """把一种写法完整地写成文字，交给模型看。"""
+    parts = []
+    if v.get("system_prompt"):
+        parts.append("身份 / 系统提示词：\n" + v["system_prompt"])
+    for i, s in enumerate(v.get("pre_steps") or []):
+        parts.append(f"前置步骤 {i + 1}：\n{s}")
+    if v.get("final_prefix"):
+        parts.append("写正文前的话：\n" + v["final_prefix"])
+    for i, s in enumerate(v.get("post_steps") or []):
+        parts.append(f"写完后的修改 {i + 1}：\n{s}")
+    return "\n\n".join(parts) or "（什么都没加，直接给写作任务）"
+
+
+def _score(x):
+    return "—" if x is None else f"{x:+.2f}"
+
+
+def _quotes(items):
+    return "\n".join(f"- {x['quote']}（{x['count']} 人{('，' + '、'.join(x['tags'])) if x['tags'] else ''}）"
+                     for x in items) or "（暂无）"
+
+
+def _ask_json(prompt):
     reply = chat([{"role": "user", "content": prompt}], temperature=0.4)
     m = re.search(r"\{.*\}", reply, re.S)
     if not m:
@@ -268,4 +362,51 @@ def draft_improvement(variant, feedback):
         d = json.loads(m.group(0))
     except json.JSONDecodeError as e:
         raise LLMError("模型回复的格式不对，请重试") from e
-    return {k: str(d.get(k) or "").strip() for k in ("name", "description", "system_prompt", "final_prefix")}
+    if not isinstance(d, dict):
+        raise LLMError("模型回复的格式不对，请重试")
+    return d
+
+
+def _strs(x):
+    return [str(s).strip() for s in x if str(s).strip()] if isinstance(x, list) else []
+
+
+def _variant_fields(d):
+    """模型回复里的写法字段。pre_steps / post_steps 只有模型给了才有。"""
+    out = {k: str(d.get(k) or "").strip() for k in ("name", "description", "system_prompt", "final_prefix")}
+    for k in ("pre_steps", "post_steps"):
+        if isinstance(d.get(k), list):
+            out[k] = _strs(d[k])
+    return out
+
+
+def draft_improvement(variant, feedback, rival=None):
+    """根据这种写法收到的读者反馈起草改进版。feedback 来自 stats.feedback()；rival 是目前得分最高的另一种写法（可以没有）。"""
+    prompt = _fill(
+        DRAFT, current=describe(variant),
+        rival=f"《{rival['name']}》像人分 {_score(rival.get('human'))}\n{describe(rival)}" if rival else "（暂无）",
+        score=_score(feedback["score"]), arena=feedback.get("arena", "（暂无）"),
+        ai_quotes=_quotes(feedback["ai"]), human_quotes=_quotes(feedback["human"]),
+        bad_tags="、".join(f"{t}×{n}" for t, n in feedback["bad_tags"]) or "（暂无）",
+        comments="\n".join(f"- {c}" for c in feedback["comments"]) or "（暂无）")
+    return _variant_fields(_ask_json(prompt))
+
+
+def summarize(prefs, top, bottom):
+    """把全体读者的选择（stats.preferences()）总结成读者偏好 + 一种新写法。
+    top / bottom 是得分最高 / 最低的几种写法（带 human 分数）。返回 dict：findings、rules 和写法的各个字段。"""
+    rk = [f"- 真人作者（对照）：像人分 {_score(prefs['human_score'])}"]
+    rk += [f"- {x['name']}：像人分 {_score(x['human'])}，想读分 {_score(x['read'])}，被读 {x['judgments']} 次"
+           + (f"，{x['verdict']}" if x.get("verdict") else "") for x in prefs["ranking"]]
+    show = lambda vs: "\n\n".join(f"《{v['name']}》像人分 {_score(v.get('human'))}\n{describe(v)}" for v in vs) or "（暂无）"  # noqa: E731
+    tags = lambda kind: "、".join(f"{t['tag']}×{t['n']}（{_score(t['human'])}）" for t in prefs["tags"] if t["kind"] == kind) or "（暂无）"  # noqa: E731
+    prompt = _fill(
+        SUMMARY, ranking="\n".join(rk), top=show(top), bottom=show(bottom),
+        tags=f"好的方面：{tags('good')}\n问题：{tags('bad')}",
+        ai_tells=_quotes(prefs["ai_tells"]), ai_good=_quotes(prefs["ai_good"]),
+        human_suspected=_quotes(prefs["human_suspected"]),
+        comments="\n".join(f"- {c}" for c in prefs["comments"]) or "（暂无）")
+    d = _ask_json(prompt)
+    out = {"pre_steps": [], "post_steps": [], **_variant_fields(d)}
+    out.update(findings=_strs(d.get("findings")), rules=_strs(d.get("rules")))
+    return out

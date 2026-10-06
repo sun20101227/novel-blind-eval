@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>从 GitHub 更新 · novel-blind-eval</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+.kv{display:grid; grid-template-columns:auto 1fr; gap:.35rem 1rem; align-items:baseline; margin:0}
+.kv dt{color:var(--muted); font-size:.88rem; white-space:nowrap}
+.kv dd{margin:0; min-width:0; overflow-wrap:anywhere}
+.btns{display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; margin-top:.7rem}
+.commits{margin:.6rem 0 0; padding-left:1.2rem; max-height:20rem; overflow:auto}
+.commits li{margin:.3rem 0}
+.steps{font-family:var(--mono); font-size:.82rem; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--paper); border:1px solid var(--rule);
+       border-radius:4px; padding:.6rem .8rem; margin:.7rem 0 0; max-height:24rem; overflow:auto}
+.ok{color:var(--good)} .bad{color:var(--bad)}
+.row{display:flex; gap:.5rem; align-items:center}
+.row input{flex:1; min-width:0}
+ol.howto{margin:.4rem 0 0; padding-left:1.3rem; font-size:.9rem}
+code{font-family:var(--mono); font-size:.85em}
+label.check{display:inline-flex; gap:.35rem; align-items:center}
+</style>
+</head>
+<body>
+<main class="wrap narrow">
+  <h1>从 GitHub 更新</h1>
+  <p class="lead"><a href="/admin">← 回到管理页</a></p>
+  <section id="panel" hidden>
+    <div class="card" id="verCard"></div>
+    <div class="card" id="jobCard" hidden></div>
+    <div class="card" id="chkCard"></div>
+    <div class="card" id="tokCard"></div>
+    <div class="card" id="lastCard" hidden></div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+<script>
+header("");
+let ST = null, CHECK = null, polling = false;
+let previousInstance='';
+const aapi = api;
+const short = s => s ? s.slice(0, 7) : "—";
+const when = s => s ? s.slice(0, 16).replace("T", " ") : "";
+const MODES = {git: "git 克隆：从服务器分支拉取，只做快进合并", archive: "Release/压缩包：只替换代码文件",
+               docker: "Docker：不能从网页更新"};
+
+async function load(){
+  ST = await aapi("/api/admin/update");
+  $("#panel").hidden = false;
+  render();
+  if(ST.job && ST.job.running) poll();
+}
+function render(){
+  const c = ST.current || {};
+  $("#verCard").innerHTML = `<h2 style="margin-top:0">现在的版本</h2><dl class="kv">
+      <dt>版本</dt><dd>${c.sha ? `<b>${short(c.sha)}</b> ${esc(c.message || "")} <span class="meta">${esc(when(c.date))}</span>` : '<span class="meta">不知道（检查一下就能装上最新版）</span>'}</dd>
+      <dt>更新源</dt><dd>${ST.channel === 'release' ? `${esc(ST.repo)} 的 <b>${esc(ST.release_prefix)}*</b> Release` : `${esc(ST.repo)} 的 ${esc(ST.branch)} 分支`}</dd>
+      <dt>安装方式</dt><dd>${esc(MODES[ST.mode] || ST.mode)}</dd>
+      <dt>更新完</dt><dd>${ST.supervised ? '<span class="ok">自动重新启动</span>' :
+        '<span class="bad">要手动重新启动</span> <span class="meta">（用 start.sh、START.bat、systemd 或 Windows 版启动器运行，就会自动重启）</span>'}</dd>
+      <dt>程序目录</dt><dd class="meta">${esc(ST.root)}</dd></dl>` +
+    (ST.docker_note ? `<p class="note warn" style="margin:.8rem 0 0">${esc(ST.docker_note)}</p>` : "");
+  renderToken(); renderCheck(); renderJob(); renderLast();
+}
+function renderToken(){
+  const t = ST.token, src = {page: "在这个页面里填的", env: ".env 里的 GITHUB_TOKEN"}[t.source];
+  $("#tokCard").innerHTML = `<h2 style="margin-top:0">GitHub 令牌</h2>
+    <p>${t.set ? `<span class="ok">已设置</span>：${src}（${esc(t.hint)}）` : '<span class="bad">还没有设置</span>：仓库是私有的，没有令牌就拿不到新版本。'}</p>
+    <div class="row"><input type="password" id="tok" autocomplete="off" placeholder="github_pat_ 开头的令牌"><button class="solid" id="saveTok">保存</button>
+      ${t.source === "page" ? '<button class="ghost" id="clearTok">清除</button>' : ""}</div>
+    <p class="meta" style="margin:.6rem 0 0">令牌只存在服务器上（数据目录的 .github_token），不会再显示出来。怎么生成一个只读令牌：</p>
+    <ol class="howto">
+      <li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → Fine-grained tokens → Generate new token</a>（要用能看到这个仓库的账号登录）。</li>
+      <li>Repository access 选 <b>Only select repositories</b>，只选 <code>${esc(ST.repo)}</code>。</li>
+      <li>Permissions → Repository permissions → <b>Contents</b> 选 <b>Read-only</b>，其他都不用开。</li>
+      <li>有效期可以选一年；过期以后这里会提示，再生成一个换上就行。</li>
+    </ol>`;
+}
+function renderCheck(){
+  if(ST.mode === "docker"){ $("#chkCard").hidden = true; return; }
+  let html = `<h2 style="margin-top:0">检查新版本</h2>`;
+  const busy = ST.job && ST.job.running;
+  if(CHECK){
+    const n = CHECK.n_commits, L = CHECK.latest;
+    const msg = {up_to_date: '<span class="ok">已经是最新版了</span>',
+      behind: `GitHub 上有 <b>${n}</b> 个新提交，最新的是 <b>${short(L.sha)}</b>（${esc(when(L.date))}）`,
+      unknown: `不知道现在装的是哪个版本，可以直接装上最新版 <b>${short(L.sha)}</b>（${esc(when(L.date))}）`,
+      ahead: '<span class="bad">服务器上的版本比 GitHub 上的还新</span>，不能从这里更新',
+      diverged: '<span class="bad">服务器上的版本和 GitHub 上的分叉了</span>（GitHub 上可能改写过历史），不能自动更新'}[CHECK.status];
+    html += `<p>${msg}</p>`;
+    if(CHECK.dirty && CHECK.dirty.length) html += `<p class="note warn">服务器上改过这些代码文件，先处理掉才能更新：${CHECK.dirty.map(esc).join("、")}</p>`;
+    if(CHECK.commits.length) html += `<ol class="commits" reversed>${[...CHECK.commits].reverse().map(x =>
+      `<li><b>${short(x.sha)}</b> ${esc(x.message)} <span class="meta">${esc(when(x.date))} · ${esc(x.author || "")}</span></li>`).join("")}</ol>`;
+    if(CHECK.can_update) html += `<div class="btns"><button class="solid" id="applyBtn" ${busy ? "disabled" : ""}>更新到 ${esc(L.release || short(L.sha))}</button>
+      <label class="check meta"><input type="checkbox" id="skipTests"> 跳过测试（不推荐，只在测试本身出问题时用）</label></div>
+      <p class="meta" style="margin:.5rem 0 0">会先在临时目录里编译、跑一遍新版本的测试（大约一分钟），通过了才替换代码；替换前会备份数据库。
+        .env 和数据目录不会动。更新时网站照常运行，最后重启那几秒打不开。</p>`;
+  }
+  html += `<div class="btns"><button class="${CHECK && CHECK.can_update ? "ghost" : "solid"}" id="checkBtn" ${busy ? "disabled" : ""}>${CHECK ? "重新检查" : "检查有没有新版本"}</button></div>`;
+  $("#chkCard").innerHTML = html;
+}
+function renderJob(){
+  const j = ST.job;
+  if(!j || !j.action){ $("#jobCard").hidden = true; return; }
+  const what = j.action === "rollback" ? "回到上一版" : "更新";
+  let head = j.running ? `正在${what}……` : j.error ? `<span class="bad">${what}没有完成</span>` :
+    j.restarting ? `<span class="ok">${what}好了</span>，正在重新启动……` : `<span class="ok">${what}好了</span>`;
+  $("#jobCard").hidden = false;
+  $("#jobCard").innerHTML = `<h2 style="margin-top:0">${head}</h2>` +
+    (j.error ? `<p class="bad" style="white-space:pre-wrap">${esc(j.error)}</p>` : "") +
+    (j.note ? `<p class="note warn">${esc(j.note)}</p>` : "") +
+    `<div class="steps">${(j.steps || []).map(esc).join("\n")}</div>`;
+}
+function renderLast(){
+  const L = ST.last, R = ST.rollback;
+  if(!(L && L.action) && !(R && R.to_sha)){ $("#lastCard").hidden = true; return; }
+  $("#lastCard").hidden = false;
+  $("#lastCard").innerHTML = `<h2 style="margin-top:0">上一次</h2>` +
+    (L && L.action ? `<p>${esc(when(L.at))} ${L.action === "rollback" ? "回到上一版" : "更新"}：${L.ok ? '<span class="ok">成功</span>' : '<span class="bad">没有完成</span>'}
+      ${L.from_sha !== undefined ? `<span class="meta">${short(L.from_sha)} → ${short(L.to_sha)}</span>` : ""}</p>` +
+      (L.error ? `<p class="meta" style="white-space:pre-wrap">${esc(L.error)}</p>` : "") : "") +
+    (R && R.to_sha ? `<div class="btns"><button class="ghost" id="rollbackBtn">回到上一版（${short(R.from_sha)}）</button>
+      <span class="meta">新版本有问题时用。数据不会回退。</span></div>` : "");
+}
+
+async function poll(){
+  if(polling) return;
+  polling = true;
+  try{
+    while(true){
+      await new Promise(r => setTimeout(r, 1000));
+      try{ ST = await aapi("/api/admin/update"); }catch(e){ continue; }
+      renderJob(); renderCheck();
+      if(!ST.job.running) break;
+    }
+    if(ST.job.restarting) await waitRestart();
+    else{ CHECK = null; render(); }
+  }finally{ polling = false; }
+}
+// 进程退出、被守护程序重新拉起来以后再刷新：先等它停下，再等它回来
+async function waitRestart(){
+  const t0 = Date.now();
+  let down = false;
+  while(Date.now() - t0 < 90000){
+    await new Promise(r => setTimeout(r, 1000));
+    try{
+      const r = await fetch("/api/config", {cache: "no-store"});
+      if(r.ok){const c=await r.json();if(c.instance && c.instance!==previousInstance){CHECK=null;await load();toast(`已重新启动，现在是 ${short(ST.current.sha)}`,5000);return;}}
+    }catch(e){ down = true; }
+  }
+  toast('尚未确认重启完成。请稍后刷新；若网站持续离线，请在云平台网页控制台查看实例状态。',10000);
+}
+
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if(!b) return;
+  try{
+    if(b.id === "saveTok" || b.id === "clearTok"){
+      ST = await aapi("/api/admin/update/token", {method: "POST", body: {token: b.id === "saveTok" ? $("#tok").value : ""}});
+      toast(b.id === "saveTok" ? "令牌已保存" : "已清除"); render(); return;
+    }
+    if(b.id === "checkBtn"){
+      b.disabled = true; b.textContent = "正在问 GitHub……";
+      try{ CHECK = await aapi("/api/admin/update/check", {method: "POST"}); }
+      finally{ renderCheck(); }
+      return;
+    }
+    if(b.id === "applyBtn"){
+      if(!confirm(`更新到 ${short(CHECK.latest.sha)}？`)) return;
+      previousInstance=(await api('/api/config')).instance;
+      ST = await aapi("/api/admin/update/apply", {method: "POST", body: {skip_tests: $("#skipTests").checked, sha:CHECK.latest.sha}});
+      render(); poll(); return;
+    }
+    if(b.id === "rollbackBtn"){
+      if(!confirm("回到上一版？数据不会回退。")) return;
+      previousInstance=(await api('/api/config')).instance;
+      ST = await aapi("/api/admin/update/rollback", {method: "POST"});
+      render(); poll(); return;
+    }
+  }catch(err){
+    toast(err.message, 6000);
+  }
+});
+load().catch(e => toast(e.message));
+</script>
+</body>
+</html>

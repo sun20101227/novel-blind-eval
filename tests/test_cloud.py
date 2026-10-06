@@ -17,7 +17,7 @@ from unittest.mock import patch
 # Importing tests must not create real credentials or user data.
 os.environ.setdefault("STORAGE_BACKEND", "local")
 os.environ.setdefault("ADMIN_TOKEN", "test-token")
-from novel_blind_eval import cloud, config, credentials, db, drive, server, textutil, updater
+from novel_blind_eval import auth, cloud, config, credentials, db, drive, integrations, server, textutil, updater
 import launcher
 
 
@@ -303,22 +303,72 @@ class CloudTest(unittest.TestCase):
                 client.open()
             create.assert_not_called()
 
-    def test_rename_preserves_participant_identity(self):
+    def test_sessions_preserve_identity_and_anonymous_cookie_cannot_vote(self):
         self.attach()
         handler = object.__new__(server.Handler)
-        handler.headers = {}
+        handler._user = None
+        handler.headers = {"Cookie": "rw_pid=" + "a" * 32}
         with db.connect() as c:
-            pid = handler.participant(c)
-            count = c.execute("SELECT COUNT(*) FROM participants").fetchone()[0]
-            handler.headers = {"Cookie": "rw_pid=" + pid}
-            handler._set_cookie = None
-            self.assertEqual(handler.participant(c), pid)
-            self.assertTrue(handler._set_cookie.startswith("novel-blind-eval_pid=" + pid + ";"))
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM participants").fetchone()[0], count)
-            handler.headers = {"Cookie": f"novel-blind-eval_pid={pid}; rw_pid={'0' * 32}"}
-            handler._set_cookie = None
-            self.assertEqual(handler.participant(c), pid)
-            self.assertIsNone(handler._set_cookie)
+            with self.assertRaises(server.ApiError):
+                handler.participant(c)
+            result, raw = auth.route(c, "login", {"username": "admin", "password": "test-token"}, "127.0.0.1", None, "")
+            user = auth.session(c, raw)
+            for key in ("rw_session", "novel-blind-eval_session"):
+                handler.headers = {"Cookie": key + "=" + raw}
+                handler._user = auth.session(c, handler.read_session_token())
+                self.assertEqual(handler.participant(c), user["participant_id"])
+            self.assertFalse(auth.check_password("admin", user["password_hash"]))
+
+    def test_mail_credentials_and_settings_survive_without_local_business_data(self):
+        self.attach()
+        with db.connect() as c:
+            integrations.save(c, {"SMTP_HOST": "smtp.example.test", "SMTP_PASSWORD": "mail-test-secret", "LLM_MODEL": "test-model", "LLM_API_KEY": "llm-test-secret"})
+            self.assertEqual(integrations.public(c)["SMTP_PASSWORD"], True)
+            self.assertFalse(c.execute("SELECT 1 FROM integration_settings WHERE key='SMTP_PASSWORD'").fetchone())
+            self.assertNotIn(b"mail-test-secret", self.remote.data)
+            with self.assertRaises(auth.AuthError):
+                integrations.save(c, {"BACKUP_EVERY_HOURS": "1"})
+        self.assertEqual(credentials.get("smtp_password"), "mail-test-secret")
+        self.attach()
+        with db.connect() as c:
+            self.assertEqual(integrations.settings(c)["SMTP_HOST"], "smtp.example.test")
+            self.assertEqual(integrations.settings(c)["SMTP_PASSWORD"], "mail-test-secret")
+        self.assertEqual(config.LLM_MODEL, "test-model")
+        self.assertEqual(config.LLM_API_KEY, "llm-test-secret")
+        self.assertFalse(config.DATA_DIR.exists())
+
+    def test_account_admin_cloud_http_and_disk_operations_blocked(self):
+        self.attach()
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        cookie, csrf = "", ""
+        def call(path, method="GET", body=None, include_csrf=True):
+            headers = {"Content-Type": "application/json", "Cookie": cookie}
+            if include_csrf:
+                headers["X-CSRF-Token"] = csrf
+            request = urllib.request.Request(base+path, data=json.dumps(body).encode() if body is not None else None, headers=headers, method=method)
+            try:
+                response = urllib.request.urlopen(request)
+            except urllib.error.HTTPError as e:
+                response = e
+            with response:
+                return response.status, json.load(response), response.headers.get("Set-Cookie", "").split(";")[0]
+        try:
+            status, _, cookie = call('/api/auth/login', 'POST', {"username": "admin", "password": "test-token"})
+            self.assertEqual(status, 200)
+            status, value, _ = call('/api/auth/me')
+            csrf = value['csrf']
+            self.assertEqual(call('/api/admin/system')[0], 200)
+            self.assertEqual(call('/api/admin/system/settings','PUT',{"SITE_NAME":"Cloud account"},False)[0],403)
+            self.assertEqual(call('/api/admin/system/settings','PUT',{"SITE_NAME":"Cloud account"})[0],200)
+            self.assertEqual(call('/api/admin/settings','PUT',{"SMTP_HOST":"smtp.test"})[0],200)
+            self.assertEqual(call('/api/admin/ops/status')[0],409)
+            self.assertEqual(call('/api/admin/update/status')[0],409)
+            self.assertFalse(config.DATA_DIR.exists())
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
 
     def test_pre_authorization_routes_and_permissions(self):
         httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)

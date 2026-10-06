@@ -1,7 +1,9 @@
 """数据库：SQLite，一个文件就是全部数据。在线备份用 backup()，会写到数据目录的 backups/ 里。"""
 import json
+import os
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 
 from . import config
@@ -31,6 +33,8 @@ CREATE TABLE IF NOT EXISTS variants(
   pre_steps TEXT DEFAULT '[]',
   final_prefix TEXT DEFAULT '',
   post_steps TEXT DEFAULT '[]',     -- 写完之后再做的修改步骤（比如去 AI 味润色），用 {draft} 表示初稿
+  model TEXT DEFAULT '',            -- 这种写法用哪个模型；空 = 用 .env 里的 LLM_MODEL
+  base_url TEXT DEFAULT '',         -- 模型接口地址；空 = 用 .env 里的 LLM_BASE_URL（训练好的模型用 vLLM 起服务后填这里）
   author TEXT DEFAULT '',
   parent_id INTEGER,
   status TEXT DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
@@ -112,6 +116,27 @@ CREATE TABLE IF NOT EXISTS meta(
   value TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_b_part ON battles(participant_id);
+-- 读者偏好总结：每次“根据读者的选择总结写法”留一条，能看出每一轮发现了什么、生成了哪种新写法
+CREATE TABLE IF NOT EXISTS summaries(
+  id INTEGER PRIMARY KEY,
+  findings TEXT DEFAULT '[]',      -- 读者选择的总结
+  rules TEXT DEFAULT '[]',         -- 据此定下的写作准则
+  n_judgments INTEGER DEFAULT 0,   -- 总结时用了多少条判断
+  variant_id INTEGER,              -- 生成的新写法
+  created_at TEXT
+);
+-- 发题记录：每给读者发一篇（单篇打分）或一对（擂台，a 在左）就记一条。提交必须对得上发过的题，
+-- 阅读时间也从发题时算：客户端上报的秒数只能比它短，不能比它长
+CREATE TABLE IF NOT EXISTS issues(
+  id INTEGER PRIMARY KEY,
+  participant_id TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('judge','battle')),
+  text_a INTEGER NOT NULL,
+  text_b INTEGER NOT NULL DEFAULT 0,   -- 单篇打分记 0
+  issued_at REAL NOT NULL,             -- 发题时的服务器时间（Unix 秒）
+  used_at TEXT,                        -- 提交后记下时间；还没提交的是 NULL
+  UNIQUE(participant_id, mode, text_a, text_b)
+);
 CREATE INDEX IF NOT EXISTS ix_t_prem ON texts(premise_id);
 CREATE INDEX IF NOT EXISTS ix_j_text ON judgments(text_id);
 CREATE INDEX IF NOT EXISTS ix_j_part ON judgments(participant_id);
@@ -126,6 +151,8 @@ MIGRATIONS = [
     ("premises", "source", "TEXT DEFAULT ''"),
     ("variants", "post_steps", "TEXT DEFAULT '[]'"),
     ("highlights", "battle_id", "INTEGER"),      # 擂台里划的线：judgment_id 记 0，battle_id 记对战编号
+    ("variants", "model", "TEXT DEFAULT ''"),
+    ("variants", "base_url", "TEXT DEFAULT ''"),
     ("premises", "target_chars", "INTEGER DEFAULT 0"),
     ("texts", "chars", "INTEGER DEFAULT 0"),
     ("texts", "short", "INTEGER DEFAULT 0"),
@@ -153,7 +180,12 @@ def connect():
     if config.STORAGE_BACKEND == "drive":
         from .cloud import store
         return store.connect()
-    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # The database now includes account and integration secrets. Protect it before
+    # SQLite creates WAL sidecars, which inherit the database's access permissions.
+    config.DB_PATH.touch(mode=0o600, exist_ok=True)
+    if os.name != "nt":
+        config.DB_PATH.chmod(0o600)
     conn = sqlite3.connect(str(config.DB_PATH), timeout=30, factory=_Conn, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -172,6 +204,8 @@ def init():
                       "'真人写的小说片段，作为对照。',"
                       "'approved',?)", (now(),))
         _upgrade(c)
+        from . import auth
+        auth.init(c)
 
 
 def get_meta(c, key):
@@ -219,6 +253,18 @@ def revealed_texts(c, pid):
     return out
 
 
+def issue(c, pid, mode, a, b=0):
+    """记下发给这位读者的题（擂台是一对，a 在左）。同一题再发一次（比如刷新），保留第一次的发题时间。"""
+    c.execute("INSERT OR IGNORE INTO issues(participant_id,mode,text_a,text_b,issued_at) VALUES(?,?,?,?,?)",
+              (pid, mode, a, b, time.time()))
+
+
+def issued(c, pid, mode, a, b=0):
+    """这道题发给过这位读者（左右顺序也要一致）就返回发题记录，否则 None。"""
+    return c.execute("SELECT * FROM issues WHERE participant_id=? AND mode=? AND text_a=? AND text_b=?",
+                     (pid, mode, a, b)).fetchone()
+
+
 def pool(c, alias="v"):
     """进读者文章池的写法：已通过，并且不在 AI 预筛中（预筛的 screening 列由第 9 项加上，没加之前不起作用）。"""
     cols = {r["name"] for r in c.execute("PRAGMA table_info(variants)")}
@@ -233,7 +279,7 @@ def row(r):
     if r is None:
         return None
     d = dict(r)
-    for k in ("pre_steps", "post_steps", "tags"):
+    for k in ("pre_steps", "post_steps", "tags", "findings", "rules"):
         if k in d and isinstance(d[k], str):
             try:
                 d[k] = json.loads(d[k] or ("{}" if k == "tags" else "[]"))
@@ -280,8 +326,11 @@ def backup(tag="auto"):
         item = store.backup(tag)
         return item.get("webViewLink") or "https://drive.google.com/file/d/" + item["id"] + "/view"
     config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     dst = config.BACKUP_DIR / f"novel-blind-eval-{stamp}-{tag}.db"
+    dst.touch(mode=0o600, exist_ok=True)
+    if os.name != "nt":
+        dst.chmod(0o600)
     with connect() as src:
         out = sqlite3.connect(str(dst))
         try:

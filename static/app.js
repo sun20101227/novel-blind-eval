@@ -20,20 +20,31 @@ function toast(m, ms = 2800){
   t.textContent = m; t.hidden = false; clearTimeout(t._h); t._h = setTimeout(() => t.hidden = true, ms);
 }
 function accessToken(){ try{ return localStorage.getItem("novel-blind-eval_access") || ""; }catch(e){ return ""; } }
+let sessionState = {user:null, csrf:""};
+const sessionReady = fetch('/api/auth/me', {credentials:'same-origin'}).then(async r => {
+  if(r.status===503) return sessionState;
+  if(!r.ok) throw new Error('无法读取登录状态');
+  sessionState = await r.json(); return sessionState;
+});
+sessionReady.catch(() => {});
 async function api(path, opts = {}){
+  await sessionReady;
   for(let tries = 0; ; tries++){
-    const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), ...(opts.headers || {})};
+    const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), "X-CSRF-Token":sessionState.csrf, ...(opts.headers || {})};
     const r = await fetch(path, {...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin"});
     let data = {};
     try{ data = await r.json(); }catch(e){}
     // 私有部署：第一次访问要输入读者口令，存在本机浏览器里
-    if(r.status === 403 && tries < 3){
+    if(r.status === 403 && data.error === '需要读者口令' && tries < 3){
       const t = prompt(tries ? "口令不对，请重新输入读者口令" : "这个网站只对受邀读者开放，请输入读者口令");
       if(t === null) throw new Error("需要读者口令");
       try{ localStorage.setItem("novel-blind-eval_access", t.trim()); }catch(e){}
       continue;
     }
-    if(!r.ok) throw new Error(data.error || ("请求失败：" + r.status));
+    if(r.status === 401 && !path.startsWith('/api/auth/') && location.pathname !== '/login' && location.pathname !== '/settings'){
+      location.replace('/login?next=' + encodeURIComponent(location.pathname));
+    }
+    if(!r.ok){ const e = new Error(data.error || ("请求失败：" + r.status)); e.status = r.status; throw e; }
     return data;
   }
 }
@@ -54,7 +65,7 @@ function header(current){
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="mainNav">菜单</button>
     <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}</nav>
-    <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
+    <div class="account-nav" id="accountNav"></div><div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
   document.body.prepend(el);
   const main = document.querySelector("main");
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
@@ -62,4 +73,8 @@ function header(current){
   toggle.addEventListener("click",()=>{const open=el.classList.toggle("menu-open");toggle.setAttribute("aria-expanded",String(open));});
   el.addEventListener("keydown",e=>{if(e.key==="Escape"){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
   api("/api/config").then(c => { $("#siteName").textContent = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
+  sessionReady.then(({user}) => {
+    $('#accountNav').innerHTML = user ? `${user.role === 'admin' ? '<a href="/admin">管理工作台</a><a href="/integrations">邮件与服务</a><a href="/operations">云端运维</a><a href="/update">版本更新</a>' : ''}<a href="/account">${esc(user.username)} · 账户</a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
+    $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
+  }).catch(() => {});
 }

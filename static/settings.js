@@ -120,7 +120,7 @@ document.addEventListener("click",async e=>{
 });
 $("#adminToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click();});
 setInterval(async()=>{
-  if(!token || document.hidden || $("#panel").hidden)return;
+  if((!token && sessionState.user?.role !== "admin") || document.hidden || $("#panel").hidden)return;
   try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else renderStorage(next.storage);}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
 },20000);
-if(token)load().catch(err=>toast(err.message,6000));
+sessionReady.then(()=>{if(token || sessionState.user?.role === "admin")return load();}).catch(err=>toast(err.message,6000));

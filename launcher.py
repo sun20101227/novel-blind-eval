@@ -17,6 +17,11 @@ def main():
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     os.environ["NOVEL_BLIND_EVAL_SUPERVISED"] = "1"
     from novel_blind_eval import config, updater
+    if config.STORAGE_BACKEND == "local":
+        while True:
+            result = subprocess.call([sys.executable, "-B", str(root / "run.py"), *sys.argv[1:]], cwd=root)
+            if result != 3:
+                return
     if sys.version_info < (3, 12):
         raise SystemExit("正式云盘模式需要 Python 3.12 或以上")
     if config.ADMIN_TOKEN_GENERATED:

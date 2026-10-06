@@ -39,7 +39,7 @@ button,input,textarea,select{font:inherit; color:inherit}
 .solid:disabled{opacity:.35; cursor:default}
 .link{background:none; border:0; color:var(--muted); text-decoration:underline; cursor:pointer; padding:0; font-size:.85rem}
 .danger{color:var(--bad)}
-input[type=text],input[type=password],input[type=number],input[type=url],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:8px; padding:.65rem .8rem; font-size:.9rem}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=url],select,textarea{width:100%; border:1px solid var(--rule); background:var(--sheet); border-radius:8px; padding:.65rem .8rem; font-size:.9rem}
 textarea{resize:vertical; line-height:1.6}
 .mono{font-family:var(--mono); font-size:.85rem}
 
@@ -133,3 +133,24 @@ h2{font-weight:500;font-size:17px;letter-spacing:-.02em}
  .top.menu-open .nav{display:flex}.nav-label{padding-top:12px}.wrap{padding:32px 24px 48px}body .bar{left:0}.skip-link{left:12px}
 }
 @media(max-width:600px){.wrap{padding:26px 20px 42px}h1{font-size:29px}.card{padding:20px}body .arena{padding:20px 16px 220px}body .bar{padding:10px 16px}body .text{padding:20px}.row{grid-template-columns:1fr}}
+
+.eyebrow{font-size:.7rem; letter-spacing:.16em; color:var(--muted); font-weight:600; margin:1rem 0}
+.account-nav{display:grid; gap:.5rem; font-size:.85rem; padding-top:1rem; border-top:1px solid var(--rule)}
+.account-nav a{color:var(--muted); text-decoration:none; padding:.3rem 0}
+.account-nav .link{text-align:left; padding:.3rem 0}
+.wide{width:100%}
+.form-message{padding:.65rem .8rem; background:var(--paper); border-radius:8px; font-size:.87rem}
+.auth-layout{min-height:100dvh; display:grid; grid-template-columns:1fr 1fr; max-width:1180px; margin:auto; padding:3rem; align-items:center; gap:5rem}
+.auth-intro{align-self:stretch; display:flex; flex-direction:column; justify-content:space-between; padding:1.5rem 0}
+.auth-intro h1{font-size:clamp(2.6rem,4vw,4.2rem); font-weight:500; line-height:1.4; letter-spacing:-.04em; margin:.6rem 0 1.5rem}
+.auth-intro p:not(.eyebrow){color:var(--muted); line-height:1.9}
+.auth-card{background:var(--sheet); border:1px solid var(--rule); padding:2.2rem; border-radius:20px; max-width:440px; width:100%; box-shadow:0 12px 60px #31291405}
+.auth-card h2{font-family:var(--serif); font-size:1.7rem; font-weight:500; margin:.5rem 0}
+.segmented{display:flex; gap:.2rem; border-bottom:1px solid var(--rule); margin:1.4rem 0}
+.segmented button{flex:1; border:0; border-bottom:2px solid transparent; color:var(--muted); background:none; padding:.7rem .1rem; cursor:pointer}
+.segmented button[aria-pressed=true]{color:var(--ink); border-bottom-color:var(--pick)}
+.auth-card #resendBtn{margin-top:1rem}
+
+body:has(.auth-layout){padding:0}
+@media(max-width:1000px){.top>.in>.account-nav{display:none}.top.menu-open>.in>.account-nav{display:grid;position:absolute;right:20px;top:65px;background:var(--sheet);padding:12px;z-index:20}}
+@media(max-width:700px){.auth-layout{display:flex;flex-direction:column;padding:1.4rem;gap:1.2rem;justify-content:center}.auth-intro>div,.auth-intro>span{display:none}.auth-card{padding:1.6rem}}

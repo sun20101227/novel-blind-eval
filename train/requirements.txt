@@ -1,0 +1,5 @@
+# 只在训练用的 GPU 机器上装；网站本身不需要任何依赖
+unsloth
+trl
+datasets
+# 训练完起服务、接回擂台用（可以装在另一台机器上）：pip install vllm

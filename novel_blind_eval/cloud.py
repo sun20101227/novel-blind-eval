@@ -291,9 +291,13 @@ class Settings:
         self.apply()
 
     def apply(self):
+        from . import db, integrations
+        with db.connect() as c:
+            integrations.apply_config(c)
         for key, value in self.read().items():
             if key in self.fields and not key.startswith("GITHUB_"):
                 setattr(config, key, value)
+        config.BACKUP_EVERY_HOURS = 0
         config.PRIVATE = bool(config.ACCESS_TOKEN)
         config.LLM_API_KEY = credentials.get("llm_api_key", config.LLM_API_KEY)
 

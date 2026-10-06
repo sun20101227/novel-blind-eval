@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>欢迎 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head>
+<body class="auth-page">
+<main class="auth-layout">
+  <section class="auth-intro"><a class="brand" href="/about"><span class="brand-mark">✳</span> novel-blind-eval</a><div><p class="eyebrow">READ. FEEL. CHOOSE.</p><h1>好文字，<br>你读得出来。</h1><p>放下作者的名字，读两段故事。<br>让真实的阅读感受，成为写作的方向。</p></div><span class="meta">每一次认真阅读，都让文字更进一步。</span></section>
+  <section class="auth-card">
+    <p class="eyebrow">NOVEL BLIND EVAL</p><h2 id="title">欢迎回来</h2><p class="lead" id="subtitle">登录，继续你的阅读。</p>
+    <div class="segmented" role="group" aria-label="账户操作"><button type="button" data-mode="login" aria-pressed="true">登录</button><button type="button" data-mode="register" aria-pressed="false">注册</button><button type="button" data-mode="verify" aria-pressed="false">验证邮箱</button></div>
+    <form id="authForm">
+      <label class="f" id="nameField"><span id="nameLabel">用户名或邮箱</span><input type="text" id="username" autocomplete="username" maxlength="254" required></label>
+      <label class="f" id="emailField" hidden><span>邮箱地址</span><input type="email" id="email" autocomplete="email" maxlength="254" disabled></label>
+      <label class="f" id="passwordField"><span>密码</span><input type="password" id="password" autocomplete="current-password" maxlength="128" required></label>
+      <label class="f" id="codeField" hidden><span>邮件验证码</span><input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6 位数字" disabled></label>
+      <p class="form-message" id="message" role="status" aria-live="polite" hidden></p>
+      <button type="submit" class="solid wide" id="submitBtn">登录</button>
+    </form>
+    <button type="button" class="link" id="resendBtn" hidden>重新发送验证码</button>
+    <p class="meta" id="formNote">首次使用请注册账号并验证邮箱。</p>
+    <details><summary>忘记密码</summary><form id="resetForm"><label class="f"><span>已绑定的邮箱</span><input type="email" id="resetEmail" required></label><button type="button" class="ghost" id="sendReset">发送找回验证码</button><label class="f"><span>验证码</span><input type="text" id="resetCode" inputmode="numeric" maxlength="6"></label><label class="f"><span>新密码</span><input type="password" id="resetPassword" autocomplete="new-password" minlength="8" maxlength="128"></label><button class="solid">重设密码</button><p id="resetStatus" role="status"></p></form></details>
+  </section>
+</main>
+<script src="/static/app.js"></script><script>
+let mode = 'login';
+async function resetAction(action){if(!$('#resetEmail').reportValidity()||!$('#resetEmail').value)return;const buttons=$('#resetForm').querySelectorAll('button');buttons.forEach(b=>b.disabled=true);try{const r=await api('/api/auth/'+action,{method:'POST',body:{email:$('#resetEmail').value,code:$('#resetCode').value,password:$('#resetPassword').value}});$('#resetStatus').textContent=r.message||'密码已重设，请使用新密码登录。';if(action==='reset'){sessionState={user:null,csrf:''};$('#resetPassword').value='';$('#resetCode').value='';}}catch(e){$('#resetStatus').textContent=e.message;}finally{buttons.forEach(b=>b.disabled=false);}}
+$('#sendReset').onclick=()=>resetAction('forgot');$('#resetForm').onsubmit=e=>{e.preventDefault();resetAction('reset');};
+function message(text, error=false){ const el=$('#message'); el.textContent=text; el.hidden=false; el.classList.toggle('danger', error); }
+function setMode(next){
+  mode=next; $('#message').hidden=true;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.mode===mode)));
+  const registering=mode==='register', verifying=mode==='verify';
+  $('#username').disabled=verifying; $('#email').disabled=mode==='login'; $('#password').disabled=verifying; $('#code').disabled=!verifying;
+  $('#nameField').hidden=verifying; $('#username').required=!verifying;
+  $('#emailField').hidden=mode==='login'; $('#email').required=mode!=='login';
+  $('#passwordField').hidden=verifying; $('#password').required=!verifying; $('#password').minLength=registering?8:1; $('#password').autocomplete=registering?'new-password':'current-password';
+  $('#codeField').hidden=!verifying; $('#code').required=verifying; $('#resendBtn').hidden=!verifying;
+  $('#nameLabel').textContent=registering?'用户名':'用户名或邮箱';
+  $('#title').textContent={login:'欢迎回来',register:'从一段好故事开始',verify:'验证你的邮箱'}[mode];
+  $('#subtitle').textContent={login:'登录，继续你的阅读。',register:'建立账户，让每一次选择都有迹可循。',verify:'输入邮件中的 6 位验证码，10 分钟内有效。'}[mode];
+  $('#submitBtn').textContent={login:'登录',register:'创建账户并发送验证码',verify:'验证邮箱'}[mode];
+  $('#formNote').textContent=registering?'密码至少 8 位。验证邮箱后即可阅读和投票。':'首次使用请注册账号并验证邮箱。';
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+$('#authForm').addEventListener('submit', async e=>{
+  e.preventDefault(); const btn=$('#submitBtn'); btn.disabled=true; $('#message').hidden=true;
+  document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
+  try{
+    const data=await api('/api/auth/'+mode,{method:'POST',body:{username:$('#username').value.trim(),email:$('#email').value.trim(),password:$('#password').value,code:$('#code').value.trim()}});
+    if(mode==='register'){setMode('verify');message('验证码已发送，请查看收件箱或垃圾邮件。');$('#code').focus();}
+    else if(mode==='verify'){setMode('login');message('验证成功，现在可以登录。');$('#username').value=$('#email').value;$('#password').focus();}
+    else{sessionState=data; const next=new URLSearchParams(location.search).get('next')||'/'; location.replace(next.startsWith('/')&&!next.startsWith('//')&&!next.includes('\\')?next:'/');}
+  }catch(err){message(err.message,true);}finally{btn.disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);}
+});
+$('#resendBtn').onclick=async()=>{const b=$('#resendBtn');b.disabled=true;try{if(!$('#email').reportValidity()||!$('#email').value)return;const r=await api('/api/auth/resend',{method:'POST',body:{email:$('#email').value.trim()}});message(r.message);}catch(e){message(e.message,true);}finally{b.disabled=false;}};
+</script></body></html>

@@ -120,6 +120,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 <script>
 header("/read");
 let CFG = {good:[], bad:[]}, cur = null, choice = {}, hls = [], tags = {good:[], bad:[]}, shownAt = 0, pop = null, comment = "";
+let sending = false, loading = false;   // 正在提交 / 正在取下一篇：这期间不能改选、不能重复提交
 
 const paras = t => t.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
 
@@ -145,30 +146,43 @@ function renderTray(){
 function paint(){
   document.querySelectorAll(".scale").forEach(sc => sc.querySelectorAll("button").forEach(b =>
     b.setAttribute("aria-pressed", String(choice[sc.dataset.q] === +b.dataset.v))));
-  $("#submit").disabled = !(choice.human !== undefined && choice.read !== undefined);
+  $("#submit").disabled = !(choice.human !== undefined && choice.read !== undefined) || sending;
   $("#commentBtn").textContent = comment ? "备注（已写）" : "写几句备注";
 }
 
 async function next(){
-  const r = await api("/api/next");
-  if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; return; }
-  cur = r.text; choice = {}; hls = []; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
-  $("#reader").hidden = false; $("#done").hidden = true;
-  renderText(); renderTray(); paint();
-  const me = await api("/api/me");
-  $("#progress").textContent = `你已经读了 ${me.judged} 篇` + (r.remaining ? `，还有 ${r.remaining} 篇没读` : "");
-  window.scrollTo(0, 0);
+  if(loading) return;
+  loading = true;
+  try{
+    const r = await api("/api/next");
+    closePop(); getSelection().removeAllRanges();                 // 上一篇没存的划线不能带到这一篇
+    sending = false;
+    if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; return; }
+    cur = r.text; choice = {}; hls = []; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
+    $("#reader").hidden = false; $("#done").hidden = true;
+    renderText(); renderTray(); paint();
+    const me = await api("/api/me");
+    $("#progress").textContent = `你已经读了 ${me.judged} 篇` + (r.remaining ? `，还有 ${r.remaining} 篇没读` : "");
+    window.scrollTo(0, 0);
+  }finally{ loading = false; }
 }
 
 async function submit(){
+  if(sending || !cur) return;
+  flushPop();                                                   // 键盘提交不经过 mousedown，还开着的划线先存下来
+  sending = true; paint();
   const body = {text_id: cur.id, human: choice.human, read: choice.read, tags, comment,
     seconds: Math.round((Date.now() - shownAt) / 1000),
     highlights: hls.map(h => ({quote: h.quote, kind: h.kind, tags: h.tags, comment: h.comment}))};
-  $("#submit").disabled = true;
-  try{
-    const r = await api("/api/judge", {method: "POST", body});
-    if(r.reveal) showReveal(r.reveal); else next();
-  }catch(e){ toast(e.message); $("#submit").disabled = false; }
+  let r;
+  try{ r = await api("/api/judge", {method: "POST", body}); }
+  catch(e){
+    toast(e.message);
+    // 410：这篇作废了（下线、在擂台上揭晓过），直接换下一篇；其他错误留在这一篇，可以再提交
+    if(e.status === 410) return next().catch(err => { sending = false; paint(); toast(err.message); });
+    sending = false; paint(); return;
+  }
+  if(r.reveal) showReveal(r.reveal); else next().catch(e => toast(e.message));
 }
 function showReveal(items){
   const g = v => ({"-2":"肯定是AI","-1":"可能是AI","0":"说不准","1":"可能是人","2":"肯定是人"})[String(v)];
@@ -218,6 +232,11 @@ function paintPop(){
   }
 }
 function closePop(){ $("#pop").hidden = true; pop = null; }
+// 还开着的划线弹层：写了东西就存，空的就关掉。点到别处和提交（包括键盘提交）都走这里
+function flushPop(){
+  if(!pop) return;
+  if(pop.h.kind || $("#popNote").value.trim()) savePop(); else closePop();
+}
 function savePop(){
   if(!pop) return;
   pop.h.comment = $("#popNote").value.trim();
@@ -248,21 +267,23 @@ $("#popDel").addEventListener("click", () => { hls.splice(pop.idx, 1); closePop(
 $("#popNote").addEventListener("keydown", e => { if(e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); savePop(); } });
 document.addEventListener("mousedown", e => {
   if(!pop || $("#pop").contains(e.target)) return;
-  if(pop.h.kind || $("#popNote").value.trim()) savePop(); else closePop();
+  flushPop();
 });
 $("#tray").addEventListener("click", e => {
   const b = e.target.closest(".chip"); if(!b) return; const k = b.dataset.kind, n = b.textContent;
   tags[k] = tags[k].includes(n) ? tags[k].filter(x => x !== n) : [...tags[k], n]; renderTray();
 });
 document.querySelectorAll(".scale").forEach(sc => sc.addEventListener("click", e => {
-  const b = e.target.closest("button"); if(!b) return; choice[sc.dataset.q] = +b.dataset.v; paint();
+  const b = e.target.closest("button"); if(!b || sending) return; choice[sc.dataset.q] = +b.dataset.v; paint();
 }));
 $("#submit").addEventListener("click", submit);
 $("#commentBtn").addEventListener("click", () => { $("#comment").value = comment; $("#commentDlg").showModal(); });
 $("#commentOk").addEventListener("click", () => { comment = $("#comment").value.trim(); $("#commentDlg").close(); paint(); });
 $("#howBtn").addEventListener("click", () => $("#howDlg").showModal());
 $("#howOk").addEventListener("click", () => $("#howDlg").close());
-$("#revealOk").addEventListener("click", () => { $("#revealDlg").close(); next(); });
+$("#revealOk").addEventListener("click", () => $("#revealDlg").close());
+// 按钮、Esc、手机返回手势关掉揭晓弹窗都会触发 close：统一在这里进入下一篇，只进一次
+$("#revealDlg").addEventListener("close", () => next().catch(e => toast(e.message)));
 $("#start").addEventListener("click", async () => {
   const nick = $("#nick").value.trim();
   if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});

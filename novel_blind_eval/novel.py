@@ -41,6 +41,11 @@ def chapters(text):
     return out
 
 
+def context_before(chs, i):
+    """第 i 章的前文：前两章的末尾，约 CONTEXT_CHARS 字。导入续写情境和导出训练数据都用它。"""
+    return textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
+
+
 def import_book(path, n, genre="", seed=None, log=print):
     """从一本书里抽 n 章导入。返回导入的情境数。"""
     path = Path(path)
@@ -67,7 +72,7 @@ def import_content(book, raw, n, genre="", seed=None, log=print):
         title, body = chs[i]
         # 超长的章节只取前面 CONT_MAX_CHARS 字：要点只从这部分提炼，AI 也按这部分的字数写，两边篇幅和剧情量才对得上
         body = textutil.cut(body, config.CONT_MAX_CHARS)
-        context = textutil.tail_chars("\n\n".join(b for _, b in chs[max(0, i - 2): i]), config.CONTEXT_CHARS)
+        context = context_before(chs, i)
         beats = llm.extract_beats(body)
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         n = textutil.nchars(body)
