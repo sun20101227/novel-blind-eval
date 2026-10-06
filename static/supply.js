@@ -29,9 +29,9 @@ App.mount(({ $, api, document, header, poll, pollStatus, toast, signal, on })=>{
     more.hidden=jobData.length<=visibleJobs;
   }
   async function loadTasks(){
-    const [tasks,schedules]=await Promise.all([api('/api/admin/jobs'),api('/api/admin/generation-schedules')]);
+    const [tasks,schedules,workspace]=await Promise.all([api('/api/admin/jobs'),api('/api/admin/generation-schedules'),api('/api/admin/workspace')]);
     if(signal.aborted||dialog.open||busy)return;
-    scheduleData=schedules;jobData=tasks.jobs;renderJobs();
+    scheduleData=schedules;jobData=tasks.jobs;const notice=$('#modelNotice');if(notice){notice.hidden=!!workspace.configured;notice.innerHTML=workspace.configured?'':`尚未配置可用模型，任务会停在等待状态。请先到<a href="/settings#model">系统设置 → 模型服务</a>连接并测试模型，再启动或恢复任务。`;}renderJobs();
     App.motion.patch($('#schedules'),schedules.schedules.map(s=>`<article class="job-row" data-motion-key="schedule-${s.id}"><div class="job-title"><h3>${esc(s.name)}</h3><span class="pill">${s.enabled?'已启用':'已暂停'}</span></div><p class="meta">${s.spec.start}—${s.spec.end} · UTC${s.spec.utc_offset>=0?'+':''}${s.spec.utc_offset/60} · 每情境每方案 ${s.spec.samples} 篇 · 窗口上限 ${s.spec.call_limit} 次</p><p class="meta">${s.next_window?(s.next_window.active?'当前窗口':'下次开始')+'：'+when(s.next_window.start):'启用后按设定时段运行'}</p><div class="studio-actions"><button class="ghost" data-toggle-schedule="${s.id}" data-enabled="${!s.enabled}">${s.enabled?'暂停':'启用'}</button><button class="ghost" data-edit-schedule="${s.id}">编辑计划</button></div></article>`).join('')||'<p class="empty-state">尚未启用自动计划。你可以先立即生成一次。</p>');
     if($('#windows'))App.motion.patch($('#windows'),schedules.runs.map(r=>`<div class="job-row" data-motion-key="window-${r.id}"><strong>${r.manual?'立即运行':'计划窗口'} · ${when(r.window_start)}</strong><p class="meta">${states[r.status]||esc(r.status)} · ${r.calls} 次请求</p><p>${esc(r.message||'')}</p>${r.status!=='cancelled'?`<button class="ghost" data-cancel-window="${r.id}">取消本轮</button>`:''}</div>`).join('')||'<p class="meta">运行后显示每轮调用量与状态。</p>');
   }
