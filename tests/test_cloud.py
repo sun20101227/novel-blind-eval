@@ -278,6 +278,87 @@ class CloudTest(unittest.TestCase):
             self.assertEqual(call.call_args.kwargs["headers"]["If-Match"], '"revision1"')
             self.assertEqual(client.etag, "revision2")
 
+    def test_callback_retains_authorization_when_drive_api_is_disabled_and_reconnects(self):
+        httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        oauth = drive.OAuth()
+        def call(path, body=None, cookie=""):
+            req = urllib.request.Request(base + path, headers={"Content-Type": "application/json",
+                                         "X-Admin-Token": "test-token", "Cookie": cookie},
+                                         data=json.dumps(body).encode() if body is not None else None)
+            try:
+                response = urllib.request.urlopen(req)
+            except urllib.error.HTTPError as exc:
+                response = exc
+            with response:
+                return response.status, response.read().decode(), response.headers
+        disabled = drive.http_error(403, b'{"error":{"errors":[{"reason":"accessNotConfigured"}],"message":"secret"}}')
+        try:
+            with patch.object(drive, "oauth", oauth), patch.object(drive, "token_exchange", return_value={
+                    "access_token": "secret-access", "refresh_token": "secret-refresh", "scope": drive.SCOPE}):
+                code, raw, headers = call("/api/admin/system/oauth/start", {
+                    "client_id": "client.apps.googleusercontent.com", "client_secret": "secret-client"})
+                self.assertEqual(code, 200)
+                state = urllib.parse.parse_qs(urllib.parse.urlsplit(json.loads(raw)["url"]).query)["state"][0]
+                callback = "/api/oauth/callback?" + urllib.parse.urlencode({"code": "secret-code", "state": state})
+                with patch.object(drive.Client, "open", side_effect=disabled):
+                    code, raw, headers = call(callback, cookie=headers["Set-Cookie"].split(";")[0])
+                self.assertEqual(code, 503)
+                self.assertIn("授权已保存，云盘连接未完成", raw)
+                self.assertIn("启用 Google Drive API", raw)
+                self.assertNotIn("secret", raw)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+                self.assertIn("Max-Age=0", headers["Set-Cookie"])
+                self.assertEqual(credentials.get("google_refresh_token"), "secret-refresh")
+                code, raw, _ = call("/api/admin/system")
+                status = json.loads(raw)["storage"]
+                self.assertTrue(status["authorized"])
+                self.assertFalse(status["ready"])
+                self.assertIn("Google Drive API", status["error"])
+                with patch.object(drive, "Client", return_value=FakeDrive(self.remote)):
+                    self.assertEqual(call("/api/admin/system/reconnect", {})[0], 200)
+                self.assertTrue(self.store.status()["ready"])
+                self.assertFalse(config.DATA_DIR.exists())
+                # Replaying the callback must not exchange or overwrite credentials.
+                code, raw, _ = call(callback)
+                self.assertEqual(code, 400)
+                self.assertIn("授权会话已过期", raw)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_first_upload_error_survives_initialization_and_restart(self):
+        error = drive.http_error(403, b'{"error":{"errors":[{"reason":"storageQuotaExceeded"}]}}')
+        with patch.object(FakeDrive, "save_primary", side_effect=error):
+            with self.assertRaisesRegex(cloud.Unavailable, "存储空间不足"):
+                self.attach()
+        self.assertFalse(self.store.status()["ready"])
+        self.assertIn("存储空间不足", self.store.status()["error"])
+        credentials.save({"google_refresh_token": "test-refresh"})
+        with patch.object(drive, "Client", return_value=FakeDrive(self.remote)), patch.object(FakeDrive, "open", side_effect=error):
+            cloud.bootstrap()
+        self.assertIn("存储空间不足", self.store.status()["error"])
+        self.assertFalse(config.DATA_DIR.exists())
+
+    def test_callback_credential_save_error_is_distinct_and_redacted(self):
+        handler = object.__new__(server.Handler)
+        handler.headers = {}
+        handler.wfile = io.BytesIO()
+        with patch.object(handler, "send_response") as response, patch.object(handler, "send_header"), \
+                patch.object(handler, "end_headers"), patch.object(drive.oauth, "finish", return_value={"google_refresh_token": "secret"}), \
+                patch.object(credentials, "save", side_effect=PermissionError("private-directory/secret")), \
+                patch.object(self.store, "attach") as attach:
+            handler.oauth_callback({})
+        response.assert_called_once_with(503)
+        attach.assert_not_called()
+        page = handler.wfile.getvalue().decode()
+        self.assertIn("授权凭据未能保存", page)
+        self.assertIn("写入权限", page)
+        self.assertNotIn("secret", page)
+        self.assertNotIn("private-directory", page)
+
     def test_rename_reuses_existing_drive_workspace(self):
         for marker in ("renwei", "novel-blind-eval"):
             with self.subTest(marker=marker):

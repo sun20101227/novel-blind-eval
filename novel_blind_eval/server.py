@@ -378,28 +378,52 @@ class Handler(BaseHTTPRequestHandler):
 
     def oauth_callback(self, query):
         from . import cloud, credentials, drive
-        jar = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        browser = jar["novel-blind-eval_oauth"].value if "novel-blind-eval_oauth" in jar else ""
+        jar = cookies.SimpleCookie()
         try:
-            auth = drive.oauth.finish((query.get("state") or [""])[0], (query.get("code") or [""])[0], browser)
+            jar.load(self.headers.get("Cookie", ""))
+        except cookies.CookieError:
+            jar.clear()
+        browser = jar["novel-blind-eval_oauth"].value if "novel-blind-eval_oauth" in jar else ""
+        stage = "oauth"
+        try:
+            auth = drive.oauth.finish((query.get("state") or [""])[0], (query.get("code") or [""])[0], browser,
+                                      error=(query.get("error") or [""])[0])
+            stage = "busy"
             with cloud.store.lock:
                 if cloud.store.active_tasks or (cloud.store.memory is not None and not cloud.store.error and
                         cloud.store.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
                     raise cloud.Unavailable("请等后台任务结束后再授权")
+                stage = "credentials"
                 credentials.save(auth)
+                stage = "drive"
                 cloud.store.attach(drive.Client(auth))
+            title = "Google Drive 已连接"
             message = "Google Drive 已连接。数据已从云盘载入，可以返回系统设置。"
+            hint = "之后的每次数据修改都会直接保存到你的个人云盘。"
             status = 200
-        except (drive.DriveError, cloud.Unavailable, ValueError):
-            message = "授权或连接未完成，请返回系统设置重新授权或重试连接。"
-            status = 400
-        body = ("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><meta name='referrer' content='no-referrer'>"
-                "<title>Google Drive 授权</title><p>" + html.escape(message) + "</p><a href='/settings'>返回系统设置</a></html>").encode()
+        except Exception as exc:
+            title, hint = {
+                "oauth": ("Google 授权未完成", "本次授权尚未保存。请按上方原因处理后，从系统设置重新开始授权。"),
+                "busy": ("请等后台任务结束", "本次授权凭据尚未保存。请等任务结束后重新授权。"),
+                "credentials": ("授权凭据未能保存", "Google 已返回授权，但服务器未能保存凭据。请检查服务器密钥配置目录的写入权限后重新授权。"),
+                "drive": ("Google 授权已保存，云盘连接未完成", "授权凭据已保存。请按上方原因处理，再回系统设置点击「重新连接云盘」。仅在提示令牌失效或权限不足时重新授权。"),
+            }[stage]
+            message = str(exc) if isinstance(exc, (drive.DriveError, cloud.Unavailable)) else "此步骤发生内部错误，请检查配置后重试。"
+            status = 400 if stage == "oauth" else 503
+        body = ("<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<meta name='referrer' content='no-referrer'><title>Google Drive 授权 · novel-blind-eval</title>"
+                "<link rel='stylesheet' href='/static/app.css'><link rel='stylesheet' href='/static/settings.css'></head>"
+                "<body class='oauth-result'><main class='wrap narrow'><p class='eyebrow'>NOVEL-BLIND-EVAL · GOOGLE DRIVE</p>"
+                "<section class='card' aria-labelledby='result-title'><h1 id='result-title'>" + html.escape(title) + "</h1>"
+                "<p role='status'>" + html.escape(message) + "</p><p class='lead'>" + html.escape(hint) +
+                "</p><a class='solid' href='/settings'>返回系统设置</a></section></main></body></html>").encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.send_header("Set-Cookie", "novel-blind-eval_oauth=; Path=/api/oauth/callback; Max-Age=0; HttpOnly; SameSite=Lax")
         self.end_headers()
         self.wfile.write(body)

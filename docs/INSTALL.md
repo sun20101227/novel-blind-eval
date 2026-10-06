@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.0.0**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
+当前服务器版为 **server-v2.0.1**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.0.0
+NOVEL_BLIND_EVAL_VERSION=server-v2.0.1
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
@@ -36,12 +36,24 @@ unset GITHUB_TOKEN
 ## 第一次打开网站
 
 1. 在 `/settings` 输入首次管理口令。云盘尚未授权时，这个页面仍可访问。
-2. 填写 Google OAuth **Web application** Client ID / Secret，在 Google Cloud 登记页面显示的回调地址，然后授权个人 Google 账号。申请范围为 `drive.file`。
+2. 在创建 OAuth Client ID 的同一个 Google Cloud 项目里[启用 Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com)（顶部先选项目；显示“管理”表示已经启用）。填写 Google OAuth **Web application** Client ID / Secret，在 Google Cloud 登记页面显示的回调地址，然后授权个人 Google 账号。申请范围为 `drive.file`。
 3. 云盘初始化后，在 `/login` 用用户名 `admin` 和首次管理口令登录；到 `/account` 修改账号密码。已有云盘账号不会被重置。
 4. 在 `/integrations` 配置 SMTP、发送测试邮件，在 `/account` 绑定邮箱。普通读者注册并验证邮箱后才能投票。
 5. 在 `/settings` 填写模型、私人 GitHub 仓库、分支和只读 token。安装脚本保存的 GitHub token 可复用；过期后在网页更换。
 
 服务器只保留授权凭据和代码。账号、邮箱、密码哈希、会话、文章、投票和非密钥设置随内存数据库同步保存到个人 Drive。每次变更经云盘确认才返回成功；连接失败暂停读写，不创建本地业务数据库。Google 授权、SMTP 和模型可用性需用自己的服务配置完成验证。
+
+### Google 授权后仍无法连接
+
+2.0.1 的授权结果页区分授权交换、服务器凭据保存、云盘初始化三个阶段。显示“凭据已保存 · 未连接”说明已经保存离线凭据，但不能证明凭据仍有效；具体原因会保留在系统设置的存储状态中。
+
+- **Drive API 未启用**：在 OAuth Client ID 所属项目启用 API，等几分钟后点击“重新连接云盘”，无需重新创建客户端或反复授权。
+- **客户端配置无效**：确认 Client ID 与 Client Secret 来自同一个 Web 应用，填写正确值后重新授权。
+- **浏览器校验失败**：浏览器访问域名须与 `PUBLIC_URL` 的回调域名一致；允许本站 Cookie，在同一个浏览器中完成。
+- **授权会话过期**：从设置重新开始，10 分钟内完成，期间勿重启服务器。此部署应运行单个业务实例。
+- **空间、额度或网络问题**：按提示处理后重连；读写继续暂停，业务数据不会改存本地。
+
+2.0.0 只显示笼统错误，不能据此判断具体原因。先检查同项目的 Drive API 开关并重连。连接恢复后可从网页安装 2.0.1；若仍无法连接，旧版更新器依赖可用的云盘，此时需从云服务商部署面板更新程序到 2.0.1，保留原凭据目录、环境配置及云盘数据，再按新提示排查。发布 Release 本身不会替换正在运行的服务器程序。
 
 ## 日常网页入口
 
