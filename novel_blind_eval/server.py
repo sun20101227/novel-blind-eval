@@ -157,8 +157,16 @@ class Handler(BaseHTTPRequestHandler):
                 from . import automation
                 need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
             elif not self.token_admin():
-                with db.connect() as c:
-                    self._user = auth.session(c, self.read_session_token())
+                from . import cloud, maintenance
+                token = self.read_session_token()
+                if config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
+                    with db.connect() as c:
+                        self._user = auth.session(c, token)
+                if not self._user and config.STORAGE_BACKEND == 'drive':
+                    self._user = maintenance.session(token)
+                    if self._user:
+                        need((self.command, path) in maintenance.SYSTEM_ACTIONS,
+                             '维护会话只能用于恢复操作，请重新登录后使用业务功能', 403)
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
                 self.require_password_change(path)
             self.validate_write(self.command, path)
@@ -365,7 +373,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/admin/system" or path.startswith("/api/admin/system/"):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
-                    self._user = maintenance.session(self.read_session_token())
+                    token = self.read_session_token()
+                    if config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
+                        with db.connect() as c:
+                            self._user = auth.session(c, token)
+                    if not self._user:
+                        self._user = maintenance.session(token)
+                    if isinstance(self._user, dict) and self._user.get('maintenance', False):
+                        need((method, path) in maintenance.SYSTEM_ACTIONS, '维护会话只能用于恢复操作，请重新登录后使用业务功能', 403)
                     if not self._user:
                         need(self.read_session_token(), "需要管理员账号或管理口令", 401)
                         with db.connect() as c:
@@ -378,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(out, extra_headers=[("Set-Cookie", self._set_cookie)] if self._set_cookie else [])
             with db.connect() as c:
                 token = self.read_session_token()
-                self._user = auth.session(c, token) or maintenance.session(token)
+                self._user = auth.session(c, token)
                 self.require_password_change(path)
                 if method == "GET" and (path in PAGES or path.startswith("/static/")):
                     # Protect direct /static/foo.html access too; scripts/styles stay public.
