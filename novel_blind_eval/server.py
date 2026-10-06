@@ -638,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                     email_verification_required=config.EMAIL_VERIFICATION_REQUIRED,
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,
-                    human_ai_preset=llm.HUMAN_AI_PRESET)
+                    human_ai_preset=llm.HUMAN_AI_PRESET, human_ai_max_chars=llm.human_ai_max_chars())
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -826,16 +826,20 @@ class Handler(BaseHTTPRequestHandler):
         """Create one private, on-demand battle from a reader's own novel fragment."""
         pid = self.participant(c)
         b = self.body()
-        source = str(b.get("content") or "").strip()
+        need(isinstance(b.get("content"), str), "请提供小说片段文本")
+        source = b["content"].strip()
         need(source, "请先粘贴一段小说片段")
-        need(textutil.nchars(source) <= 12000, "片段太长了，请控制在 12000 字以内")
+        need(200 <= textutil.nchars(source) <= llm.human_ai_max_chars(),
+             f"请提供 200–{llm.human_ai_max_chars()} 字的小说片段")
+        need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
         need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
+        ep = llm.endpoint()
 
         def generate():
             try:
-                prompt, excerpt, full, target, short = llm.generate_human_ai(source)
+                prompt, full, target = llm.generate_human_ai(source, ep=ep)
             except llm.Blocked as e:
-                raise ApiError(422, str(e) or "这段文字被模型的内容审核拦下了，请换一段试试") from None
+                raise ApiError(422, str(e) or "模型没有返回可展示的正文，请重试") from None
             except llm.LLMError as e:
                 raise ApiError(502, str(e)) from None
 
@@ -844,15 +848,15 @@ class Handler(BaseHTTPRequestHandler):
                 ai_vid = db.human_ai_variant_id(target_db)
                 premise_id = target_db.execute(
                     "INSERT INTO premises(text,genre,mode,source,target_chars,active,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (prompt[:1000], "", "human_ai", "reader", target, 1, db.now())).lastrowid
+                    (prompt, "", "human_ai", "", target, 0, db.now())).lastrowid
                 human_id = target_db.execute(
                     "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
                     (premise_id, human_vid, source, source, "人工仿写模式：读者提供", textutil.nchars(source), db.now())).lastrowid
                 ai_id = target_db.execute(
                     "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,model,chars,short,generation,created_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (premise_id, ai_vid, excerpt, full, "人工仿写模式：模型根据情境提示生成",
-                     llm.endpoint().get("model", ""), textutil.nchars(full), int(short),
+                    (premise_id, ai_vid, full, full, "人工仿写模式：模型根据情境提示生成",
+                     ep.get("model", ""), textutil.nchars(full), 0,
                      json.dumps({"mode": "human_ai", "prompt": prompt, "preset": llm.HUMAN_AI_PRESET,
                                  "target_chars": target}, ensure_ascii=False), db.now())).lastrowid
                 x, y = (human_id, ai_id) if random.random() < 0.5 else (ai_id, human_id)
@@ -957,7 +961,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _battle_result(self, c, bt):
         """记下的一票 → 给读者的结果。第一次提交和重发都用它，重发拿到的和第一次一样。"""
-        out = {"ok": True, "played": bt["seq"], "counted": not bt["fast"], "winner": bt["winner"]}
+        premise = c.execute("SELECT mode FROM premises WHERE id=?", (bt["premise_id"],)).fetchone()
+        mode = premise["mode"] if premise else "standard"
+        out = {"ok": True, "played": bt["seq"], "counted": not bt["fast"], "winner": bt["winner"],
+               "mode": mode, "ranked": mode != "human_ai" and not bt["fast"]}
         if config.ARENA_REVEAL and not bt["batch_id"]:
             kv = {r["id"]: r for r in c.execute("SELECT t.id, v.kind, v.name FROM texts t JOIN variants v ON v.id=t.variant_id "
                                                  "WHERE t.id IN (?,?)", (bt["text_a"], bt["text_b"]))}
@@ -1160,12 +1167,12 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT v.*, (SELECT username FROM users WHERE participant_id=v.participant_id) AS submitted_by_username, "
                 "(SELECT id FROM users WHERE participant_id=v.participant_id) AS submitted_by_user_id, "
                 "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.archived=0) AS n_texts, "
-                "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
+                "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v WHERE COALESCE(v.internal,0)=0 ORDER BY v.id").fetchall())
             # 前文只带最后 600 字给页面看，免得情境一多，概览数据大得拖慢页面
             prem = db.rows(c.execute("SELECT p.id, p.text, p.genre, substr(p.context, -600) AS context, p.beats, p.source, "
                                      "p.target_chars, p.bible, p.active, p.created_at, p.source_file_id, p.uploaded_by, "
                                      "(SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id AND t.archived=0) AS n_texts "
-                                     "FROM premises p ORDER BY p.id").fetchall())
+                                     "FROM premises p WHERE COALESCE(p.mode,'standard')='standard' ORDER BY p.id").fetchall())
             h = llm.health(c)
             for v in vs:
                 v.update(h["variants"].get(v["id"], {}))
@@ -1233,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
                                                      parent_id=int(parent) if str(parent or "").isdigit() else None)}
         if method == "GET" and parts == ["generation"]:
-            vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")]
+            vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND COALESCE(internal,0)=0 AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")]
             if q.get('variant_id'):
                 need(not c.execute('SELECT 1 FROM automation_rounds WHERE variant_id=?', (vids[0],)).fetchone(), '此写法由自动导入任务管理，请到自动导入与迭代页续跑；用于其他情境时请先复制写法', 409)
             if self._batch_id and not q.get("variant_id"):
@@ -1244,7 +1251,7 @@ class Handler(BaseHTTPRequestHandler):
             vids, ids = experiments.generation_request(c, self._batch_id, vids, ids)
             return {"plans": [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]}
         if method == "POST" and (parts == ["generate-all"] or (len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate")):
-            vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")] if parts == ["generate-all"] else [int(parts[1])]
+            vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved' AND COALESCE(internal,0)=0 AND id NOT IN (SELECT variant_id FROM automation_rounds WHERE variant_id IS NOT NULL)")] if parts == ["generate-all"] else [int(parts[1])]
             ids = [int(x) for x in b["premise_ids"]] if b.get("premise_ids") is not None else None
             if self._batch_id and parts == ["generate-all"]:
                 batch = experiments.get(c, self._batch_id)

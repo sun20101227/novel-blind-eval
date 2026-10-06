@@ -213,6 +213,9 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(s, 200, vote)
         self.assertIn("reveal", vote)
         self.assertEqual({vote["reveal"]["a"]["human"], vote["reveal"]["b"]["human"]}, {True, False})
+        s, results = c.call("GET", "/api/results")
+        self.assertEqual(s, 200)
+        self.assertNotIn("人工仿写 AI", [v["name"] for v in results["variants"]])
         s, nxt = c.call("GET", "/api/battle")
         self.assertEqual(s, 200)
         if not nxt.get("done"):

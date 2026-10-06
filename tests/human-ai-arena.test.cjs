@@ -1,0 +1,114 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const vm = require('node:vm');
+
+const fragment = '她站在门外，听见里面传来熟悉的脚步声。'.repeat(20);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+async function fixture({seen = false, done = false} = {}) {
+  const html = readFileSync(join(__dirname, '../static/arena.html'), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const elements = new Map(), calls = [], messages = [], handlers = {};
+  function element(key) {
+    if (!elements.has(key)) elements.set(key, {
+      hidden: true, disabled: false, value: '', dataset: {}, textContent: '', innerHTML: '', handlers: {},
+      classList: {remove() {}, toggle() {}},
+      setAttribute(k, v) {this[k] = v;}, addEventListener(k, fn) {this.handlers[k] = fn;},
+    });
+    return elements.get(key);
+  }
+  const modes = ['standard','human_ai'].map(mode => Object.assign(element(mode), {dataset:{mode}}));
+  let generation = null, voteFailure = null, generated = 0;
+  const context = { $:element, header() {}, toast:m=>messages.push(m), on() {}, setTimeout,
+    esc:s=>String(s).replace(/</g,'&lt;'), matchMedia:()=>({matches:false}), getSelection:()=>({removeAllRanges(){}}),
+    window:{scrollTo(){}}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
+    document:{querySelector:()=>null, querySelectorAll:s=>s==='[data-mode]'?modes:[], addEventListener:(k,fn)=>handlers[k]=fn},
+    api:async (path, options) => {
+      calls.push({path, options});
+      if(path==='/api/config')return {good:[],bad:[],llm:true,human_ai_max_chars:5000,human_ai_preset:'preset'};
+      if(path==='/api/battle' && !options){
+        if(done)return {done:true,played:0};
+        return {played:0,battle:{a:{id:1,content:'甲'},b:{id:2,content:'乙'},intro:'情境'}};
+      }
+      if(path==='/api/human-ai'){
+        if(generation)await generation();
+        generated++;
+        return {mode:'human_ai',played:generated-1,battle:{a:{id:generated*2+1,content:fragment},b:{id:generated*2+2,content:fragment},intro:'提炼的提示'}};
+      }
+      if(path==='/api/battle'){
+        if(voteFailure)throw voteFailure;
+        return {counted:true,mode:'human_ai',played:generated,reveal:{a:{human:true,name:'真人'},b:{human:false,name:'AI'}}};
+      }
+      return {ok:true};
+    },
+  };
+  context.App = {motion:{enter(){},openDialog(){},closeDialog(){}},mount:fn=>fn(context)};
+  vm.runInNewContext(script, context);
+  await settle();
+  const click = (id, event={}) => element(id).handlers.click(event);
+  return {$:element,calls,messages,click,handlers,
+    mode:mode=>modes.find(b=>b.dataset.mode===mode).handlers.click(),
+    generate:()=>{element('#humanText').value=fragment;return click('#start');},
+    choose:()=>click('#votes',{target:{closest:()=>({dataset:{w:'a'}})}}),
+    pending:fn=>generation=fn, failVote:e=>voteFailure=e,
+  };
+}
+
+test('returning readers can switch modes from the battle and exhausted pool', async()=>{
+  for(const done of [false,true]){
+    const f=await fixture({seen:true,done});
+    assert.equal(f.$(done?'#done':'#stage').hidden,false);
+    f.click(done?'#modeDone':'#modeBtn');f.mode('human_ai');
+    assert.equal(f.$('#intro').hidden,false);
+    assert.equal(f.$('#humanIntro').hidden,false);
+    await f.generate();
+    assert.equal(f.$('#stage').hidden,false);
+  }
+});
+
+test('generation is single-flight and a second human battle can be voted after reveal', async()=>{
+  const f=await fixture();f.mode('human_ai');
+  let finish;
+  f.pending(()=>new Promise(resolve=>finish=resolve));
+  const pending=f.generate();await settle();
+  assert.equal(f.$('#start').disabled,true);
+  assert.equal(f.$('standard').disabled,true);
+  f.mode('standard');await f.generate();
+  assert.equal(f.calls.filter(c=>c.path==='/api/human-ai').length,1);
+  finish();await pending;f.pending(null);
+  assert.equal(f.$('#humanIntro').hidden,false);
+  f.choose();await f.click('#submit');
+  assert.equal(f.$('#revealBox').hidden,false);
+  await f.click('#nextBtn');
+  assert.equal(f.$('#intro').hidden,false);
+  await f.generate();f.choose();await f.click('#submit');
+  assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,2);
+  assert.equal(f.$('#revealBox').hidden,false);
+});
+
+test('failed generation keeps the fragment and unlocks retry and mode selection', async()=>{
+  const f=await fixture();f.mode('human_ai');
+  f.pending(()=>Promise.reject(new Error('model offline')));
+  await f.generate();
+  assert.equal(f.$('#humanText').value,fragment);
+  assert.equal(f.$('#start').disabled,false);
+  assert.equal(f.$('#humanText').disabled,false);
+  assert.ok(f.messages.includes('model offline'));
+  f.mode('standard');assert.equal(f.$('#humanIntro').hidden,true);
+  await f.click('#start');assert.equal(f.$('#stage').hidden,false);
+});
+
+test('skip and expired vote return to setup with no stale keyboard vote or reveal state', async()=>{
+  const f=await fixture();f.mode('human_ai');await f.generate();
+  f.$('#skipReason').value='没读完';await f.click('#skip');
+  assert.equal(f.$('#intro').hidden,false);
+  const n=f.calls.length;
+  f.handlers.keydown({key:'Enter',target:{tagName:'BODY'},preventDefault(){}});
+  assert.equal(f.calls.length,n);
+  await f.generate();f.choose();f.failVote(Object.assign(new Error('expired'),{status:410}));
+  await f.click('#submit');assert.equal(f.$('#intro').hidden,false);
+  f.failVote(null);await f.generate();f.choose();await f.click('#submit');
+  assert.equal(f.$('#revealBox').hidden,false);
+});

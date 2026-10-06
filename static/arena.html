@@ -33,6 +33,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 .mode-pick{display:flex;gap:.45rem;flex-wrap:wrap;margin:1rem 0 .8rem}
 .mode-pick button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
 #humanIntro textarea{min-height:11rem}
+#humanPreset{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.85rem}
 .votes kbd, .keys kbd{font-family:var(--mono); font-size:.72rem; border:1px solid var(--rule); border-radius:3px; padding:0 .25rem; color:var(--muted); font-weight:400}
 .row2{display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; font-size:.88rem}
 .row2 .lab{color:var(--muted)}
@@ -61,9 +62,9 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 <main class="arena">
   <section id="intro" class="card" hidden style="max-width:46rem;margin:0 auto 1rem">
     <h1>擂台：两篇里哪篇更好？</h1>
-    <p>选择一种对战模式。常规擂台比较两种 AI 写法；人工仿写会把你提供的小说片段提炼成写作提示，再按预置规则生成一篇内容相似的 AI 对照篇。</p>
+    <p>选择一种对战模式。常规擂台比较已有写法和真人对照；人工对战会把你提供的小说片段提炼成写作提示，再按预置规则生成一篇内容相似的 AI 对照篇。</p>
     <div class="mode-pick" role="group" aria-label="对战模式">
-      <button type="button" class="chip" data-mode="standard" aria-pressed="true">AI 对 AI</button>
+      <button type="button" class="chip" data-mode="standard" aria-pressed="true">常规擂台（AI 写法竞赛）</button>
       <button type="button" class="chip" data-mode="human_ai" aria-pressed="false">人工片段 vs AI</button>
     </div>
     <div id="standardIntro">
@@ -71,16 +72,18 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
     </div>
     <div id="humanIntro" hidden>
       <label class="f"><span>你的小说片段</span><textarea id="humanText" maxlength="12000" placeholder="粘贴一段你自己写的小说，模型会先提炼人物和事件，再生成内容相似的对照篇。"></textarea></label>
+      <p class="meta" id="humanHint">两侧展示完整片段。原文由你提供，结果仅作个人对照，不计入公开排行榜。</p>
       <details><summary class="meta">查看预置生成提示词</summary><pre class="prompt" id="humanPreset">模型加载中……</pre></details>
     </div>
     <p>读完两篇，选你<b>更想读下去</b>的那篇；分不出来就选“差不多”，两篇都很差就选“都不行”。猜一猜哪篇像 AI（可以不猜），读到露馅的地方用鼠标选中标出来，这对改进写法最有用。</p>
     <p>投完票会揭晓两边是谁写的。揭晓过的文章不会再出现在你面前，所以放心猜。</p>
     <label class="f" style="max-width:18rem"><span>昵称（可不填）</span><input type="text" id="nick" maxlength="20"></label>
-    <button class="solid" id="start">开始对战</button>
+    <button class="solid" id="start" disabled>开始对战</button>
   </section>
 
   <section id="stage" hidden>
     <div class="status"><span class="meta" id="progress"></span><span class="grow"></span>
+      <button class="link" id="modeBtn">切换模式</button>
       <button class="link" id="howBtn">怎么判断？</button></div>
     <details class="intro" id="ctxBox"><summary id="ctxSum"></summary><div class="ctx" id="ctx"></div></details>
     <div class="duel">
@@ -94,6 +97,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
     <p>你已经把能比的都比完了，谢谢！有新写法上擂台时会有新的对战。</p>
     <p>可以去<a href="/read">单篇打分</a>继续读（两边的文章是分开发的，在擂台揭晓过的文章，那边不会再出现），
       也可以<a href="/results">看看排行榜</a>，或者<a href="/submit">提交一种写法</a>。</p>
+    <button class="ghost" id="modeDone">切换模式，试试人工片段 vs AI</button>
   </section>
 </main>
 
@@ -183,13 +187,19 @@ function paint(){
   document.querySelectorAll("#guess .chip").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.g === guess)); b.disabled = sending; });
   $("#submit").disabled = !winner || sending;
   $("#commentBtn").textContent = comment ? "备注（已写）" : "写几句备注";
+  $("#modeBtn").disabled = sending || loading;
+}
+
+function setup(){
+  closePop(); getSelection().removeAllRanges(); cur = null; revealed = false; sending = false;
+  $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = true; $("#intro").hidden = false;
+  App.motion.enter($("#intro")); window.scrollTo(0, 0);
 }
 
 async function next(){
   if(loading) return;
   if(MODE === "human_ai"){
-    $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = true; $("#intro").hidden = false;
-    App.motion.enter($("#intro"));
+    setup();
     return;
   }
   loading = true;
@@ -199,18 +209,21 @@ async function next(){
     revealed = false; sending = false;
     if(r.done){ $("#stage").hidden = true; $("#bar").hidden = true; $("#done").hidden = false; App.motion.enter($("#done")); return; }
     show(r);
-  }finally{ loading = false; }
+  }finally{ loading = false; paint(); }
 }
 function show(r){
+  closePop(); getSelection().removeAllRanges(); revealed = false; sending = false;
   cur = r.battle; winner = null; guess = ""; comment = ""; hls = []; shownAt = Date.now();
+  $("#intro").hidden = true;
   $("#stage").hidden = false; $("#bar").hidden = false; $("#done").hidden = true;
   $("#voteBox").hidden = false; $("#revealBox").hidden = true;
   for(const s of ["a", "b"]){ $("#who-" + s).textContent = ""; $("#who-" + s).className = "who"; $("#side-" + s).classList.remove("win"); renderSide(s); }
   App.motion.enter($("#stage"));
-  $("#ctxSum").textContent = cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
+  $("#ctxSum").textContent = MODE === "human_ai" ? "模型从原文提炼的写作提示" : cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
   $("#ctx").textContent = (cur.continuation ? "……" : "") + cur.intro;
   $("#ctxBox").open = false;
   $("#progress").textContent = `第 ${r.played + 1} 场`;
+  $("#nextBtn").textContent = MODE === "human_ai" ? "再比一段 · Enter" : "下一场 · Enter";
   paint(); window.scrollTo(0, 0);
 }
 
@@ -230,7 +243,7 @@ async function submit(){
     sending = false; paint(); return;
   }
   sending = false;
-  if(!r.reveal){ toast(r.counted ? "已投票" : "已投票（读得有点快，这一票不计入排名）"); return next(); }
+  if(!r.reveal){ toast(r.mode === "human_ai" ? "已保存个人对照结果，不计入公开排名" : r.counted ? "已投票" : "已投票（读得有点快，这一票不计入排名）"); return next(); }
   revealed = true;
   const chosen = r.winner || body.winner;                       // 以服务器记下的为准，不看等待期间界面上的状态
   const label = {a: sideWord("a") + "更好", b: sideWord("b") + "更好", tie: "差不多", bad: "都不行"}[chosen];
@@ -242,7 +255,7 @@ async function submit(){
   const g = r.reveal.ai_right === undefined ? "" :
     r.reveal.ai_right ? '　<span class="ok">“哪篇像 AI”猜对了 ✓</span>' : '　<span class="no">“哪篇像 AI”猜错了 ✗</span>';
   $("#revealText").innerHTML = `你选了 <b>${label}</b>。${sideWord("a")}：<b>${esc(r.reveal.a.name)}</b>，${sideWord("b")}：<b>${esc(r.reveal.b.name)}</b>${g}` +
-    (r.counted ? "" : `<br><span class="meta">这一场读得有点快（不到 ${CFG.arena_min_seconds} 秒），票记下了但不计入排名。</span>`);
+    (r.mode === "human_ai" ? '<br><span class="meta">个人对照结果已保存，不计入公开排名。</span>' : r.counted ? "" : `<br><span class="meta">这一场读得有点快（不到 ${CFG.arena_min_seconds} 秒），票记下了但不计入排名。</span>`);
   $("#voteBox").hidden = true; $("#revealBox").hidden = false; App.motion.enter($("#revealBox")); $("#progress").textContent = `已比完 ${r.played} 场`;
 }
 
@@ -337,7 +350,7 @@ $("#skip").addEventListener("click", async () => {
 $("#submit").addEventListener("click", submit);
 $("#nextBtn").addEventListener("click", () => next().catch(e => toast(e.message)));
 document.addEventListener("keydown", e => {
-  if(!cur || pop || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if(!cur || loading || $("#stage").hidden || pop || document.querySelector("dialog[open]") || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   if(e.key === "Enter"){ e.preventDefault(); revealed ? next().catch(err => toast(err.message)) : submit(); return; }
   if(revealed || sending) return;
   const w = {a: "a", ArrowLeft: "a", d: "b", ArrowRight: "b", s: "tie", x: "bad"}[e.key.length === 1 ? e.key.toLowerCase() : e.key];
@@ -348,6 +361,7 @@ $("#commentOk").addEventListener("click", () => { comment = $("#comment").value.
 $("#howBtn").addEventListener("click", () => App.motion.openDialog($("#howDlg")));
 $("#howOk").addEventListener("click", () => App.motion.closeDialog($("#howDlg")));
 function setMode(mode){
+  if(loading || sending) return;
   MODE = mode === "human_ai" ? "human_ai" : "standard";
   document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === MODE)));
   $("#standardIntro").hidden = MODE !== "standard";
@@ -355,26 +369,43 @@ function setMode(mode){
   $("#start").textContent = MODE === "human_ai" ? "生成并开始对战" : "开始对战";
 }
 document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+for(const id of ["#modeBtn", "#modeDone"]) $(id).addEventListener("click", () => { if(!loading && !sending) setup(); });
 $("#start").addEventListener("click", async () => {
-  const nick = $("#nick").value.trim();
-  if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});
-  try{ localStorage.setItem("novel-blind-eval_arena_intro", "1"); }catch(e){}
-  if(MODE === "standard"){
-    $("#intro").hidden = true; next().catch(e => toast(e.message));
-    return;
-  }
+  if(loading || sending || $("#start").disabled) return;
   const content = $("#humanText").value.trim();
-  if(!content){ toast("请先粘贴一段小说片段"); return; }
-  const start = $("#start"); start.disabled = true; start.textContent = "模型生成中……";
+  if(MODE === "human_ai"){
+    const n = [...content.replace(/\s/g, "")].length;
+    if(n < 200 || n > CFG.human_ai_max_chars){ toast(`请提供 200–${CFG.human_ai_max_chars} 字的小说片段`); return; }
+    if(!CFG.llm){ toast("还没有配置大模型，暂时不能生成 AI 对照篇"); return; }
+  }
+  const start = $("#start"); start.disabled = true; loading = true;
+  document.querySelectorAll("[data-mode]").forEach(b => b.disabled = true);
+  $("#humanText").disabled = true;
+  start.textContent = MODE === "human_ai" ? "正在提炼提示并生成对照篇……" : "正在加载……";
   try{
-    const r = await api("/api/human-ai", {method: "POST", body: {content}});
-    $("#intro").hidden = true; show(r); $("#humanText").value = "";
-  }catch(e){ toast(e.message); }
-  finally{ start.disabled = false; start.textContent = "生成并开始对战"; }
+    const nick = $("#nick").value.trim();
+    if(nick) await api("/api/me", {method: "POST", body: {nickname: nick}}).catch(() => {});
+    if(MODE === "standard"){
+      loading = false; await next(); $("#intro").hidden = true;
+    }else{
+      const r = await api("/api/human-ai", {method: "POST", body: {content}});
+      show(r); $("#humanText").value = "";
+    }
+    try{ localStorage.setItem("novel-blind-eval_arena_intro", "1"); }catch(e){}
+  }catch(e){ setup(); toast(e.message); }
+  finally{
+    loading = false; start.disabled = false; $("#humanText").disabled = false;
+    document.querySelectorAll("[data-mode]").forEach(b => b.disabled = false);
+    setMode(MODE); paint();
+  }
 });
 
 (async () => {
-  try{ CFG = await api("/api/config"); $("#humanPreset").textContent = CFG.human_ai_preset || ""; }catch(e){ toast(e.message); return; }
+  try{
+    CFG = await api("/api/config"); $("#humanPreset").textContent = CFG.human_ai_preset || "";
+    $("#humanHint").textContent = `请输入 200–${CFG.human_ai_max_chars} 字。两侧展示完整片段；原文由你提供，结果仅作个人对照，不计入公开排行榜。`;
+    $("#start").disabled = false;
+  }catch(e){ toast(e.message); return; }
   let seen = false; try{ seen = !!localStorage.getItem("novel-blind-eval_arena_intro"); }catch(e){}
   if(seen) next().catch(e => toast(e.message)); else $("#intro").hidden = false;
 })();

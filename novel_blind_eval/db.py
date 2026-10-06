@@ -492,6 +492,11 @@ def snapshot(c):
 def prepare_snapshot(c, purpose="ranking", batch_id=None, split=None):
     from . import experiments
     archive_stale(c)
+    # On-demand reader samples are excluded from every analytical consumer,
+    # including feedback and training exporters that do not use the rankings.
+    c.execute("UPDATE texts SET archived=1 WHERE premise_id IN "
+              "(SELECT id FROM premises WHERE mode='human_ai') OR variant_id IN "
+              "(SELECT id FROM variants WHERE internal=1)")
     experiments.filter_snapshot(c, purpose, batch_id, split)
     c.commit()
     c.execute("PRAGMA query_only=ON")
