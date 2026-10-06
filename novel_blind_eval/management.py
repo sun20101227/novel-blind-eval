@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import config, db, llm, models, schedules, diagnostics, generation_control as control, runtime
+from . import config, db, llm, models, schedules, diagnostics, generation_control as control, runtime, textutil, logs
 
 RESOURCES = {'model-groups', 'model-profiles', 'model-routing', 'strategies', 'jobs', 'generation-schedules', 'workspace'}
 
@@ -12,7 +12,7 @@ def jobs_snapshot(c):
     rows = llm.job_rows(c, limit=100)
     ids = [r['id'] for r in rows]
     if not ids:
-        return rows, [], [], []
+        return rows, [], [], [], []
     marks = ','.join('?' for _ in ids)
     variants = [dict(r) for r in c.execute(f'SELECT id,name,model_snapshot,system_prompt,pre_steps,post_steps,final_prefix FROM variants WHERE id IN '
                                          f'(SELECT variant_id FROM jobs WHERE id IN ({marks}))', ids)]
@@ -22,13 +22,53 @@ def jobs_snapshot(c):
     steps = [dict(r) for r in c.execute('SELECT r.last_job_id,s.stage,s.created_at,r.premise_id,r.status,r.error '
                                       'FROM generation_runs r JOIN generation_steps s ON s.run_id=r.id '
                                       f'WHERE r.last_job_id IN ({marks}) ORDER BY s.created_at', ids)]
-    return rows, variants, calls, steps
+    checkpoints = [dict(r) for r in c.execute('SELECT id,last_job_id,variant_id,premise_id,status,snapshot,error,blocked_window,created_at '
+                                             'FROM generation_runs WHERE last_job_id IN ({}) ORDER BY created_at,id'.format(marks), ids)]
+    return rows, variants, calls, steps, checkpoints
+
+
+def _checkpoint_audit(run):
+    """Return bounded checkpoint metadata without prompt, prose, or credentials."""
+    try:
+        saved = json.loads(run.get('snapshot') or '{}')
+        variant = saved.get('variant') or {}
+        premise = saved.get('premise') or {}
+    except (TypeError, ValueError):
+        saved, variant, premise = {}, {}, {}
+    versions = variant.get('_orchestration_versions') or llm.orchestration_versions(variant)
+    sections = {}
+    for key in ('bible', 'context', 'beats'):
+        source = premise.get(key) or ''
+        sections[key] = {
+            'source_chars': textutil.nchars(source),
+            'effective_chars': min(textutil.nchars(source), config.CONTEXT_CHARS),
+            'limit_chars': config.CONTEXT_CHARS,
+        }
+    return {
+        'run_id': run['id'], 'status': run.get('status') or 'pending',
+        'created_at': run.get('created_at'), 'model_version': versions.get('model_version', 'legacy'),
+        'prompt_version': versions.get('prompt_version', ''), 'context': sections,
+        'has_snapshot': bool(saved), 'error': bool(run.get('error')), 'blocked_window': bool(run.get('blocked_window')),
+    }
+
+
+def _job_message_diagnostic(row):
+    message = str(row.get('message') or '')
+    if not message or row.get('status') in ('finished', 'running'):
+        return None
+    category = diagnostics.category(message)
+    return diagnostics.detail(category, job_id=row['id'], variant_id=row.get('variant_id'), stage='orchestration')
 
 
 def jobs_response(snapshot):
-    rows, variants, calls, steps = snapshot
+    rows, variants, calls, steps, checkpoints = snapshot
     variants = {v['id']: v for v in variants}
     by_id = {r['id']: r for r in rows}
+    recent_events = logs.query({'limit': '100'})['entries']
+    events_by_job = {}
+    for event in recent_events:
+        if event.get('job_id') is not None:
+            events_by_job.setdefault(event['job_id'], []).append(event)
     for row in rows:
         variant = variants.get(row['variant_id'])
         binding = json.loads(variant['model_snapshot'] or '{}') if variant else {}
@@ -36,7 +76,8 @@ def jobs_response(snapshot):
             'model_version': 'legacy', 'prompt_version': ''}
         row.update(scheme_name=variant['name'] if variant else '小说导入', model=binding.get('model', ''),
                    model_version=versions['model_version'], prompt_version=versions['prompt_version'],
-                   usage_unknown=False, uncertain=False, failures={}, steps=[], live=control.live(row['id']))
+                   usage_unknown=False, uncertain=False, failures={}, steps=[], checkpoints=[],
+                   events=events_by_job.get(row['id'], []), live=control.live(row['id']))
         row['diagnostics'] = []
         if variant and variant['binding_diagnostic']['category'] != 'ok':
             row['diagnostics'].append({**variant['binding_diagnostic'], 'job_id': row['id'], 'variant_id': row['variant_id'], 'stage': 'binding'})
@@ -53,8 +94,15 @@ def jobs_response(snapshot):
     for row in rows:
         if row.get('_last_failure'):
             row['diagnostics'].append(row.pop('_last_failure'))
+        message_diagnostic = _job_message_diagnostic(row)
+        if message_diagnostic and not any(d.get('category') == message_diagnostic['category'] for d in row['diagnostics']):
+            row['diagnostics'].append(message_diagnostic)
     for step in steps:
         by_id[step.pop('last_job_id')]['steps'].append(step)
+    for run in checkpoints:
+        row = by_id.get(run.pop('last_job_id'))
+        if row:
+            row['checkpoints'].append(_checkpoint_audit(run))
     pool = runtime.background()
     return {'jobs': rows, 'limits': {
         'background_max_jobs': config.BACKGROUND_MAX_JOBS,
@@ -64,6 +112,7 @@ def jobs_response(snapshot):
         'paused': runtime.paused(),
         'draining': runtime.draining(),
         'background': pool.snapshot(),
+        'events': {'source': 'runtime-logs', 'retention': 2000},
     }}
 
 

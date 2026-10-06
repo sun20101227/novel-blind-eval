@@ -91,6 +91,8 @@ def begin(digest):
             from . import config
             used = c.execute("SELECT tokens FROM jobs WHERE id=?", (local.job_id,)).fetchone()
             if used and int(used[0] or 0) >= config.BACKGROUND_MAX_TOKENS:
+                logs.event('generation.budget_paused', level='warning', job_id=local.job_id,
+                           stage=getattr(local, 'stage', ''))
                 raise Paused(f"本轮已达到 token 预算上限（{config.BACKGROUND_MAX_TOKENS}），请调整预算后恢复")
         wid = getattr(local, "window_id", None)
         if wid:
@@ -197,17 +199,22 @@ def retry(job_id):
     if defer_to_window:
         with db.connect() as c:
             c.execute("UPDATE jobs SET message='已确认重试；在计划的下个有效窗口继续' WHERE id=?", (job_id,))
+        logs.event('generation.retry_deferred', level='info', job_id=job_id)
         return job_id
     if request.get('kind') == 'import':
         from . import import_jobs
-        return import_jobs.start(request['file_id'], request['count'], request['genre'], request)['job_id']
-    return llm.start_job(**request)
+        retry_id = import_jobs.start(request['file_id'], request['count'], request['genre'], request)['job_id']
+    else:
+        retry_id = llm.start_job(**request)
+    logs.event('generation.retry_started', level='info', job_id=retry_id)
+    return retry_id
 
 
 def cancel(job_id):
     from . import llm
     with llm._jobs_lock, db.write(), db.connect() as c:
         c.execute("UPDATE jobs SET cancelled=1,message='已请求取消；当前步骤保存后停止' WHERE id=?", (job_id,))
+    logs.event('generation.cancel_requested', level='warning', job_id=job_id)
 
 
 def recover():

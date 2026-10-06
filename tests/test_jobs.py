@@ -8,7 +8,7 @@ from unittest.mock import patch
 import test_cloud
 import test_auth
 from account_fixture import reader_session
-from novel_blind_eval import config, db, management, server, seed
+from novel_blind_eval import config, db, management, server, seed, logs
 
 
 class JobSnapshots(unittest.TestCase):
@@ -77,3 +77,29 @@ class JobSnapshots(unittest.TestCase):
                     self.assertEqual(c.execute('SELECT COUNT(*) FROM judgments').fetchone()[0],3)
             finally:release.set();worker.join(4)
         self.assertEqual(result[0][0],200)
+
+    def test_checkpoint_audit_is_bounded_and_payload_free(self):
+        secret = 'private-prompt-and-key'
+        with db.connect() as c:
+            c.execute("UPDATE jobs SET status='paused',message='本轮已达到 token 预算上限' WHERE id=?", (self.jid,))
+            c.execute("INSERT INTO generation_runs(id,variant_id,premise_id,fingerprint,status,snapshot,last_job_id,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                      ('audit-run', 1, 1, 'audit-fingerprint', 'paused', json.dumps({
+                          'variant': {'_orchestration_versions': {'model_version': 'g:p:1:2', 'prompt_version': 'abc123'},
+                                      'system_prompt': secret, 'model_snapshot': {'key': secret}},
+                          'premise': {'bible': '设定'*100, 'context': '前文'*100, 'beats': '要点'*100}},
+                          ensure_ascii=False), self.jid, db.now()))
+        with db.connect() as c:
+            response = management.jobs_response(management.jobs_snapshot(c))
+        row = response['jobs'][0]
+        self.assertIn('budget', [d['category'] for d in row['diagnostics']])
+        self.assertEqual(row['checkpoints'][0]['model_version'], 'g:p:1:2')
+        self.assertLessEqual(row['checkpoints'][0]['context']['context']['effective_chars'], config.CONTEXT_CHARS)
+        self.assertNotIn(secret, json.dumps(response, ensure_ascii=False))
+
+    def test_recent_events_are_attached_without_payloads(self):
+        logs.event('generation.retry_started', level='info', job_id=self.jid)
+        with db.connect() as c:
+            response = management.jobs_response(management.jobs_snapshot(c))
+        events = response['jobs'][0]['events']
+        self.assertTrue(any(e['operation'] == 'generation.retry_started' for e in events))
+        self.assertNotIn('key', json.dumps(events).lower())

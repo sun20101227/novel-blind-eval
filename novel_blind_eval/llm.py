@@ -531,7 +531,8 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         for _, rid in jobs:
             if rid:
                 c.execute('UPDATE generation_runs SET last_job_id=? WHERE id=?', (job_id, rid))
-    logs.event("generation_start")
+    logs.event("generation.created", job_id=job_id, variant_id=variant_id,
+               model=ep.get('model'), profile_id=ep.get('profile_id'))
     if not jobs:
         lease.close()
         if config.STORAGE_BACKEND == "drive":
@@ -578,7 +579,11 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
         except Exception as e:
             from .writing import Rejected
-            error_id = logs.event("generation_article", error=e)
+            error_id = logs.event("generation_article", error=e, job_id=job_id,
+                                  variant_id=variant_id, stage=getattr(control.local, 'stage', ''))
+            if isinstance(e, control.Paused):
+                logs.event('generation.paused', level='warning', job_id=job_id,
+                           variant_id=variant_id, stage=getattr(control.local, 'stage', ''))
             with db.write(), db.connect() as c:
                 if run_id:
                     uncertain = getattr(e, 'uncertain', False) or '未确认' in str(e)
@@ -613,7 +618,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             try:
                 with db.write(), db.connect() as c:
                     c.execute("UPDATE jobs SET status=CASE WHEN failed>0 THEN 'failed' ELSE 'finished' END, updated_at=? WHERE id=?", (db.now(), job_id))
-                logs.event("generation_finish")
+                logs.event("generation.finish", job_id=job_id, variant_id=variant_id)
             except Exception as e:
                 logs.event("generation_commit", error=e)
             finally:
