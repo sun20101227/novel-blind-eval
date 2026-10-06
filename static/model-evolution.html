@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>离线策略评测 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css">
+<style>
+.evo{max-width:78rem;margin:0 auto;padding:1rem 1.25rem 4rem}.evo-grid{display:grid;grid-template-columns:minmax(16rem,24rem) 1fr;gap:1rem}.evo-card{border:1px solid var(--rule);border-radius:8px;background:var(--sheet);padding:1rem;margin-bottom:1rem}.evo-card h2{margin:.1rem 0 .7rem;font-size:1.05rem}.evo-list{display:grid;gap:.6rem}.evo-row{border:1px solid var(--rule);border-radius:6px;padding:.65rem;background:var(--paper)}.evo-row[aria-selected="true"]{border-color:var(--pick);box-shadow:0 0 0 2px var(--pick-soft)}.evo-actions{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}.evo-meta{display:flex;gap:.5rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}.evo-score{font-size:1.2rem;font-weight:700}.evo-warning{border-left:3px solid var(--accent);padding:.55rem .7rem;background:var(--pick-soft)}
+@media(max-width:760px){.evo-grid{grid-template-columns:1fr}.evo{padding:.8rem .75rem 3rem}}
+</style></head>
+<body><main class="evo"><h1>离线策略候选评测</h1>
+<p class="meta"><a href="/admin">返回内容管理</a> · 这里的候选只用于离线比较，不会自动替换生产提示词。</p>
+<section class="evo-warning"><b>生产状态：</b><span id="productionState">正在读取……</span><br><span class="meta">批准或回滚只更新评测账本；要发布生产版本，必须另行创建并审核正式写法。</span></section>
+<div class="evo-grid"><section class="evo-card"><h2>评测运行</h2><div id="runList" class="evo-list" aria-live="polite">正在读取……</div></section>
+<section class="evo-card"><h2 id="detailTitle">候选与审计</h2><div id="detail" class="meta">选择左侧运行查看候选。</div></section></div>
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script>
+<script>App.mount(({ $, api, header, sessionReady, toast }) => {
+header("/admin"); let current = null;
+const escText = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => Number(n || 0).toFixed(2);
+async function loadRuns(){
+  const r = await api('/api/admin/self-evolution');
+  $('#productionState').textContent = r.production_auto_apply === false ? '当前生产提示词不受离线候选自动影响' : '未启用自动发布';
+  $('#runList').innerHTML = r.runs.length ? r.runs.map(x => `<button class="evo-row" data-run="${escText(x.id)}" aria-selected="${x.id===current}"><b>${escText(x.prompt_version)}</b><div class="evo-meta">${escText(x.context_strategy)} · ${escText(x.status)} · 成本 ${x.reserved_calls}/${x.max_calls} 次、${x.reserved_tokens}/${x.max_tokens} token</div></button>`).join('') : '<p class="meta">还没有离线评测运行。</p>';
+  $('#runList').querySelectorAll('[data-run]').forEach(b => b.addEventListener('click', () => showRun(b.dataset.run)));
+}
+async function showRun(id){
+  current=id; await loadRuns(); const r=await api('/api/admin/self-evolution/runs/'+encodeURIComponent(id));
+  $('#detailTitle').textContent = `候选与审计 · ${r.prompt_version}`;
+  $('#detail').innerHTML = `<p class="evo-meta">基础写法 #${r.base_variant_id} · 上下文 ${escText(r.context_strategy)} · 模型快照 ${escText(r.model_snapshot?.model || '已固定')}</p>` +
+    `<div class="evo-list">${r.candidates.map(c => `<article class="evo-row"><div class="evo-actions"><b>${escText(c.name)}</b><span class="pill">${escText(c.status)}</span><span class="evo-score">${fmt(c.composite_score)}</span></div><div class="evo-meta">人类反馈 ${fmt(c.human_score)} · 剧情逻辑 ${fmt(c.logic_score)} · v${c.version} · 预计 ${c.estimated_calls} 次/${c.estimated_tokens} token</div><p class="excerpt">${escText(c.strategy?.system_prompt || '候选策略已保存')}</p><div class="evo-actions">${c.status==='approved'?`<button class="ghost" data-action="rollback" data-candidate="${c.id}">回滚批准</button>`:c.status==='pending'?`<button class="solid" data-action="approve" data-candidate="${c.id}">批准候选</button>`:''}</div></article>`).join('')}</div>` +
+    `<h3>审计记录</h3><div class="evo-list">${(r.events||[]).map(e => `<div class="evo-meta">${escText(e.created_at)} · ${escText(e.action)} · ${escText(e.actor)}</div>`).join('') || '<span class="meta">暂无记录</span>'}</div>`;
+  $('#detail').querySelectorAll('[data-action]').forEach(b => b.addEventListener('click', async () => { b.disabled=true; try{ await api('/api/admin/self-evolution/runs/'+encodeURIComponent(id)+'/'+b.dataset.action+'/'+encodeURIComponent(b.dataset.candidate), {method:'POST',body:{}}); toast(b.dataset.action==='approve'?'候选已批准（仍未发布）':'候选已回滚'); await showRun(id); }catch(e){b.disabled=false;toast(e.message);} }));
+}
+(async()=>{try{await sessionReady;await loadRuns();}catch(e){toast(e.message);}})();
+});</script></body></html>

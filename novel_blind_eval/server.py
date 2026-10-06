@@ -26,7 +26,7 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
@@ -492,6 +492,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
+                    "/api/admin/self-evolution", "/api/admin/self-evolution/runs",
                 })
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
@@ -503,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html"):
+                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -1171,6 +1172,18 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
         from . import experiments
+        if parts and parts[0] == "self-evolution":
+            from . import self_evolution
+            actor = self._user["username"] if self._user else "admin"
+            if parts == ["self-evolution"] and method == "GET":
+                return self_evolution.list_runs(c)
+            if parts == ["self-evolution", "runs"] and method == "POST":
+                return self_evolution.create(c, b, actor=actor)
+            if len(parts) == 3 and parts[1] == "runs" and method == "GET":
+                return self_evolution.get(c, parts[2], detail=True)
+            if len(parts) == 5 and parts[1] == "runs" and parts[3] in ("approve", "rollback") and method == "POST":
+                return self_evolution.transition(c, parts[2], parts[4], parts[3], actor=actor)
+            raise ApiError(404, "离线策略评测接口不存在")
         if parts and parts[0] == "batches":
             if len(parts) == 1 and method == "GET":
                 return {"batches": db.rows(c.execute("SELECT * FROM batches ORDER BY id DESC"))}
