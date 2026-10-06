@@ -13,6 +13,7 @@
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
 | codex/server-v2.5.003-network | 云端 checkpoint 抢占修复、网络并发测试 | 待总控验证 | Codex |
+| codex/novel-blind-eval-cloud-ui | Drive 故障时管理员维护登录、恢复凭据同步、维护入口提示及云端不落盘测试 | 定向 Python 21 项通过，Node 29 项通过，语法/凭据扫描通过；完整 CI 另有 1 项既有云端导入接口测试失败待总控复核 | Codex |
 
 ## 发版记录
 
