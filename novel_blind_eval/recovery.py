@@ -46,11 +46,13 @@ def route(c, action, body, ip, user):
             mail_settings = settings(c)
             from .mail_templates import render
             subject, content = render(mail_settings, target['username'], code, '绑定邮箱' if binding else '找回密码')
+            from . import accounts
+            connect = accounts.connect if getattr(c, 'account_store', False) else db.connect
             def deliver():
                 try:
                     auth.send_mail(mail_settings,email,subject,content)
                 except auth.AuthError:
-                    with db.connect() as target, db.tx(target):
+                    with connect() as target, db.tx(target):
                         target.execute('DELETE FROM recovery_codes WHERE user_id=? AND purpose=? AND sent_at=?', (uid,purpose,stamp))
                     if binding:
                         raise

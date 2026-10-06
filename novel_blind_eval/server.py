@@ -158,9 +158,11 @@ class Handler(BaseHTTPRequestHandler):
                 from . import automation
                 need(automation.authorized(self.headers.get('Authorization', '')), '自动化令牌无效', 401)
             elif not self.token_admin():
-                from . import cloud, maintenance
+                from . import cloud, maintenance, accounts
                 token = self.read_session_token()
-                if config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
+                if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+                    self._user = accounts.session(token)
+                elif config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
                     with db.connect() as c:
                         self._user = auth.session(c, token)
                 if not self._user and config.STORAGE_BACKEND == 'drive':
@@ -271,6 +273,50 @@ class Handler(BaseHTTPRequestHandler):
         tok = self.headers.get("X-Access-Token", "")
         return bool(tok) and hmac.compare_digest(tok.encode(), config.ACCESS_TOKEN.encode())
 
+    def account_api(self, method, path):
+        """Identity actions commit locally and never enter the Drive lock."""
+        from . import accounts, cloud, maintenance
+        token = self.read_session_token()
+        cookie = None
+        with accounts.connect() as c:
+            self._user = auth.session(c, token)
+            self.require_password_change(path)
+            self.validate_write(method, path)
+            need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+            if path.startswith('/api/admin/users'):
+                need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                out = self.admin(c, method, path.split('/')[3:], {})
+            else:
+                action = path[len('/api/auth/'):]
+                if action == 'register':
+                    values = integrations.settings(c)
+                    invitation = values['ACCESS_TOKEN']
+                    need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
+                    provided = self.headers.get('X-Access-Token', '')
+                    need(self.is_admin() or (provided and hmac.compare_digest(provided.encode(), invitation.encode())), '需要读者口令', 403)
+                if action == 'me' and method == 'GET':
+                    user = self._user or maintenance.session(token)
+                    info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
+                    out = dict(user=info, csrf=user['csrf'] if user else '',
+                               storage_ready=cloud.store.ready())
+                else:
+                    need(method == 'POST', '没有这个接口', 404)
+                    # Old recovery cookies are allowed to log out but cannot mutate accounts.
+                    if action == 'logout' and not self._user:
+                        self._user = maintenance.session(token)
+                        self.validate_write(method, path)
+                    out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
+                    if action == 'logout':
+                        maintenance.logout(token)
+                    if action == 'login':
+                        out['storage_ready'] = cloud.store.ready()
+        # Mail delivery is account work: do not wrap in Deferred (a Drive task).
+        if isinstance(out, auth.Pending):
+            out = out.run()
+        if cookie is not None:
+            self.session_cookie(cookie)
+        return self.send_json(out, extra_headers=[('Set-Cookie', self._set_cookie)] if self._set_cookie else [])
+
     # ------------------------------------------------------------ 分发
     def do_GET(self):
         self.dispatch("GET")
@@ -301,7 +347,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
 
     def _dispatch(self, method):
-        from . import cloud, drive, system, experiments, automation, maintenance
+        from . import cloud, drive, system, experiments, automation, maintenance, accounts
         self._set_cookie = None
         self._user = None
         self._user_api = False
@@ -331,9 +377,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.static(name)
                 if path == "/api/config":
                     return self.send_json(self.api_config(None, [], {}))
+                if path in ('/account', '/static/account.html') and config.STORAGE_BACKEND == 'drive' and accounts.ready():
+                    self._user = accounts.session(self.read_session_token())
+                    if not self._user:
+                        return self.redirect('/login?next=/account')
+                    return self.static('account.html')
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
+            if config.STORAGE_BACKEND == 'drive' and (
+                    path.startswith('/api/auth/') or path == '/api/admin/users' or re.fullmatch(r'/api/admin/users/\d+', path)) and accounts.ready():
+                return self.account_api(method, path)
             # Drive outages must not lock the administrator out of the repair door.
             # The maintenance session is authenticated with a host-side verifier,
             # while every business request below still requires the Drive store.
@@ -375,17 +429,16 @@ class Handler(BaseHTTPRequestHandler):
                 need(self.rate_ok(), "请求太频繁了", 429)
                 if not self.token_admin():
                     token = self.read_session_token()
-                    if config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
+                    if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+                        self._user = accounts.session(token)
+                    elif config.STORAGE_BACKEND != 'drive' or cloud.store.ready():
                         with db.connect() as c:
                             self._user = auth.session(c, token)
                     if not self._user:
                         self._user = maintenance.session(token)
                     if isinstance(self._user, dict) and self._user.get('maintenance', False):
                         need((method, path) in maintenance.SYSTEM_ACTIONS, '维护会话只能用于恢复操作，请重新登录后使用业务功能', 403)
-                    if not self._user:
-                        need(self.read_session_token(), "需要管理员账号或管理口令", 401)
-                        with db.connect() as c:
-                            self._user = auth.session(c, self.read_session_token())
+                    need(self._user, "需要管理员账号或管理口令", 401)
                 need(self.is_admin(), "需要管理员账号或管理口令", 403 if self._user else 401)
                 self.require_password_change(path)
                 self.validate_write(method, path)
@@ -646,9 +699,27 @@ class Handler(BaseHTTPRequestHandler):
         return allowed
 
     def api_config(self, c, parts, q):
+        from . import accounts, cloud
+        verification = config.EMAIL_VERIFICATION_REQUIRED
+        private = config.PRIVATE
+        if config.STORAGE_BACKEND == 'drive':
+            try:
+                # Login loads this endpoint too. Resolve model status against
+                # the confirmed snapshot without acquiring the Drive writer.
+                with db.read():
+                    models_ready = llm.enabled()
+            except cloud.Unavailable:
+                models_ready = False
+        else:
+            models_ready = llm.enabled()
+        if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+            policy = accounts.policy()
+            verification = policy['EMAIL_VERIFICATION_REQUIRED'] != '0'
+            private = bool(policy['ACCESS_TOKEN'])
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
-                    llm=llm.enabled(), private=config.PRIVATE, storage_backend=config.STORAGE_BACKEND,
-                    email_verification_required=config.EMAIL_VERIFICATION_REQUIRED,
+                    llm=models_ready, private=private, storage_backend=config.STORAGE_BACKEND,
+                    email_verification_required=verification,
+                    storage_ready=config.STORAGE_BACKEND != 'drive' or cloud.store.ready(),
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,
                     human_ai_preset=llm.HUMAN_AI_PRESET, human_ai_max_chars=llm.human_ai_max_chars())

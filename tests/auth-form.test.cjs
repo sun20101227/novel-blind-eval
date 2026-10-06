@@ -40,6 +40,17 @@ test('outage administrator login opens settings even when the requested page is 
   assert.deepEqual(f.redirects, ['/settings']);
 });
 
+test('full account sessions route readers and admins to usable pages during a Drive outage', async () => {
+  for (const [role, destination] of [['reader', '/account'], ['admin', '/settings']]) {
+    const f = form(false, {storage_ready: false, user: {role}});
+    await f.submit();
+    assert.deepEqual(f.redirects, [destination]);
+  }
+  const healthy = form(false, {storage_ready: true, user: {role: 'reader'}});
+  await healthy.submit();
+  assert.deepEqual(healthy.redirects, ['/']);
+});
+
 test('registration sends the password once; verification omits it even if autofilled', async () => {
   const f = form();
   f.mode('register');

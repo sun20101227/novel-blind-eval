@@ -1,4 +1,4 @@
-"""Drive is authoritative; SQLite is only an in-memory working copy.
+"""Drive is authoritative for business data; its SQLite copy is memory-only.
 
 Every commit is uploaded before success is returned. An uncertain network outcome
 locks the store until a fresh download reconciles it. No disk fallback exists.
@@ -37,6 +37,9 @@ class Store:
         self.backup_error = ""
         self.last_backup = ""
         self.active_tasks = 0
+        self.account_sync = False
+        self.account_baseline = None
+        self.connections = 0
 
     def begin_task(self):
         with self.lock:
@@ -77,7 +80,7 @@ class Store:
             raise
 
     def attach(self, client):
-        from . import db, seed
+        from . import auth, db, seed
         with self.lock:
             if self.active_tasks:
                 raise Unavailable("后台请求尚未结束，请稍后重新连接")
@@ -88,8 +91,8 @@ class Store:
             self.read_epoch += 1
             try:
                 data = client.open()
-            except drive.DriveError as exc:
-                self.error = str(exc)
+            except Exception as exc:
+                self.error = str(exc) if isinstance(exc, drive.DriveError) else '读取云盘失败，请重新连接核对'
                 raise
             self.client = client
             memory = None
@@ -107,8 +110,10 @@ class Store:
             self.memory, self.client, self.durable = memory, client, data or b""
             self.error = ""
             self.maintenance = False
+            self.account_sync = False
             try:
                 db.init()
+                self.initialize_accounts()
                 seed.seed()
                 from .generation_control import recover
                 recover()
@@ -123,7 +128,7 @@ class Store:
                 maintenance.confirmed(self.memory, admins)
                 self.read_available = True
             except Exception as exc:
-                self.error = str(exc) if isinstance(exc, (drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
+                self.error = str(exc) if isinstance(exc, (auth.AuthError, drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
                 raise Unavailable(self.error) from None
 
     def connect(self):
@@ -132,6 +137,20 @@ class Store:
         self.lock.acquire()
         try:
             self.require()
+            if self.account_sync and not self.connections:
+                from . import accounts
+                try:
+                    accounts.project(self.memory)
+                    # Projection may open a SQLite transaction. Finish it in
+                    # memory so callers can BEGIN; only Store.commit confirms
+                    # durability, and no reader may see unconfirmed changes.
+                    self.memory.commit()
+                except Exception as exc:
+                    self.restore_memory()
+                    self.error = str(exc) if isinstance(exc, accounts.auth.AuthError) else '账户同步失败，请重新连接核对；账户库保持不变'
+                    raise Unavailable(self.error) from None
+                self.account_baseline = accounts.snapshot(self.memory)
+            self.connections += 1
             return Connection(self)
         except Exception:
             self.lock.release()
@@ -200,7 +219,22 @@ class Store:
             raise Unavailable(self.error) from None
         self.durable = data
         self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        if self.account_sync:
+            from . import accounts
+            try:
+                accounts.confirmed(self.memory, self.account_baseline)
+                self.account_baseline = accounts.snapshot(self.memory)
+            except Exception:
+                self.error = '账户同步尚未确认，请重新连接核对；账户登录仍使用服务器账户库'
+                raise Unavailable(self.error) from None
         maintenance.confirmed(self.memory, admins)
+
+    def initialize_accounts(self):
+        from . import accounts
+        accounts.initialize(self.memory)
+        self.account_sync = True
+        self.account_baseline = accounts.snapshot(self.memory)
+        self.commit()
 
     def restore_memory(self):
         self.memory.rollback()
@@ -213,7 +247,7 @@ class Store:
     def status(self):
         # Status must remain reachable while save_primary holds the writer lock.
         client, error, data = self.client, self.error, self.durable
-        return dict(backend="drive", ready=not error and self.read_available and not self.maintenance,
+        return dict(backend="drive", ready=self.ready(),
                     error=error, saved_at=self.saved_at, bytes=len(data),
                     backup_error=self.backup_error, last_backup=self.last_backup,
                     recovery_available=bool(client and client.folder), active_tasks=self.active_tasks,
@@ -221,13 +255,8 @@ class Store:
                     authorized=bool(credentials.get("google_refresh_token")))
 
     def ready(self):
-        """Health checks never wait for a slow Drive upload or a business request."""
-        if not self.lock.acquire(blocking=False):
-            return False
-        try:
-            return not self.error and self.memory is not None and not self.maintenance
-        finally:
-            self.lock.release()
+        """Lock contention is ordinary work, not an outage or maintenance mode."""
+        return self.read_available and not self.error and self.memory is not None and not self.maintenance
 
     def backup(self, tag="manual"):
         with self.lock:
@@ -292,13 +321,17 @@ class Store:
                     # uncertain or published a different confirmed image. Leave
                     # the epoch advanced so previously opened reads still retry.
                     self.read_available = previous_readable and not self.error and self.durable is previous_durable
+                    if not self.read_available and not self.error:
+                        self.error = '恢复准备未完成，业务读写已暂停；请重新连接核对云盘状态'
                     raise
             if self.memory:
                 self.memory.close()
             self.memory = self.database(data)
             self.error = ""
+            self.account_sync = False
             try:
                 db.init()
+                self.initialize_accounts()
                 with db.connect() as c:
                     c.execute("UPDATE jobs SET status='interrupted', message='从备份恢复，原任务已中断，请重新发起' WHERE status='running'")
                 from . import automation
@@ -315,6 +348,8 @@ class Store:
                 self.read_available = True
             except Exception:
                 self.restore_memory()
+                if not self.error:
+                    self.error = '恢复尚未完成，业务读写已暂停；请重新连接核对，账户登录仍可使用'
                 raise
 
 
@@ -347,6 +382,7 @@ class Connection:
     def close(self):
         if not self.closed:
             self.closed = True
+            self.owner.connections -= 1
             self.owner.lock.release()
 
 

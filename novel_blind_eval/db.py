@@ -426,7 +426,8 @@ class tx:
         self.c = c
 
     def __enter__(self):
-        write().acquire()
+        self.lock = getattr(self.c, 'transaction_lock', None) or write()
+        self.lock.acquire()
         return self.c
 
     def __exit__(self, et, ev, tb):
@@ -436,7 +437,7 @@ class tx:
             else:
                 self.c.rollback()
         finally:
-            write().release()
+            self.lock.release()
 
 
 def backup(tag="auto"):

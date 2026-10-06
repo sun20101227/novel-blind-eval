@@ -174,7 +174,14 @@ def unpack(data, target):
 
 def require_compatible(target):
     """Older code must use a pre-upgrade Drive recovery point before code rollback."""
-    from . import db
+    from . import accounts, db
+    if accounts.ready():
+        try:
+            source = (Path(target) / 'novel_blind_eval' / 'accounts.py').read_text(encoding='utf-8')
+        except OSError:
+            source = ''
+        if 'HOST_IDENTITY_VERSION = 1' not in source:
+            raise ValueError('目标代码不支持独立账户库，不能直接回滚。请保留服务器凭据目录并使用支持账户库的版本；恢复旧云盘备份不会回退账户和密码。')
     with db.connect() as c:
         required = db.get_meta(c, 'requires_models_v2')
     if required:

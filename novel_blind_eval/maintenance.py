@@ -30,24 +30,38 @@ def path():
     return credentials.path().with_name('admin-recovery.json')
 
 
-def read():
+def state():
     try:
         value = json.loads(path().read_text(encoding='utf-8'))
         if not isinstance(value, dict) or value.get('version') != 1 or not isinstance(value.get('admins'), list):
             raise ValueError('invalid recovery credentials')
-        return value['admins']
+        return value
     except FileNotFoundError:
-        return []
+        return {'version': 1, 'admins': []}
 
 
-def write(admins):
+def read():
+    return state()['admins']
+
+
+def identity_required():
+    return state().get('host_accounts') is True
+
+
+def require_identity_store():
+    with _lock:
+        if not identity_required():
+            write(read(), host_accounts=True)
+
+
+def write(admins, *, host_accounts=False):
     dst = path()
     dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temp = dst.with_suffix('.new')
     fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as out:
-            json.dump(dict(version=1, admins=admins), out, ensure_ascii=False)
+            json.dump(dict(version=1, admins=admins, host_accounts=host_accounts), out, ensure_ascii=False)
             out.flush(); os.fsync(out.fileno())
         os.chmod(temp, 0o600)
         os.replace(temp, dst)
@@ -83,8 +97,12 @@ def confirmed(c, admins):
     with _lock:
         key = str(path())
         try:
-            if read() != admins:
-                write(admins)
+            # A sticky credential-volume marker prevents a missing identity DB
+            # from re-enabling older, cloud-projected administrator passwords.
+            from . import db
+            required = identity_required() or bool(db.get_meta(c, 'requires_host_accounts'))
+            if read() != admins or identity_required() != required:
+                write(admins, host_accounts=required)
             _blocked.discard(key)
             by_id = {a['id']: a for a in admins}
             _account_sessions[key] = {
@@ -160,15 +178,21 @@ def session(raw):
         s = _sessions.get(key, {}).get(digest) or _account_sessions.get(key, {}).get(digest)
         if not s or s['expires'] <= time.time():
             return None
-        user = s['user']
-        if user['id'] == 0:
-            valid = secrets.compare_digest(user['authority'], auth.digest(config.ADMIN_TOKEN))
-        else:
-            try:
+        s = dict(s)
+    user = s['user']
+    if user['id'] == 0:
+        valid = secrets.compare_digest(user['authority'], auth.digest(config.ADMIN_TOKEN))
+    else:
+        try:
+            from . import accounts
+            if accounts.ready():
+                with accounts.connect() as c:
+                    valid = user in snapshot(c)
+            else:
                 valid = key not in _blocked and user in read()
-            except (OSError, ValueError):
-                valid = False
-        return {**public(user), 'csrf': s['csrf']} if valid else None
+        except (OSError, ValueError, auth.AuthError):
+            valid = False
+    return {**public(user), 'csrf': s['csrf']} if valid else None
 
 
 def logout(raw):
