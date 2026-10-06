@@ -54,6 +54,8 @@ async function loadDownloadStatus(){
       $('#downloadConnection').textContent=r.configured?'已配置采集服务。点击“检查采集服务”查看连通性和允许的域名。':'尚未配置采集服务。请按部署说明完成配置，现有 TXT 上传功能仍可使用。';
     }
     $('#downloadCounts').textContent=Object.entries(downloadLabels).map(([k,v])=>`${v} ${r.counts[k]||0}`).join(' · ')+'。显示最近 100 个任务；运行中的单本任务最多等待 10 分钟。';
+    $('#downloadToggle').textContent=r.enabled?'停用下载':'启用下载';
+    $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
     App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
@@ -66,6 +68,15 @@ async function downloadClick(b){
       downloadChecked=true;
       $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
       $('#downloadConnection').textContent=`So Novel · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}`;
+    }else if(b.id==='downloadToggle'){
+      const action=$('#downloadToggle').textContent==='停用下载'?'disable':'enable';
+      await adminApi(downloadRoot+'/'+action,{method:'POST'});await loadDownloads();
+    }else if(b.id==='downloadDryRun'){
+      const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');
+      const books=lines.map(line=>{const i=line.indexOf('|');return i<0?{url:line}:{title:line.slice(0,i).trim(),url:line.slice(i+1).trim()};});
+      const r=await adminApi(downloadRoot,{method:'POST',body:{books,rights_confirmed:true,dry_run:true}});
+      $('#downloadNotice').textContent=`预览：${r.new} 个新任务，${r.existing} 个链接已有记录；未加入队列。`;
     }else if(b.id==='downloadSubmit'){
       const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');

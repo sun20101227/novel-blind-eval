@@ -8,12 +8,13 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
 from urllib.parse import urlsplit, urlunsplit
 
-from . import cloud, cloud_books, config, db, drive, novel
+from . import cloud, cloud_books, config, db, drive, novel, logs
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS download_jobs(
@@ -30,6 +31,7 @@ _worker = None
 _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
 _wake = threading.Event()
+_last_request_at = 0.0
 
 
 def require(condition, message, status=400):
@@ -78,8 +80,34 @@ def request(path, body=None):
 
 def status():
     configured = bool(os.environ.get('NOVEL_COLLECTOR_URL') and os.environ.get('NOVEL_COLLECTOR_TOKEN'))
-    return dict(configured=configured, backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
+    return dict(configured=configured, enabled=enabled(), interval_seconds=interval_seconds(),
+                backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
                 max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES)
+
+
+def enabled():
+    default = os.environ.get('NOVEL_DOWNLOAD_ENABLED', '1').strip().lower() not in ('0', 'false', 'off', 'no')
+    try:
+        with db.connect() as c:
+            value = db.get_meta(c, 'download_enabled')
+            return default if value is None else value == '1'
+    except Exception:
+        return default
+
+
+def set_enabled(value):
+    with db.write(), db.connect() as c:
+        db.set_meta(c, 'download_enabled', '1' if value else '0')
+    _wake.set()
+    logs.event('download.enabled' if value else 'download.disabled')
+    return {'ok': True, 'enabled': bool(value)}
+
+
+def interval_seconds():
+    try:
+        return max(0, min(3600, int(os.environ.get('NOVEL_DOWNLOAD_INTERVAL_SECONDS', '0'))))
+    except (TypeError, ValueError):
+        return 0
 
 
 def health():
@@ -103,7 +131,11 @@ def normalize_url(value):
 
 
 def submit(body):
+    require(isinstance(body, dict) and set(body) <= {'books', 'rights_confirmed', 'dry_run'}, '下载请求字段不正确')
     require(isinstance(body, dict) and body.get('rights_confirmed') is True, '请确认你有权下载和使用这些作品')
+    dry_run = body.get('dry_run', False)
+    require(type(dry_run) is bool, 'dry_run 必须是布尔值')
+    require(enabled() or dry_run, '下载功能已停用，请联系管理员重新启用', 409)
     values = body.get('books')
     require(isinstance(values, list) and 1 <= len(values) <= MAX_BATCH, f'每批提交 1–{MAX_BATCH} 本小说')
     connection()
@@ -117,6 +149,14 @@ def submit(body):
     with db.write(), db.connect() as c:
         unique = {u for u, _ in books}
         new = [u for u in unique if not c.execute('SELECT 1 FROM download_jobs WHERE url=?', (u,)).fetchone()]
+        if dry_run:
+            items = []
+            for url, title in books:
+                old = c.execute('SELECT id,status FROM download_jobs WHERE url=?', (url,)).fetchone()
+                items.append(dict(id=old['id'] if old else '', url=url, title=title or urlsplit(url).hostname,
+                                  status=old['status'] if old else 'would_queue', existing=bool(old)))
+            logs.event('download.dry_run')
+            return dict(dry_run=True, items=items, new=len(new), existing=len(books)-len(new))
         pending = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
         require(pending + len(new) <= MAX_PENDING, '下载队列已满，请等待现有任务结束', 409)
         items = []
@@ -130,6 +170,7 @@ def submit(body):
                       (sid, url, title or urlsplit(url).hostname, db.now(), db.now()))
             items.append(dict(id=sid, status='queued', existing=False))
     _wake.set()
+    logs.event('download.submit')
     return dict(items=items)
 
 
@@ -145,6 +186,7 @@ def action(sid, action):
         row = c.execute('SELECT * FROM download_jobs WHERE id=?', (sid,)).fetchone()
         require(row, '下载任务不存在', 404)
         if action == 'retry':
+            require(enabled(), '下载功能已停用，请联系管理员重新启用', 409)
             connection()
             require(row['status'] in ('failed', 'interrupted', 'cancelled'), '此任务不需要重试', 409)
             count = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
@@ -170,7 +212,7 @@ from .runtime import periodic
 
 @periodic
 def tick():
-    if config.STORAGE_BACKEND != 'drive' or not _tick_lock.acquire(blocking=False):
+    if config.STORAGE_BACKEND != 'drive' or not enabled() or not _tick_lock.acquire(blocking=False):
         return False
     task = False
     sid = None
@@ -184,6 +226,12 @@ def tick():
             row = dict(row)
             sid = row['id']
             c.execute("UPDATE download_jobs SET status='running',attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=?", (db.now(), sid))
+        global _last_request_at
+        wait = interval_seconds() - (time.monotonic() - _last_request_at)
+        if wait > 0:
+            time.sleep(wait)
+        _last_request_at = time.monotonic()
+        logs.event('download.start', job_id=sid)
         raw = request('/download', dict(url=row['url']))
         try:
             text = raw.decode('utf-8-sig')
@@ -201,8 +249,9 @@ def tick():
         with db.connect() as c:
             c.execute("UPDATE download_jobs SET status='saved',message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=?",
                       ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid))
+        logs.event('download.saved', job_id=sid)
         return True
-    except (cloud.Unavailable, drive.DriveError):
+    except (cloud.Unavailable, drive.DriveError) as exc:
         # An uncertain Drive commit closes the store. Reconnect runs recover().
         if sid and cloud.store.ready():
             try:
@@ -210,6 +259,7 @@ def tick():
                     c.execute("UPDATE download_jobs SET status='failed',message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=?", (db.now(), sid))
             except (cloud.Unavailable, drive.DriveError):
                 pass
+        logs.event('download.save_failed', error=exc, job_id=sid)
         return False
     except Exception as exc:
         if sid:
@@ -220,6 +270,7 @@ def tick():
                     c.execute("UPDATE download_jobs SET status='failed',message=?,updated_at=? WHERE id=?", (message, db.now(), sid))
             except (cloud.Unavailable, drive.DriveError):
                 pass
+            logs.event('download.failed', error=exc, job_id=sid)
         return False
     finally:
         if task:
@@ -249,6 +300,10 @@ def handle(handler, method, path):
         return {**status(), **listing()}
     if path == base + '/check' and method == 'POST':
         return health()
+    if path == base + '/enable' and method == 'POST':
+        return set_enabled(True)
+    if path == base + '/disable' and method == 'POST':
+        return set_enabled(False)
     if path == base and method == 'POST':
         return submit(handler.body())
     parts = path[len(base):].strip('/').split('/')

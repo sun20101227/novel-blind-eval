@@ -2,7 +2,7 @@
 
 入口：**系统设置 → 批量下载**（`/settings#downloads`），仅管理员、仅 Drive 模式。
 
-这一版支持“多本链接 → 排队下载 → 校验 TXT → 保存云盘 → 预览 → 设置参数导入盲评”。
+这一版支持“多本链接 → 排队下载 → 校验 TXT → 保存云盘 → 预览 → 设置参数导入盲评”，也支持书单 dry-run、管理员停用/启用和进程内限速。
 不是只监听本地文件夹：下载任务在平台创建、查看、取消排队和重试。
 下载本身不调用大模型，不自动发布原文，也不自动开启提示词学习迭代。
 导入前需确认作品为适合真人对照的内容；AI 作品请使用原有自动导入页明确标记来源。
@@ -56,7 +56,7 @@
 ## 队列行为与限制
 
 - 每批最多 20 本，最多 100 个待处理任务；服务逐本下载，单本最长 600 秒；平台请求超时 660 秒。
-- 相同规范化 URL 返回已有任务，不重复下载；失败、中断、取消的任务需点击“重新下载”。已存云盘任务不自动追更。
+- 相同规范化 URL 返回已有任务，不重复下载；失败、中断、取消的任务需点击“重新下载”。已存云盘任务不自动追更。dry-run 只校验、去重并返回预计变化，不入队、不调用采集器。停用下载会阻止新提交、重试和后台取队列，已运行的单本任务会完成。
 - 页面展示最近 100 条记录和所有状态的数量，5 秒刷新一次；后台进程不依赖页面是否打开。
 - 已运行任务不支持强制取消；只能取消尚未开始的任务。运行中任务会完成或超时。
 - 重启/恢复时将运行中任务标为“已中断”，不盲目重放；原有排队任务继续。Drive 不可用时暂停，重新连接后恢复检查。
@@ -74,9 +74,9 @@
 |---|---|
 | `GET /api/admin/system/downloads` | 配置状态、计数与最近任务（不返回令牌） |
 | `POST /api/admin/system/downloads/check` | 连接检查和域名白名单 |
-| `POST /api/admin/system/downloads` | `{ "books": [{ "url": "https://...", "title": "可选" }], "rights_confirmed": true }` |
+| `POST /api/admin/system/downloads` | `{ "books": [{ "url": "https://...", "title": "可选" }], "rights_confirmed": true }`；加 `dry_run:true` 只预览、不入队 |
 | `POST /api/admin/system/downloads/{id}/retry` | 失败/中断/已取消任务重新排队 |
-| `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |
+| `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |`n| `POST /api/admin/system/downloads/enable` / `/disable` | 持久化启用或停用下载队列 |
 
 采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
 协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。

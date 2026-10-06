@@ -60,6 +60,17 @@ class DownloadTest(unittest.TestCase):
             downloads.submit(dict(books=[dict(url='https://books.example/1')], rights_confirmed=False))
         self.assertEqual(downloads.listing()['items'], [])
 
+    def test_dry_run_disable_enable_and_interval(self):
+        preview = downloads.submit(dict(books=[dict(url='https://books.example/one')], rights_confirmed=True, dry_run=True))
+        self.assertTrue(preview['dry_run']); self.assertEqual(preview['new'], 1)
+        self.assertEqual(downloads.listing()['items'], [])
+        self.assertFalse(downloads.set_enabled(False)['enabled'])
+        self.assertFalse(downloads.enabled())
+        with self.assertRaises(server.ApiError): self.submit()
+        self.assertFalse(downloads.tick())
+        downloads.set_enabled(True)
+        self.assertTrue(downloads.enabled())
+
     def test_cancel_retry_and_queue_limit(self):
         sid = self.submit()
         downloads.action(sid, 'cancel')
