@@ -11,6 +11,7 @@ PREFIX = 'nbe_user_'
 # An allowlist, not a prefix grant: future user endpoints are denied by default.
 ALLOWED = {('GET', '/api/user/books'), ('POST', '/api/user/books'),
            ('POST', '/api/user/books/preview'), ('POST', '/api/user/texts'),
+           ('POST', '/api/user/books/chapters'), ('POST', '/api/user/books/fragment'),
            ('GET', '/api/user/variants'), ('POST', '/api/user/variants')}
 
 
