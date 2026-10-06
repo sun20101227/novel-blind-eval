@@ -18,6 +18,7 @@ from . import cloud, config, credentials, drive
 _lock = threading.Lock()
 _status = {"phase": "idle", "message": ""}
 _checked = None
+draining = threading.Event()
 
 
 def directory():
@@ -171,7 +172,34 @@ def unpack(data, target):
             ast.parse(source.read_text(encoding="utf-8-sig"), filename=str(source))
 
 
+def require_compatible(target):
+    """Older code must use a pre-upgrade Drive recovery point before code rollback."""
+    from . import db
+    with db.connect() as c:
+        required = db.get_meta(c, 'requires_models_v2')
+    if required:
+        try:
+            manifest = json.loads((Path(target) / '.novel-blind-eval-release.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            manifest = {}
+        if manifest.get('data_capabilities', 0) < 2:
+            raise ValueError('目标代码不支持分组模型和自动任务数据。请先暂停计划，在系统设置 → 文件与恢复选择升级前的云盘恢复点，再回滚代码。')
+
+
 def prepare_restart(target, sha):
+    require_compatible(target)
+    draining.set()
+    _status.update(phase="draining", message="已停止启动新模型步骤，正在等待当前请求保存检查点")
+    deadline = time.monotonic() + 930
+    while True:
+        with cloud.store.lock:
+            cloud.store.require()
+            idle = not cloud.store.active_tasks and not cloud.store.memory.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone()
+        if idle:
+            break
+        if time.monotonic() >= deadline:
+            raise ValueError("后台请求尚未结束，更新已暂停")
+        time.sleep(.25)
     with cloud.store.lock:
         cloud.store.require()
         if cloud.store.active_tasks:
@@ -209,6 +237,7 @@ def install(sha):
         except Exception:
             _status.update(phase="failed", message="更新未完成，当前版本继续运行；请检查网络、任务状态和更新包兼容性")
         finally:
+            draining.clear()
             _lock.release()
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
@@ -218,6 +247,7 @@ def rollback():
     s = state()
     if os.environ.get("NOVEL_BLIND_EVAL_SUPERVISED") != "1" or not s.get("previous"):
         raise ValueError("没有可回滚的版本")
+    require_compatible(Path(s["previous"]))
     if not _lock.acquire(blocking=False):
         raise ValueError("已有更新正在进行")
 
@@ -227,6 +257,7 @@ def rollback():
         except Exception:
             _status.update(phase="failed", message="回滚未完成，请等后台任务结束后重试")
         finally:
+            draining.clear()
             _lock.release()
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}

@@ -40,6 +40,9 @@ def handle(handler, method, path):
     if path not in ("/api/admin/system/files", "/api/admin/system/restore", "/api/admin/system/credentials"):
         cloud.store.require()
     if method == "PUT" and path == "/api/admin/system/settings":
+        from .models import reject_legacy_edits
+        with db.connect() as c:
+            reject_legacy_edits(c, b)
         cloud.settings.update(b)
         return {"ok": True}
     if method == "PUT" and path == "/api/admin/system/credentials":
@@ -49,6 +52,10 @@ def handle(handler, method, path):
         need(all(len(v) <= 4000 for v in values.values()), "凭据太长")
         if "admin_token" in values:
             need(len(values["admin_token"]) >= 24 and values["admin_token"].isascii(), "管理口令至少 24 位，请使用 ASCII 字符")
+        if "llm_api_key" in values:
+            from .models import reject_legacy_edits
+            with db.connect() as c:
+                reject_legacy_edits(c, values)
         credentials.save(values)
         config.ADMIN_TOKEN = credentials.get("admin_token", config.ADMIN_TOKEN)
         config.LLM_API_KEY = credentials.get("llm_api_key", config.LLM_API_KEY)
@@ -72,52 +79,8 @@ def handle(handler, method, path):
         if not file_id:
             uploaded = cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))
             file_id = uploaded['id']
-        need(llm.enabled(), "请先在系统设置中填写模型地址、密钥和模型名称")
-        n = int(b.get("n", 20))
-        need(1 <= n <= 200, "每次导入 1 到 200 章")
-        genre = str(b.get("genre", ""))[:20]
-        reserved = False
-        try:
-            with db.write(), db.connect() as c:
-                need(not c.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone(), "请等当前任务结束后再导入")
-                jid = c.execute("INSERT INTO jobs(status,total,created_at,updated_at,message) VALUES('running',?,?,?,?)",
-                                (n, db.now(), db.now(), "正在从云盘读取小说：" + file_id)).lastrowid
-                cloud.store.begin_task()
-                reserved = True
-        except Exception:
-            if reserved:
-                cloud.store.end_task()
-            raise
-
-        def run():
-            try:
-                name, raw = cloud_books.read(file_id)
-                need(len(novel.chapters(novel.decode(raw))) >= 5, "没有识别到足够章节（至少 5 章，每章至少 800 字）")
-                report = {}
-                count = novel.import_content(Path(name).stem, raw, n, genre, log=lambda _: None, report=report)
-                with db.connect() as c:
-                    failed = report.get('failed', 0)
-                    c.execute("UPDATE jobs SET status=?,total=?,done=?,failed=?,message=?,updated_at=? WHERE id=?",
-                              ('failed' if failed else 'finished', report.get('total', count), count, failed,
-                               '部分章节失败，再次导入只补未完成章节' if failed else '导入完成' if count else '没有新的可导入章节', db.now(), jid))
-            except Exception as exc:
-                number = logs.event('novel_import', error=exc)
-                try:
-                    with db.connect() as c:
-                        c.execute("UPDATE jobs SET status='failed', failed=1, message=?, updated_at=? WHERE id=?",
-                                  (f'导入失败，请检查章节格式、云盘和模型配置（错误编号 {number}）', db.now(), jid))
-                except cloud.Unavailable:
-                    pass
-            finally:
-                cloud.store.end_task()
-        try:
-            threading.Thread(target=run, daemon=True).start()
-        except Exception:
-            cloud.store.end_task()
-            with db.connect() as c:
-                c.execute("UPDATE jobs SET status='failed',failed=total,message='导入任务未能启动，请重试' WHERE id=?", (jid,))
-            raise
-        return {"ok": True, "job_id": jid, "file_id": file_id}
+        from . import import_jobs
+        return import_jobs.start(file_id, int(b.get('n', 20)), str(b.get('genre', '')))
     if path == '/api/admin/system/books':
         if method == 'POST':
             return cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))

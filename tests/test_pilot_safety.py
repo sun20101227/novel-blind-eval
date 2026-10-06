@@ -118,7 +118,7 @@ class CloudTaskTest(unittest.TestCase):
 class ModelRetryTest(unittest.TestCase):
     def test_only_transient_errors_retry_without_payload_leak(self):
         from novel_blind_eval import logs
-        for code, attempts in ((400, 1), (401, 1), (422, 1), (429, 4), (503, 4)):
+        for code, attempts in ((400, 1), (401, 1), (422, 1), (429, 3), (503, 3)):
             error = urllib.error.HTTPError("https://example.invalid?key=sentinel", code, "secret-sentinel", {}, None)
             with patch("urllib.request.urlopen", side_effect=error) as call, patch.object(llm.time, "sleep"):
                 with self.assertRaises(llm.LLMError) as caught:

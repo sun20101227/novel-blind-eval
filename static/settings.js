@@ -3,10 +3,11 @@ header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
+const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi);
 const fields = [
-  ["SITE_NAME","网站名称","text"],["LLM_BASE_URL","模型 API 地址","url"],["LLM_MODEL","模型名称","text"],
-  ["LLM_TEMPERATURE","生成温度","number"],["LLM_CONCURRENCY","同时生成篇数（1–10）","number"],
-  ["LLM_TIMEOUT","模型超时秒数（10–600）","number"],["CHAPTER_CHARS","生成章节字数","number"],
+  ["SITE_NAME","网站名称","text"],
+  ["LLM_CONCURRENCY","全站模型请求并发（1–10）","number"],
+  ["CHAPTER_CHARS","生成章节字数","number"],
   ["EXCERPT_CHARS","读者看到的片段字数","number"],["CONTEXT_CHARS","续写前文字数","number"],
   ["CONT_MAX_CHARS","续写章节最大字数","number"],["REVEAL_AFTER","单篇每几次揭晓（0 为关闭）","number"],
   ["ARENA_MIN_SECONDS","擂台最低阅读秒数","number"],["SUBMIT_LIMIT_PER_DAY","每日提交次数","number"],
@@ -14,6 +15,7 @@ const fields = [
 ];
 
 function showSection(name, updateUrl=false){
+  if(name==='import'){App.navigate('/library');return;}
   const tab=[...document.querySelectorAll('[data-section]')].find(el=>el.dataset.section===name);
   if(!tab || tab.disabled)name='storage';
   document.querySelectorAll("[data-panel]").forEach(el=>el.classList.toggle("settings-active",el.dataset.panel===name));
@@ -22,20 +24,9 @@ function showSection(name, updateUrl=false){
   nav.scrollLeft += selected.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth-selected.offsetWidth)/2;
   if(updateUrl)history.replaceState(history.state,'','#'+name);
 
-  if(name==='import')loadBooks().catch(e=>toast(e.message));
+
 }
 
-let booksNext='', booksLoading=false;
-async function loadBooks(more=false){
-  if(booksLoading)return;
-  booksLoading=true;
-  try{
-    const r=await adminApi('/api/admin/system/books'+(more?'?page='+encodeURIComponent(booksNext):''));
-    const html=r.books.map(book=>`<div class="file-row"><span>${esc(book.name)}</span><button class="ghost" data-book-preview="${esc(book.id)}">预览</button><button class="ghost" data-book-import="${esc(book.id)}">从云盘导入</button></div>`).join('');
-    if(more)$('#cloudBooks').insertAdjacentHTML('beforeend',html);else $('#cloudBooks').innerHTML=html||'<p>还没有上传小说。</p>';
-    booksNext=r.next_page||'';$('#moreBooks').hidden=!booksNext;
-  }finally{booksLoading=false;}
-}
 on(window,'hashchange',()=>showSection(location.hash.slice(1)));
 
 function renderUpdates(u){
@@ -62,27 +53,26 @@ async function load(){
   const s=current.storage;
   renderStorage(s);
   $(".connection-details").open=!s.ready;
-  document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=el.dataset.section!=="storage" && (s.backend==="local" || !(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
+  document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=el.dataset.section!=="storage" && (!(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
   showSection(location.hash.slice(1) || $('[data-section][aria-current]')?.dataset.section || 'storage');
   $("#driveLink").replaceChildren();
   if(s.folder_url){const a=document.createElement("a");a.href=s.folder_url;a.target="_blank";a.rel="noopener noreferrer";a.textContent="打开云盘工作目录";$("#driveLink").append(a);}
   $("#redirectUri").value=current.redirect_uri;
   $("#googleClientId").value=current.google_client_id || "";
-  $("#connected").hidden=!(s.ready || s.recovery_available) || s.backend !== "drive";
+  $("#connected").hidden=!(s.ready || s.recovery_available);
   document.querySelectorAll(".ready-only").forEach(el=>el.hidden=!s.ready);
   $("#backup").disabled=!s.ready; $("#export").disabled=!s.ready;
-  if(current.settings && s.backend === "drive"){
+  if(current.settings && s.ready){
     await mailEditor.load();
+    modelEditor.load().catch(e=>toast(e.message));
     const v=current.settings.values;
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
-      `<label class="f"><span>流式接收模型输出</span><select id="setting_LLM_STREAM"><option value="1">开启（推荐）</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>揭晓内容</span><select id="setting_REVEAL_DETAIL"><option value="kind">只说真人或 AI</option><option value="name">同时显示写法名称</option></select></label>`;
-    $("#setting_LLM_STREAM").value=v.LLM_STREAM ? "1" : "0";
     $("#setting_ARENA_REVEAL").value=v.ARENA_REVEAL ? "1" : "0";
     $("#setting_REVEAL_DETAIL").value=v.REVEAL_DETAIL;
     $("#githubRepo").value=v.GITHUB_REPOSITORY || ""; $("#githubRef").value=v.GITHUB_REF || "main";
-    $("#secretStatus").textContent=`读者口令：${current.settings.reader_password_set ? "已设置" : "未设置"}；模型密钥：${current.settings.llm_key_set ? "已设置" : "未设置"}；GitHub 令牌：${current.settings.github_key_set ? "已设置" : "未设置"}`;
+    $("#secretStatus").textContent=`读者口令：${current.settings.reader_password_set ? "已设置" : "未设置"}；GitHub 令牌：${current.settings.github_key_set ? "已设置" : "未设置"}`;
   }
   renderUpdates(current.updates);
 }
@@ -102,7 +92,7 @@ async function listFiles(){
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b)return;
-  if(b.closest('[data-mail-editor]'))return;
+  if(b.closest('[data-mail-editor], #modelServices'))return;
   if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}
@@ -116,25 +106,14 @@ document.addEventListener("click",async e=>{
     }else if(b.id==="reconnect"){await adminApi("/api/admin/system/reconnect",{method:"POST"});await load();}
     else if(b.id==="saveSettings"){
       const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value]));
-      body.LLM_STREAM=$("#setting_LLM_STREAM").value==="1";body.ARENA_REVEAL=$("#setting_ARENA_REVEAL").value==="1";body.REVEAL_DETAIL=$("#setting_REVEAL_DETAIL").value;
+      for(const key of ["ARENA_REVEAL","REVEAL_DETAIL"])body[key]=$("#setting_"+key).value;
       if($("#clearReader").checked)body.ACCESS_TOKEN="";else if($("#readerToken").value)body.ACCESS_TOKEN=$("#readerToken").value;
       await adminApi("/api/admin/system/settings",{method:"PUT",body});
-      if($("#llmKey").value)await adminApi("/api/admin/system/credentials",{method:"PUT",body:{llm_api_key:$("#llmKey").value}});
-      $("#readerToken").value="";$("#llmKey").value="";$("#clearReader").checked=false;App.saved();toast("设置已保存");await load();
+      $("#readerToken").value="";$("#clearReader").checked=false;App.saved();toast("设置已保存");await load();
     }else if(b.id==="saveGithub"){
       await adminApi("/api/admin/system/settings",{method:"PUT",body:{GITHUB_REPOSITORY:$("#githubRepo").value,GITHUB_REF:$("#githubRef").value}});
       if($("#githubToken").value)await adminApi("/api/admin/system/credentials",{method:"PUT",body:{github_token:$("#githubToken").value}});
       $("#githubToken").value="";candidate="";$("#installUpdate").disabled=true;$('#candidatePanel').hidden=true;toast("仓库配置已保存");await load();
-    }else if(b.id==="importNovel" || b.id==='uploadNovel'){
-
-      const upload=await encodedFile("#novelFile",16*1024*1024);
-      const file=await adminApi('/api/admin/system/books',{method:'POST',body:upload});
-      $("#novelFile").value="";App.saved();$('#bookStatus').textContent='TXT 已保存并校验，可随时从云盘读取。';await loadBooks();
-      if(b.id==='importNovel'){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:file.id,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;}
-    }else if(b.dataset.bookImport){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:b.dataset.bookImport,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;
-    }else if(b.dataset.bookPreview){const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.bookPreview}});$('#bookPreview').hidden=false;$('#bookPreview').textContent=`${r.name} · ${r.chapters} 章 · ${r.bytes} 字节\n\n${r.preview}`;
-    }else if(b.id==='refreshBooks'){await loadBooks();
-    }else if(b.id==='moreBooks'){await loadBooks(true);
     }else if(b.id==="backup" || b.id==="export"){
       await adminApi(b.id==="backup" ? "/api/admin/backup" : "/api/admin/export_save",{method:"POST"});toast("已保存到 Google Drive");await listFiles();
     }else if(b.id==="listFiles")await listFiles();

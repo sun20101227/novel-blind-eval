@@ -47,3 +47,31 @@ def save(values):
             os.replace(temp, dst)
         finally:
             temp.unlink(missing_ok=True)
+
+
+def model_secret(reference, value=None):
+    """Opaque references only; keep the legacy credential format rollback-compatible."""
+    import re
+    if not re.fullmatch(r"[a-f0-9]{32}", reference):
+        raise ValueError("模型凭据引用无效")
+    with _lock:
+        dst = path().with_name("model-credentials.json")
+        values = json.loads(dst.read_text(encoding="utf-8")) if dst.exists() else {}
+        if value is None:
+            return values.get(reference, "")
+        if not isinstance(value, str) or len(value) > 4000 or any(ord(x) < 32 for x in value):
+            raise ValueError("模型密钥格式无效")
+        values[reference] = value.strip()
+        dst.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp = dst.with_suffix(".new")
+        fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                json.dump(values, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(temp, 0o600)
+            os.replace(temp, dst)
+        finally:
+            temp.unlink(missing_ok=True)
+        return ""

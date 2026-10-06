@@ -188,6 +188,22 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("model_profiles", "test_elapsed", "REAL"),
+    ("model_groups", "endpoint_revision", "INTEGER NOT NULL DEFAULT 1"),
+    ("variants", "strategy_id", "TEXT"),
+    ("variants", "strategy_version_id", "TEXT"),
+    ("variants", "model_profile_id", "TEXT"),
+    ("variants", "model_snapshot", "TEXT DEFAULT '{}'"),
+    ("variants", "scheme_key", "TEXT"),
+    ("batches", "experiment_type", "TEXT DEFAULT 'legacy'"),
+    ("batches", "scheme_snapshots", "TEXT DEFAULT '{}'"),
+    ("jobs", "request", "TEXT DEFAULT '{}'"),
+    ("jobs", "schedule_run_id", "TEXT"),
+    ("jobs", "cancelled", "INTEGER DEFAULT 0"),
+    ("generation_runs", "snapshot", "TEXT DEFAULT '{}'"),
+    ("generation_runs", "last_job_id", "INTEGER"),
+    ("generation_runs", "error", "TEXT DEFAULT ''"),
+    ("generation_runs", "blocked_window", "TEXT DEFAULT ''"),
     ("variants", "workflow", "TEXT DEFAULT 'classic'"),
     ("issues", "batch_id", "INTEGER"),
     ("issues", "split", "TEXT DEFAULT ''"),
@@ -252,6 +268,10 @@ def connect():
 def init():
     with connect() as c:
         c.executescript(SCHEMA)
+        from . import models
+        c.executescript(models.SCHEMA)
+        from . import generation_control, schedules
+        c.executescript(generation_control.SCHEMA + schedules.SCHEMA)
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")

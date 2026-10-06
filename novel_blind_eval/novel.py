@@ -88,10 +88,10 @@ def import_book(path, n, genre="", seed=None, log=print, bible=True):
     return import_content(path.stem, path.read_bytes(), n, genre, seed, log, bible)
 
 
-def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, report=None):
+def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, report=None, indices=None, model_snapshot=None, job_id=None):
     """网页上传与云盘原文件直接在内存中导入。"""
-    if not llm.enabled():
-        raise SystemExit("导入续写情境需要大模型来概括每章剧情，请先在 .env 里配置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL")
+    if not model_snapshot and not llm.enabled():
+        raise ValueError("导入续写情境需要模型，请在系统设置 → 模型服务中选择素材处理模型")
     book = str(book)[:200]
     chs = chapters(decode(raw))
     if len(chs) < 5:
@@ -101,18 +101,30 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, rep
         done = {r["source"] for r in c.execute("SELECT source FROM premises WHERE source LIKE ?", (f"{book}#%",))}
     pool = [i for i in range(2, len(chs)) if f"{book}#{i}" not in done]   # 从第 3 章起，保证有前文
     random.Random(seed).shuffle(pool)
-    pick = sorted(pool[:n])
+    pick = sorted(set(indices) & set(pool)) if indices is not None else sorted(pool[:n])
     if report is not None:
         report.update(total=len(pick), done=0, failed=0)
     log(f"{book}：共 {len(chs)} 章，本次导入 {len(pick)} 章")
 
     def one(i):
+        from . import models, generation_control as control
         title, body = chs[i]
         # 超长的章节只取前面 CONT_MAX_CHARS 字：要点只从这部分提炼，AI 也按这部分的字数写，两边篇幅和剧情量才对得上
         body = textutil.cut(body, config.CONT_MAX_CHARS)
         context = context_before(chs, i)
-        beats = llm.extract_beats(body)
-        card = cached_bible(chs, i) if bible else ""
+        rid = hashlib.sha256(models.encode(['import', hashlib.sha256(raw).hexdigest(), i, model_snapshot, config.CONT_MAX_CHARS, config.CONTEXT_CHARS]).encode()).hexdigest()
+        v = {'_run_id': rid if job_id else None, '_job_id': job_id}
+        if job_id:
+            with db.connect() as c:
+                c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,0,?,?)', (rid, db.human_variant_id(c), rid, db.now()))
+                c.execute('UPDATE generation_runs SET last_job_id=? WHERE id=?', (job_id, rid))
+        control.context(job_id, rid if job_id else None)
+        try:
+            with models.use('analysis', model_snapshot):
+                beats = control.step(v, 'plot', lambda: llm.extract_beats(body))
+                card = control.step(v, 'context', lambda: cached_bible(chs, i)) if bible else ''
+        finally:
+            control.context()
         human = textutil.excerpt(body, config.EXCERPT_CHARS)
         n = textutil.nchars(body)
         with db.write(), db.connect() as c:
@@ -122,6 +134,8 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, rep
                             (f"《{book}》{title}（续写）", genre[:20], context, beats, f"{book}#{i}", n, card, db.now())).lastrowid
             c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
                       (pid, db.human_variant_id(c), human, body, f"导入：《{book}》{title}", n, db.now()))
+            if job_id:
+                c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid() WHERE id=?", (rid,))
         return title
 
     ok = 0

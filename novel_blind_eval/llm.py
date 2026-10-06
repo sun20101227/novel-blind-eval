@@ -51,14 +51,21 @@ class JobRunning(ValueError):
 def endpoint(variant=None):
     """用哪个模型：写法里填了模型 / 接口地址就用它的（比如自己训练的模型），没填就用 .env 里的。"""
     v = variant or {}
+    from . import models
+    resolved = models.resolve(v)
+    if resolved:
+        return resolved
     base = (v.get("base_url") or "").strip()
     return dict(base_url=base or config.LLM_BASE_URL, model=(v.get("model") or "").strip() or config.LLM_MODEL,
                 key=config.OTHER_LLM_API_KEY if base else config.LLM_API_KEY)
 
 
 def enabled(variant=None):
-    ep = endpoint(variant)
-    return bool(ep["base_url"] and ep["key"] and ep["model"])
+    try:
+        ep = endpoint(variant)
+        return bool(ep["base_url"] and ep["key"] and ep["model"])
+    except Exception:
+        return False
 
 
 def connection_error(exc):
@@ -114,7 +121,7 @@ def _response_text(response, deadline):
     return ''.join(chunks), finish, usage
 
 
-def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=4, stream=None):
+def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
     """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
     ep = ep or endpoint({"model": model} if model else None)
     body = json.dumps({"model": ep["model"], "messages": messages,
@@ -150,6 +157,45 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
             if not retry or attempt == attempts:
                 raise connection_error(e) from None
             time.sleep(min(2 ** (attempt - 1), 8))
+    raise LLMError("模型调用失败")
+
+
+def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
+    from . import models, model_transport, generation_control as control
+    ep = ep or endpoint({"model": model} if model else None)
+    if not ep.get("protocol"):
+        # Keep already-issued legacy experiments on their original wire format.
+        with models.slot():
+            control.guard()
+            return _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, min(attempts, 3), stream)
+    if ep.get("group_id"):
+        ep = models.resolve({"model_snapshot": {k:v for k,v in ep.items() if k != "key"}})
+    options = ep.get("parameters", {})
+    stream = options.get("stream", True) if stream is None else stream
+    timeout = timeout or options.get("timeout", config.LLM_TIMEOUT)
+    temperature = options.get("temperature", config.LLM_TEMPERATURE if temperature is None else temperature)
+    digest = control.request_hash(ep, messages, max_tokens, temperature, stream)
+    previous = control.previous(digest)
+    if previous:
+        _usage.last_result = previous[1]
+        return previous[0]
+    for attempt in range(min(3, max(1, attempts))):
+        with models.slot():
+            cid = control.begin(digest)
+            _usage.calls = getattr(_usage, "calls", 0) + 1
+            try:
+                result = model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
+                control.finish(cid, result)
+                _usage.tokens = getattr(_usage, "tokens", 0) + int(result.usage.get("total_tokens") or 0)
+                _usage.last_result = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id)
+                return result.text
+            except model_transport.ModelError as exc:
+                control.finish(cid, uncertain=exc.uncertain)
+                if not exc.retryable or attempt+1 >= min(3, attempts):
+                    error = LLMError(str(exc))
+                    error.uncertain = exc.uncertain
+                    raise error from None
+        time.sleep(min(2**attempt, 8))
     raise LLMError("模型调用失败")
 
 
@@ -205,6 +251,8 @@ def generate(variant, premise):
     if variant.get('workflow') == 'reviewed':
         from . import writing
         return writing.generate(variant, premise)
+    if variant.get('model_snapshot') not in (None, '', '{}'):
+        return generate_checkpointed(variant, premise)
     # 写法里能用的占位符：{banned_words} 禁用词表、{book_bible} 设定卡（没有设定卡的情境替换成空），步骤里另有 {premise}
     ph = dict(banned_words="、".join(variant["_banned"] if "_banned" in variant else textutil.load_banned(config.BANNED_WORDS_FILE)), book_bible=premise.get("bible") or "")
     block = premise_block(premise)
@@ -234,6 +282,30 @@ def generate(variant, premise):
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
+
+
+def generate_checkpointed(v, p):
+    from . import generation_control as control
+    ph = dict(premise=premise_block(p), banned_words='、'.join(v.get('_banned', [])), book_bible=p.get('bible') or '')
+    ep = v.get('_endpoint') or endpoint(v)
+    opts = dict(ep=ep, temperature=ep['parameters']['temperature'], max_tokens=ep['parameters']['max_tokens'])
+    messages = []
+    if v.get('system_prompt'):
+        messages.append(dict(role='system', content=_fill(v['system_prompt'], **ph)))
+    for i, prompt in enumerate(v.get('pre_steps') or []):
+        messages.append(dict(role='user', content=_fill(prompt, **ph)))
+        result = control.step(v, f'prepare-{i+1}', lambda: chat(messages, **opts))
+        messages.append(dict(role='assistant', content=result))
+    messages.append(dict(role='user', content=_fill(v.get('final_prefix') or '', **ph)+task_message(p)))
+    full = control.step(v, 'draft', lambda: chat(messages, **opts), textutil.clean)
+    for i, prompt in enumerate(v.get('post_steps') or []):
+        request = [dict(role='user', content=_fill(prompt, draft=full, **ph))]
+        full = control.step(v, f'revise-{i+1}', lambda: chat(request, **opts), textutil.clean)
+    minimum = max(target_chars(p)*SHORT_RATIO, min(p.get('_excerpt_chars', config.EXCERPT_CHARS), target_chars(p)*SHORT_RATIO))
+    if textutil.nchars(full) < minimum:
+        from .writing import Rejected
+        raise Rejected('正文篇幅不足，未进入阅读池；可查看步骤后重新生成')
+    return textutil.excerpt(full, p.get('_excerpt_chars', config.EXCERPT_CHARS)), full, False
 
 
 def health(c):
@@ -300,13 +372,13 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     specs = {p["id"]: (specs or {}).get(p["id"]) or spec(p) for p in prem}
     have = {p["id"]: 0 for p in prem}
     stale = 0
-    for t in c.execute("SELECT premise_id,spec,active FROM texts WHERE variant_id=? AND archived=0", (variant_id,)):
+    for t in c.execute("SELECT premise_id,spec,active,short FROM texts WHERE variant_id=? AND archived=0", (variant_id,)):
         pid = t["premise_id"]
         if pid not in specs:
             continue
         if t["spec"] != specs[pid]:
             stale += 1
-        elif t["active"]:
+        elif t["active"] and not t["short"]:
             have[pid] += 1
     items = [dict(id=p["id"], existing=have[p["id"]], spec=specs[p["id"]],
                   needed=samples if mode == "extra" else max(0, samples - have[p["id"]])) for p in prem]
@@ -333,26 +405,37 @@ def generation_record(v, p):
     if v.get('workflow') == 'reviewed':
         from .writing import VERSION
         fields['workflow'] = VERSION
-    ep = v.get("_endpoint") or endpoint(v)
-    return dict(variant=fields, model=ep["model"], base_url=ep["base_url"],
+    snap = v.get('model_snapshot')
+    if isinstance(snap, str):
+        snap = json.loads(snap or '{}')
+    ep = v.get("_endpoint") or snap or endpoint(v)
+    record = dict(variant=fields, model=ep["model"], base_url=ep["base_url"],
                 temperature=v.get("temperature", config.LLM_TEMPERATURE), premise=spec(p),
                 banned=(v["_banned"] if "_banned" in v else textutil.load_banned(config.BANNED_WORDS_FILE)) if "{banned_words}" in describe(v) else [])
+    if snap:
+        record['temperature'] = ep['parameters']['temperature']
+        record['binding'] = {k: snap.get(k) for k in ('profile_id', 'revision', 'group_id', 'protocol', 'parameters')}
+        record['workflow_version'] = 'checkpointed-v1'
+        record['excerpt_chars'] = p.get('_excerpt_chars', config.EXCERPT_CHARS)
+    return record
 
 
-def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None):
+def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
+    from .generation_control import guard
+    guard()
     with _jobs_lock:
         if config.STORAGE_BACKEND == "drive":
             from .cloud import store
             store.begin_task()
         try:
-            return _start_job(variant_id, premise_ids, samples, mode, batch_id)
+            return _start_job(variant_id, premise_ids, samples, mode, batch_id, schedule_run_id)
         except BaseException:
             if config.STORAGE_BACKEND == "drive":
                 store.end_task()
             raise
 
 
-def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None):
+def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
     """检查任务、计算缺口、作废旧文章和创建任务在同一事务内完成，重复请求不会重复调用模型。"""
     with db.write(), db.connect() as c:
         c.execute("BEGIN IMMEDIATE")
@@ -369,28 +452,38 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         if plan["total"] and not plan["configured"]:
             raise ValueError("还没有配置大模型，没法生成")
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
-        v.update(_endpoint=endpoint(v), temperature=config.LLM_TEMPERATURE, _banned=textutil.load_banned(config.BANNED_WORDS_FILE), _stream=config.LLM_STREAM)
+        ep = endpoint(v)
+        v.update(_endpoint=ep, temperature=ep.get('parameters', {}).get('temperature', config.LLM_TEMPERATURE), _banned=textutil.load_banned(config.BANNED_WORDS_FILE), _stream=ep.get('parameters', {}).get('stream', config.LLM_STREAM))
         prem = {p["id"]: dict(p) for p in c.execute("SELECT * FROM premises WHERE active=1")}
         jobs = []
         for item in plan['premises']:
             p = prem[item['id']]
             p['_target_chars'] = target_chars(p)
+            p['_excerpt_chars'] = config.EXCERPT_CHARS
             fingerprint = hashlib.sha256(json.dumps(generation_record(v, p), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
             resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='pending' ORDER BY created_at,id",
-                                    (variant_id, p['id'], fingerprint))) if mode == 'fill' and v.get('workflow') == 'reviewed' else []
+                                    (variant_id, p['id'], fingerprint))) if mode == 'fill' else []
+            if c.execute("SELECT 1 FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='uncertain'", (variant_id, p['id'], fingerprint)).fetchone():
+                raise ConfigurationChanged('上次请求结果未确认，请在任务页明确重试')
             for k in range(item['needed']):
                 run_id = None
-                if v.get('workflow') == 'reviewed':
+                if v.get('workflow') == 'reviewed' or v.get('model_snapshot') not in (None, '', '{}'):
                     run_id = resume[k]['id'] if k < len(resume) else uuid.uuid4().hex
                     c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,?,?,?)',
                               (run_id, variant_id, p['id'], fingerprint, db.now()))
+                    safe_v = {**v, '_endpoint': {key:value for key,value in ep.items() if key != 'key'}}
+                    c.execute("UPDATE generation_runs SET snapshot=? WHERE id=? AND snapshot='{}'", (json.dumps(dict(variant=safe_v,premise=p), ensure_ascii=False), run_id))
                 jobs.append((p, run_id))
         for p in plan["premises"]:
             c.execute("UPDATE texts SET archived=1, active=0 WHERE variant_id=? AND premise_id=? "
                       "AND archived=0 AND spec!=?", (variant_id, p["id"], p["spec"]))
-        cur = c.execute("INSERT INTO jobs(variant_id,status,total,created_at,updated_at) VALUES(?,?,?,?,?)",
-                        (variant_id, "running" if jobs else "finished", len(jobs), db.now(), db.now()))
+        request = dict(variant_id=variant_id, premise_ids=premise_ids, samples=samples, mode=mode, batch_id=batch_id, schedule_run_id=schedule_run_id)
+        cur = c.execute("INSERT INTO jobs(variant_id,status,total,created_at,updated_at,request,schedule_run_id) VALUES(?,?,?,?,?,?,?)",
+                        (variant_id, "running" if jobs else "finished", len(jobs), db.now(), db.now(), json.dumps(request), schedule_run_id))
         job_id = cur.lastrowid
+        for _, rid in jobs:
+            if rid:
+                c.execute('UPDATE generation_runs SET last_job_id=? WHERE id=?', (job_id, rid))
     logs.event("generation_start")
     if not jobs:
         if config.STORAGE_BACKEND == "drive":
@@ -400,16 +493,31 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
     _active_jobs.add(job_id)
 
     def one(item):
+        from . import generation_control as control
         p, run_id = item
+        control.context(job_id, run_id, schedule_run_id)
         _usage.calls = _usage.tokens = 0
         try:
-            ex, full, short = generate({**v, '_run_id': run_id, '_job_id': job_id}, p)
+            control.guard()
+            actual_v = v
+            if run_id:
+                with db.connect() as c:
+                    saved = json.loads(c.execute('SELECT snapshot FROM generation_runs WHERE id=?', (run_id,)).fetchone()[0])
+                if saved:
+                    actual_v, p = saved['variant'], saved['premise']
+                    actual_v['_endpoint'] = endpoint(actual_v)
+            ex, full, short = generate({**actual_v, '_run_id': run_id, '_job_id': job_id}, p)
             with db.write(), db.connect() as c:
                 # 生成途中情境被改过或停用时，保留结果供检查，但不能放回阅读池。
                 current = c.execute("SELECT * FROM premises WHERE id=?", (p["id"],)).fetchone()
                 outdated = not current or not current["active"] or spec(dict(current)) != spec(p)
                 current_v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
                 outdated = outdated or not current_v or current_v["status"] != "approved" or generation_record(current_v, p) != generation_record(v, p)
+                if batch_id:
+                    try:
+                        experiments.generation_request(c, batch_id, [variant_id], [p["id"]])
+                    except ValueError:
+                        outdated = True
                 c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,generation,created_at) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)",
                           (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation_record(v, p), ensure_ascii=False), db.now()))
@@ -424,8 +532,18 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             with db.write(), db.connect() as c:
                 if run_id and isinstance(e, Rejected):
                     c.execute("UPDATE generation_runs SET status='rejected' WHERE id=?", (run_id,))
+                if run_id:
+                    uncertain = getattr(e, 'uncertain', False) or '未确认' in str(e)
+                    if uncertain:
+                        c.execute("UPDATE generation_runs SET status='uncertain' WHERE id=?", (run_id,))
+                    blocked = schedule_run_id or ''
+                    if isinstance(e, control.Paused) and '取消' not in str(e):
+                        blocked = ''
+                    c.execute("UPDATE generation_runs SET error=?,blocked_window=? WHERE id=?", (str(e)[:600] if isinstance(e, (ValueError, LLMError)) else '步骤未完成', blocked, run_id))
                 c.execute("UPDATE jobs SET failed=failed+1,calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
-                          (_usage.calls, _usage.tokens, f"{str(e) if isinstance(e, Rejected) else '模型未返回正文' if isinstance(e, Blocked) else '生成失败，可补缺重试'}（错误编号 {error_id}）", db.now(), job_id))
+                          (_usage.calls, _usage.tokens, f"{str(e) if isinstance(e, (Rejected, control.Paused, LLMError)) else '模型未返回正文' if isinstance(e, Blocked) else '生成失败，可补缺重试'}（错误编号 {error_id}）", db.now(), job_id))
+        finally:
+            control.context()
 
     def run():
         stop = threading.Event()
@@ -450,6 +568,8 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 logs.event("generation_commit", error=e)
             finally:
                 _active_jobs.discard(job_id)
+                from .generation_control import clear_live
+                clear_live(job_id)
                 if config.STORAGE_BACKEND == "drive":
                     from .cloud import store
                     store.end_task()
@@ -468,7 +588,7 @@ def extract_premise(text):
     prompt = ("下面是一段小说。请用两三句话概括这段的情境：主要人物是谁、处在什么处境、这段里发生了什么。"
               "开头先注明题材和第几人称（第一人称要写出“我”是谁）。只写情境，不评价文风，不引用原文的句子，"
               "不超过120字。只输出概括本身。\n\n" + text)
-    return chat([{"role": "user", "content": prompt}], temperature=0.3).replace("\n", "")
+    return analysis_chat([{"role": "user", "content": prompt}], temperature=0.3).replace("\n", "")
 
 
 def extract_beats(chapter):
@@ -476,7 +596,7 @@ def extract_beats(chapter):
     prompt = ("下面是一部小说的某一章。请用 3-5 条简短要点概括本章发生了什么（谁、做了什么、结果），"
               "按发生顺序写，只写剧情事实，不写文风、不写评价、不引用原文句子，每条不超过 30 字。"
               "只输出要点列表，每行以“- ”开头。\n\n【章节】\n" + chapter[:8000])
-    return chat([{"role": "user", "content": prompt}], temperature=0.2).strip()
+    return analysis_chat([{"role": "user", "content": prompt}], temperature=0.2).strip()
 
 
 # 设定卡：给续写的人看的人物、关系、处境和设定。只用这一章之前的内容，不剧透
@@ -497,7 +617,7 @@ BIBLE_MERGE = ("下面是同一部小说前后几段的设定要点，按时间�
 def _card(prompt):
     """设定卡的回复：去掉客套话和 Markdown 记号，保留分行；太长就按整行截短（要求不超过 BIBLE_CHARS 字，模型常常写超）。
     不用 textutil.clean：它会把“主要人物：”这种短短的第一行当成标题删掉。"""
-    reply = re.sub(r"<think>.*?</think>", "", chat([{"role": "user", "content": prompt}], temperature=0.2), flags=re.S)
+    reply = re.sub(r"<think>.*?</think>", "", analysis_chat([{"role": "user", "content": prompt}], temperature=0.2), flags=re.S)
     lines = [re.sub(r"^#+\s*|\*\*", "", line).rstrip() for line in reply.strip().splitlines() if line.strip()]
     while lines and textutil.PREAMBLE.search(lines[0]):
         lines.pop(0)
@@ -627,7 +747,9 @@ def _quotes(items):
 
 
 def _ask_json(prompt):
-    reply = chat([{"role": "user", "content": prompt}], temperature=0.4)
+    from . import models
+    with models.use("improvement"):
+        reply = chat([{"role": "user", "content": prompt}], temperature=0.4)
     m = re.search(r"\{.*\}", reply, re.S)
     if not m:
         raise LLMError("模型没有按格式回复，请重试")
@@ -683,3 +805,11 @@ def summarize(prefs, top, bottom):
     out = {"pre_steps": [], "post_steps": [], **_variant_fields(d)}
     out.update(findings=_strs(d.get("findings")), rules=_strs(d.get("rules")))
     return out
+
+
+def analysis_chat(*args, **kwargs):
+    from . import models
+    if getattr(models._routing, 'snapshot', None):
+        return chat(*args, **kwargs)
+    with models.use('analysis'):
+        return chat(*args, **kwargs)

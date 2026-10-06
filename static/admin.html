@@ -20,7 +20,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 <body>
 <main class="wrap">
   <h1>内容管理</h1><p><a href="/experiments">管理实验批次、分组和验收报告</a></p>
-  <p><a href="/settings">系统设置：Google Drive、模型、导入、恢复与更新</a></p>
+  <p><a href="/library">导入小说与云端素材</a> · <a href="/jobs">生成任务与自动供稿</a> · <a href="/settings">系统设置：云盘、模型与更新</a></p>
   <section id="panel" hidden>
     <p class="meta" id="llmState"></p>
     <p class="meta"><a href="/update">从 GitHub 更新网站</a>：看现在的版本、检查有没有新版本</p>
@@ -41,11 +41,8 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
     <label class="f"><span>③ 写正文前的话</span><textarea id="vFin" rows="3" maxlength="1500"></textarea></label>
     <label class="f"><span>④ 写完后的修改（最多 2 步；用 {draft} 表示初稿）</span>
       <textarea class="vPost vstep" rows="3"></textarea><textarea class="vPost vstep" rows="3"></textarea></label>
-    <div class="row">
-      <label class="f"><span>模型（空着 = 用服务设置）</span><input type="text" id="vModel" maxlength="100"></label>
-      <label class="f"><span>模型接口地址（空着 = 用服务设置）</span><input type="text" id="vBase" maxlength="300" placeholder="比如 http://gpu-server:8001/v1"></label>
-    </div>
-    <p class="meta">自己训练的模型用 vLLM 起服务后，把地址和模型名填在这里。提示词全部空着时，模型收到的提问和训练时一样。</p>
+    <label class="f"><span>模型绑定（可在自动供稿中选择多个模型）</span><select id="vProfile"></select></label>
+    <p class="meta"><a href="/settings#model">系统设置 → 模型服务</a>管理地址、分组与模型目录。保持原配置会保留已固定的模型版本。</p>
   </div>
   <div class="btns"><button type="button" class="solid" id="vSave">保存</button><button type="button" class="ghost" id="vCancel">取消</button></div>
 </dialog>
@@ -53,19 +50,20 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 <script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header("");
-let tab = "variants", OV = null;
+let tab = "variants", OV = null, modelProfiles = [];
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
 let VIEW = 0;
 const aapi = api;
-const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["jobs","生成任务"],["banned","禁用词"],["export","导出 / 备份"],["logs","诊断日志"]];
+const TABS = [["variants","写法"],["prefs","读者偏好"],["texts","文章"],["add","添加真人 / 外部文章"],["premises","情境"],["banned","禁用词"],["export","导出 / 备份"],["logs","诊断日志"]];
 
 async function load(){
   const my = ++VIEW;
-  const ov = await aapi("/api/admin/overview");
+  const [ov, registry] = await Promise.all([aapi("/api/admin/overview"),aapi("/api/admin/model-groups")]);
+  modelProfiles=registry.profiles.filter(p=>p.enabled);
   if(my !== VIEW) return;
   OV = ov;
   $("#panel").hidden = false;
-  $("#llmState").textContent = OV.llm ? `大模型已配置：${OV.model}` : "大模型未配置：请打开侧栏「服务设置」填写模型地址、名称和密钥";
+  $("#llmState").textContent = OV.llm ? "模型已连接；每种评测方案固定其模型配置" : "请在系统设置 → 模型服务添加分组，并从目录选择模型";
   $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join("");
   await render();
 }
@@ -148,14 +146,15 @@ function openEditor(v, copy){
   $("#vWorkflow").value = v.workflow || 'classic';
   document.querySelectorAll(".vPre").forEach((t, i) => t.value = (v.pre_steps || [])[i] || "");
   document.querySelectorAll(".vPost").forEach((t, i) => t.value = (v.post_steps || [])[i] || "");
-  $("#vModel").value = v.model || ""; $("#vModel").placeholder = OV.model || ""; $("#vBase").value = v.base_url || "";
+  $("#vProfile").innerHTML='<option value="">保持原配置 / 仅编辑写法</option>'+modelProfiles.map(p=>`<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.model)}</option>`).join('');
+
   $("#ved").showModal();
 }
 async function saveEditor(){
   const body = {name: $("#vName").value, description: $("#vDesc").value};
   if(EDIT.kind === "prompt") Object.assign(body, {system_prompt: $("#vSys").value, final_prefix: $("#vFin").value,
     pre_steps: [...document.querySelectorAll(".vPre")].map(t => t.value), post_steps: [...document.querySelectorAll(".vPost")].map(t => t.value),
-    model: $("#vModel").value, base_url: $("#vBase").value, workflow: $('#vWorkflow').value});
+    model_profile_id: $("#vProfile").value, workflow: $('#vWorkflow').value});
   if(EDIT.id){ const r = await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body}); EDIT.id = r.id || EDIT.id; }
   else EDIT.id = (await aapi("/api/admin/variants", {method:"POST", body:{...body, kind:"prompt", parent_id:EDIT.parent}})).id;
   $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
@@ -195,7 +194,7 @@ function rPremises(){
   $("#body").innerHTML = `<div class="card"><label class="f"><span>新情境</span><textarea id="np" rows="3"></textarea></label>
       <div class="row"><label class="f"><span>题材</span><input type="text" id="ng" maxlength="20"></label></div>
       <button class="solid" id="addP">添加</button></div>` +
-    `<p class="meta">续写情境可以在<a href="/settings">系统设置</a>中上传小说并导入。</p>` +
+    `<p class="meta">续写情境可以在<a href="/library">导入小说与云端素材</a> · <a href="/jobs">生成任务与自动供稿</a> · <a href="/settings">系统设置</a>中上传小说并导入。</p>` +
     OV.premises.map(p => `<div class="card"><div class="btns"><b>#${p.id}</b><span class="pill">${esc(p.genre || "未分类")}</span>
       ${p.context ? '<span class="pill human">续写</span>' : ""}
       <span class="meta">文章 ${p.n_texts}${p.target_chars ? " · 目标字数 " + p.target_chars : ""}</span>

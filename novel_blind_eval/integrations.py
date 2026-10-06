@@ -203,6 +203,8 @@ def validate_patch(c, body):
 
 
 def save(c, body):
+    from .models import reject_legacy_edits
+    reject_legacy_edits(c, body)
     set_values(c, validate_patch(c, body))
     apply_config(c)
     return public(c)

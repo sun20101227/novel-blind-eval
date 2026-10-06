@@ -104,7 +104,7 @@ details.note[open] > summary{margin-bottom:.35rem}
 </head>
 <body>
 <main class="wrap results-page">
-  <h1>排行榜</h1>
+  <h1>排行榜</h1><label class="f"><span>评测范围</span><select id="resultScope"><option value="">公开探索榜</option></select></label><p class="meta" id="scopeNote">探索结果仅供参考。正式实验按批次分别查看，写法与模型实验不混算排名。</p>
   <nav class="jump" aria-label="跳到"><a href="#arena">擂台排名</a><a href="#single">单篇打分</a></nav>
 
   <section id="arena">
@@ -178,6 +178,8 @@ details.note[open] > summary{margin-bottom:.35rem}
 <script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 
 header("/results");
+api('/api/results/catalog').then(r=>{const selected=new URLSearchParams(location.search).get('batch_id')||'';$('#resultScope').innerHTML='<option value="">公开探索榜</option>'+r.batches.map(b=>`<option value="${b.id}" ${String(b.id)===selected?'selected':''}>${b.experiment_type==='model'?'模型实验':b.experiment_type==='prompt'?'写法实验':'历史实验'} · ${esc(b.name)}</option>`).join('');$('#resultScope').onchange=()=>App.navigate('/results'+($('#resultScope').value?'?batch_id='+$('#resultScope').value:''));}).catch(e=>toast(e.message));
+
 const fmt = (v, d = 2) => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + v.toFixed(d);
 const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
 const norm = s => String(s || "").toLowerCase();

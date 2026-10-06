@@ -75,13 +75,13 @@ function header(current){
     services:'<path d="M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
   };
-  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/experiments", "实验批次", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
+  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/workspace", "管理工作台", "admin"], ["/admin", "内容管理", "read"], ["/jobs", "生成任务", "services"], ["/experiments", "实验批次", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="sidebarNav">菜单</button>
     <div class="sidebar-nav" id="sidebarNav">
-    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}${h==='/settings'?`<a href="/integrations" data-admin-link hidden ${current==='/integrations'?'aria-current="page"':""}>${icon('services')}<span>邮件与服务</span></a>`:''}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
+    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${['/workspace','/admin','/jobs','/experiments','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
     <nav class="account-nav" id="accountNav" aria-label="账户"></nav></div>
     <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
   const batch = new URLSearchParams(location.search).get('batch_id');
@@ -104,14 +104,14 @@ function header(current){
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
     if(c.storage_backend === 'local' && user?.role === 'admin'){
       $('#localNav').hidden = false;
-      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
+      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" ${['/workspace','/admin','/jobs','/experiments','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
     }
   }).catch(() => {});
 }
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/integrations','/operations','/update','/experiments','/participate']);
+  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/integrations','/operations','/update','/experiments','/participate']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let active=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');
@@ -169,7 +169,7 @@ const App = (()=>{
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
       sessionState=await authResponse.json();
       if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
-      if(['/admin','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      if(['/admin','/workspace','/jobs','/library','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
       if(turn!==sequence)return;
       const doc=next.doc.cloneNode(true), r=root();
       const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());
