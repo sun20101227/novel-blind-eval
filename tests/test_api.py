@@ -188,6 +188,41 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(t["texts"]), 3)
         self.assertFalse(t["texts"][0]["content"].startswith("好的"))   # 客套话被清理掉
 
+    def test_3b_human_ai_arena(self):
+        """人工片段仿写单独入场，投票可揭晓，也不污染普通擂台。"""
+        c = Client(self.base)
+        del REQUESTS[:]
+        source = chapter(600)
+        s, r = c.call("POST", "/api/human-ai", {"content": source})
+        self.assertEqual(s, 200, r)
+        self.assertEqual(r["mode"], "human_ai")
+        self.assertNotEqual(r["battle"]["a"]["id"], r["battle"]["b"]["id"])
+        self.assertTrue(any("下面是一段小说" in m[-1]["content"] for m in REQUESTS))
+        self.assertTrue(any("【写作提示】" in m[-1]["content"] for m in REQUESTS))
+        with db.connect() as conn:
+            p = conn.execute("SELECT * FROM premises WHERE id=?", (r["battle"]["premise_id"],)).fetchone()
+            self.assertEqual(p["mode"], "human_ai")
+            texts = conn.execute("SELECT t.*,v.kind,v.internal FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.premise_id=?", (p["id"],)).fetchall()
+            self.assertEqual({t["kind"] for t in texts}, {"human", "prompt"})
+            self.assertEqual({t["internal"] for t in texts}, {0, 1})
+            self.assertEqual({t["content"] for t in texts} & {source}, {source})
+        age_issues(60)
+        battle = r["battle"]
+        s, vote = c.call("POST", "/api/battle", {"a": battle["a"]["id"], "b": battle["b"]["id"],
+                                                    "winner": "a", "ai_guess": "a", "seconds": 60})
+        self.assertEqual(s, 200, vote)
+        self.assertIn("reveal", vote)
+        self.assertEqual({vote["reveal"]["a"]["human"], vote["reveal"]["b"]["human"]}, {True, False})
+        s, results = c.call("GET", "/api/results")
+        self.assertEqual(s, 200)
+        self.assertNotIn("人工仿写 AI", [v["name"] for v in results["variants"]])
+        s, nxt = c.call("GET", "/api/battle")
+        self.assertEqual(s, 200)
+        if not nxt.get("done"):
+            with db.connect() as conn:
+                mode = conn.execute("SELECT mode FROM premises WHERE id=?", (nxt["battle"]["premise_id"],)).fetchone()["mode"]
+            self.assertEqual(mode, "standard")
+
     def test_4_human_text_and_results(self):
         c = Client(self.base)
         s, r = c.call("POST", "/api/admin/texts", {"content": CHAPTER, "premise_text": "测试情境", "source_note": "作者授权"}, admin=True)

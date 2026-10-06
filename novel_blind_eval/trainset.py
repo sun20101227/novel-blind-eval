@@ -171,9 +171,13 @@ def run(paths=(), max_chapters=0, beats=True, min_judges=2, margin=0.5, min_huma
     db.init()
     files = [Path(p) for p in paths] or sorted(config.RAW_DIR.glob("*.txt"))
     with db.connect() as c:
-        eval_books = {r["source"].rsplit("#", 1)[0] for r in c.execute("SELECT source FROM premises WHERE source != ''")}
+        # Reader-submitted human-vs-AI snippets are private, on-demand samples;
+        # they are not evaluation books and must not affect the training split.
+        eval_books = {r["source"].rsplit("#", 1)[0] for r in c.execute(
+            "SELECT source FROM premises WHERE source != '' AND COALESCE(mode,'standard')='standard'")}
         eval_books |= experiments.heldout_books(c)
-        premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises")}
+        premises = {r["id"]: dict(r) for r in c.execute(
+            "SELECT * FROM premises WHERE COALESCE(mode,'standard')='standard'")}
         snap = db.snapshot(c)
     try:
         db.prepare_snapshot(snap, "training")

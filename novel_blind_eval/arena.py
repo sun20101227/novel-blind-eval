@@ -188,14 +188,14 @@ def _battle_rows(c, genre=""):
          "FROM battles b JOIN texts ta ON ta.id=b.text_a JOIN texts tb ON tb.id=b.text_b "
          "JOIN variants va_ ON va_.id=ta.variant_id JOIN variants vb_ ON vb_.id=tb.variant_id "
          "LEFT JOIN premises p ON p.id=b.premise_id "
-         "WHERE " + db.pool(c, "va_") + " AND " + db.pool(c, "vb_") + " AND ta.archived=0 AND tb.archived=0"
+         "WHERE COALESCE(p.mode,'standard')='standard' AND " + db.pool(c, "va_") + " AND " + db.pool(c, "vb_") + " AND ta.archived=0 AND tb.archived=0"
          + (" AND p.genre=?" if genre else ""))
     return [dict(r) for r in c.execute(q, (genre,) if genre else ())]
 
 
 def _standings(c, genre):
     vs = {r["id"]: dict(r) for r in c.execute(
-        "SELECT id, kind, name, description, author FROM variants v WHERE " + db.pool(c))}
+        "SELECT id, kind, name, description, author FROM variants v WHERE COALESCE(v.internal,0)=0 AND " + db.pool(c))}
     rows = _battle_rows(c, genre)
     rows = [r for r in rows if r["va"] != r["vb"]]
     counted = [r for r in rows if not r["fast"]]
@@ -288,7 +288,7 @@ def quick_ratings(c):
     with _cache_lock:
         if _cache.get("\0quick", (None,))[0] == key:
             return _cache["\0quick"][1]
-    vs = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants v WHERE " + db.pool(c))}
+    vs = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants v WHERE COALESCE(v.internal,0)=0 AND " + db.pool(c))}
     human = next((i for i, k in vs.items() if k == "human"), None)
     table = tally(_games([r for r in _battle_rows(c) if not r["fast"]]))
     value = to_rating(fit_bt(table, main_group(table, set(vs), human)), human)
@@ -305,7 +305,8 @@ def pick(c, pid, last_premise=None, rng=random, allowed=None):
     """给这位读者挑下一场对战。返回 (premise_id, text_x, text_y) 或 None。"""
     texts = c.execute(
         "SELECT t.id, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
+        "JOIN premises p ON p.id=t.premise_id "
+        "WHERE t.active=1 AND t.archived=0 AND COALESCE(p.mode,'standard')='standard' AND COALESCE(v.internal,0)=0 AND " + db.pool(c) + " AND t.premise_id IS NOT NULL").fetchall()
     if allowed is not None:
         texts = [t for t in texts if t["id"] in allowed]
     mine = c.execute("SELECT text_a, text_b FROM battles WHERE participant_id=?", (pid,)).fetchall()
