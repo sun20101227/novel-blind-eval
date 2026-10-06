@@ -2,6 +2,6 @@
 <h2>导入小说</h2><p>TXT 原文件直接存入云盘，在内存中解析，不经过服务器磁盘。导入和生成会把必要的正文、前文及反馈发送给你配置的模型服务。</p>
 <label class="f"><span>小说 TXT（最大 16 MiB）</span><input type="file" id="novelFile" accept=".txt,text/plain"></label>
 <div class="settings-grid"><label class="f"><span>抽取章节数</span><input type="number" id="novelCount" min="1" max="200" value="20"></label><label class="f"><span>题材</span><input type="text" id="novelGenre" maxlength="20"></label></div>
-<button class="solid" id="uploadNovel">保存 TXT 到云盘</button><button class="ghost" id="importNovel">上传并从云盘导入</button><p id="bookStatus" role="status"></p>
+<div class="actions"><button class="solid" id="uploadNovel">保存 TXT 到云盘</button><button class="ghost" id="importNovel">上传并从云盘导入</button></div><p id="bookStatus" role="status"></p>
 <h3>已保存的云端小说</h3><button class="ghost" id="refreshBooks">刷新小说库</button><div id="cloudBooks"></div><button class="ghost" id="moreBooks" hidden>加载更多小说</button><pre id="bookPreview" class="prompt" hidden></pre><p class="meta">原文件保存在 Drive。预览和重新导入均从云盘读取，不在服务器留下 TXT。导入失败后可直接从这里重试，进度在<a href="/jobs">生成任务</a>页查看。</p>
 </section></main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/library.js"></script></body></html>

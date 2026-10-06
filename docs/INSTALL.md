@@ -1,6 +1,6 @@
 # Linux 服务器部署与网页管理
 
-当前服务器版为 **server-v2.4.0**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。模型分组、四协议与自动供稿见 [使用说明](MODEL-SERVICES.md)。
+当前服务器版为 **server-v2.5.0**。默认采用个人 Google Drive 主存储，需要 **Python 3.12+**；推荐 Ubuntu 24.04 或更新版本。首次部署准备 HTTPS、公开域名、管理口令、凭据目录和进程守护，后续业务维护通过网页完成。模型分组、四协议与自动供稿见 [使用说明](MODEL-SERVICES.md)。
 
 ## 首次安装
 
@@ -17,7 +17,7 @@ read -rsp 'GitHub 仓库读取 token：' GITHUB_TOKEN; echo
 read -rp '网站公开 HTTPS 根地址（如 https://novel.example.com）：' PUBLIC_URL
 export GITHUB_TOKEN PUBLIC_URL
 NOVEL_BLIND_EVAL_REPO=sun20101227/novel-blind-eval
-NOVEL_BLIND_EVAL_VERSION=server-v2.4.0
+NOVEL_BLIND_EVAL_VERSION=server-v2.5.0
 NOVEL_BLIND_EVAL_STAGE=$(mktemp -d)
 gh release download "$NOVEL_BLIND_EVAL_VERSION" --repo "$NOVEL_BLIND_EVAL_REPO" \
   --pattern 'novel-blind-eval-server-*.tar.gz' --pattern SHA256SUMS.txt --dir "$NOVEL_BLIND_EVAL_STAGE"
@@ -133,3 +133,11 @@ GPU 环境需在首次部署时准备 CUDA、硬件和 `train/requirements.txt`�
 「内容管理 → 导入小说与云端素材」可单独保存 TXT（最大 16 MiB），并从云盘小说库预览及再次导入。上传后的原文件直接存于 Drive，解析读取也走 Drive；无需将小说放入 Docker 卷。部署层仍须按云盘部署说明关闭请求磁盘缓冲、swap 和 core dump，才能避免操作系统或代理写出内存副本。
 
 「内容管理 → 编辑/复制写法 → 写作流程」可启用分场景审稿流程。预览确认调用量后再开始，失败后选择补缺可复用成功阶段。旧写法仍使用原流程，不会静默混合新旧实验数据。详细迁移、验收限制及降级注意事项见 [2.2.0 发布说明](releases/server-v2.2.0.md)。
+
+## 2.5 管理员 API 密钥迁移
+
+系统设置 → 访问权限可生成独立管理员 API 密钥。新安装与升级默认均未启用。它只用于 `/api/admin/...`，不替换登录密码、旧管理口令或自动上传令牌。示例及接口见 [管理员 API](ADMIN-API.md)。
+
+主机凭据目录新增 `admin-api-key.json`，仅存 SHA-256 摘要、掩码和创建时间。文件必须对服务账户可写并受限访问；Docker 部署继续持久挂载原凭据目录。它不随 Drive 数据恢复，搬迁主机时单独迁移该文件或重新生成密钥。凭据写入失败保留旧密钥；重置响应丢失可用管理员账号或旧管理口令再次重置。不要将凭据目录打进发布包或 Git。
+
+发布服务器包不等于部署完成。升级后先检查实际运行版本，再完成 Drive、SMTP 和模型的有限调用验收；本轮未替用户执行生产升级。

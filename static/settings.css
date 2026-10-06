@@ -8,9 +8,6 @@
 .settings-nav button[aria-current="page"]{color:var(--ink);border-color:var(--accent)}
 .settings-section{padding-bottom:30px}
 .settings-section:not(.settings-active){display:none}
-.section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
-.section-heading h2{margin:0 0 3px;font-size:19px}
-.section-caption{margin:0;color:var(--muted);font-size:12px}
 .connection-badge{font-size:11px;border:1px solid var(--rule);padding:4px 10px;border-radius:20px;white-space:nowrap}
 .connection-badge[data-ready="true"]::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#6b8364;margin-right:7px;vertical-align:middle}
 .storage-overview{display:grid;grid-template-columns:1fr 1fr;background:var(--sheet);border:1px solid var(--rule);border-radius:12px;padding:22px 24px;margin-bottom:18px}
@@ -39,8 +36,6 @@
 .connection-details summary span{float:right;font-weight:400;color:var(--muted);font-size:11px}
 .details-content{padding:0 0 24px}
 .details-content>.meta{font-size:12px;margin-top:0;margin-bottom:24px}
-.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:0 24px}
-.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:18px}
 .version-card{padding:22px 24px;background:var(--sheet);border:1px solid var(--rule);border-radius:12px}
 .version-summary{display:flex;align-items:center;justify-content:space-between;gap:18px}
 .version-summary>div{min-width:0}.version-summary>button{flex:none}
@@ -62,7 +57,7 @@
 .login-card .lead{font-size:12px;line-height:1.9;margin-bottom:26px}
 .login-card .solid{width:100%;margin-top:2px}.login-card label.f{font-size:12px}
 @media(max-width:600px){
- .page-heading{align-items:flex-start;margin-bottom:26px}.eyebrow{font-size:9px}.settings-nav{gap:22px;margin-bottom:25px}.settings-grid{grid-template-columns:1fr}
+ .page-heading{align-items:flex-start;margin-bottom:26px}.eyebrow{font-size:9px}.settings-nav{gap:22px;margin-bottom:25px}
  .storage-overview{padding:18px;gap:12px}.storage-overview>div+div{padding-left:16px}.storage-overview strong{font-size:15px}.storage-overview .meta{font-size:10px}
  .section-heading{align-items:flex-start}.section-heading h2{font-size:17px}.section-caption{font-size:11px}.connection-badge{font-size:10px}.mode-card{padding:17px}
  .connection-details summary span{display:none}.login-card{margin:30px auto 0;padding:26px}.page-heading>.ghost{font-size:11px;white-space:nowrap}

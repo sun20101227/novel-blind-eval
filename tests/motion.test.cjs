@@ -24,7 +24,7 @@ function fixture(){
   }
   const motion=createMotion(win,document);
   const root=element();const controller=new AbortController();const scope=motion.scope(root,controller.signal);
-  return {document,preference,animations,motion,element,scope,controller};
+  return {document,preference,animations,motion,element,scope,controller,root};
 }
 
 test('interruption settles the previous operation and starts from the displayed value',async()=>{
@@ -85,4 +85,13 @@ test('a change to reduced motion completes an in-flight modal exit',async()=>{
 test('a late callback cannot open a dialog after its page was unloaded',async()=>{
   const f=fixture(), dialog=f.element('DIALOG');f.controller.abort();
   assert.equal(await f.scope.openDialog(dialog),false);assert.equal(dialog.open,false);
+});
+
+test('a cancelled unsaved-edit guard prevents motion from closing a dialog',()=>{
+  const f=fixture();f.root.tagName='DIALOG';f.root.open=true;
+  const cancel=new Event('cancel',{cancelable:true});cancel.preventDefault();f.root.dispatchEvent(cancel);
+  assert.equal(f.root.open,true);assert.equal(f.animations.length,0);
+  f.root.getAttribute=()=> 'dialog';f.root.closest=()=>f.root;
+  const submit=new Event('submit',{cancelable:true});submit.preventDefault();f.root.dispatchEvent(submit);
+  assert.equal(f.root.open,true);assert.equal(f.animations.length,0);
 });

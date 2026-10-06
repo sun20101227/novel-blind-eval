@@ -144,7 +144,6 @@ const App = (()=>{
     }});
     lifetime.signal.addEventListener('abort',()=>{timers.forEach(id=>{clearTimeout(id);clearInterval(id);});r.querySelectorAll('dialog[open]').forEach(d=>d.close());});
     const schedule=(fn,delay,repeat)=>{const id=(repeat?window.setInterval:window.setTimeout)(()=>{if(!lifetime.signal.aborted)fn();},delay);timers.add(id);return id;};
-    activeMotion=Motion.scope(r,lifetime.signal);
     const scopedApi=async(path,opts={})=>{
       const button=opts.method&&opts.method!=='GET'&&document.activeElement?.matches('button')?document.activeElement:null;
       const busy=button?setTimeout(()=>{if(!lifetime.signal.aborted){button.classList.add('request-pending');button.setAttribute('aria-busy','true');}},250):null;
@@ -152,6 +151,11 @@ const App = (()=>{
       finally{clearTimeout(busy);button?.classList.remove('request-pending');button?.removeAttribute('aria-busy');}
     };
     on(r,'input',e=>{if(e.target.closest('[data-unsaved]'))dirty.add(e.target);});
+    const guardDialog=(e,dialog)=>{if(dialog&&[...dirty].some(el=>dialog.contains(el))&&!confirm('弹窗中有尚未保存的内容，放弃这些修改？'))e.preventDefault();};
+    on(r,'submit',e=>{if(e.target.getAttribute('method')==='dialog')guardDialog(e,e.target.closest('dialog'));});
+    on(r,'cancel',e=>guardDialog(e,e.target),{capture:true});
+    on(r,'close',e=>{if(e.target.tagName==='DIALOG')dirty.forEach(el=>{if(e.target.contains(el))dirty.delete(el);});},{capture:true});
+    activeMotion=Motion.scope(r,lifetime.signal);
     document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css'))e.dataset.pageStyle='';});
     const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
       setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),

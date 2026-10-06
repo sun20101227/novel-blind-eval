@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - name: 运行测试
         run: python -m unittest discover tests
-      - name: 检查账户表单与动效生命周期
+      - name: 检查页面鉴权、密钥、轮询和编辑保护
         run: node --test tests/*.test.cjs
       - name: 打包 Linux 服务器版
         run: python deploy/package-server.py --ref "${{ github.ref_name }}" --label "${{ github.ref_name }}"
