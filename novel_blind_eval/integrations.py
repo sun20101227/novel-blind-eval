@@ -15,7 +15,7 @@ DEFAULTS = dict(SMTP_HOST="", SMTP_PORT="587", SMTP_SECURITY="starttls", SMTP_US
                 DRIVE_CLIENT_ID="", DRIVE_CLIENT_SECRET="", DRIVE_REFRESH_TOKEN="", DRIVE_FOLDER_ID="",
                 DRIVE_ACCOUNT_EMAIL="", DRIVE_CONNECTED_AT="", DRIVE_OAUTH_STATE="", DRIVE_OAUTH_VERIFIER="",
                 DRIVE_OAUTH_REDIRECT="", DRIVE_OAUTH_EXPIRES="",
-                SITE_NAME="novel-blind-eval", ACCESS_TOKEN="", REVEAL_AFTER="10", ARENA_REVEAL="1", REVEAL_DETAIL="kind",
+                SITE_NAME="novel-blind-eval", ACCESS_TOKEN="", INVITE_REQUIRED="0", REVEAL_AFTER="10", ARENA_REVEAL="1", REVEAL_DETAIL="kind",
                 ARENA_MIN_SECONDS="20", RATE_LIMIT_PER_MIN="120", SUBMIT_LIMIT_PER_DAY="5",
                 BACKUP_EVERY_HOURS="0", BACKUP_KEEP="14", LLM_BASE_URL="", LLM_API_KEY="", LLM_MODEL="",
                 LLM_TEMPERATURE="0.9", LLM_CONCURRENCY="3", LLM_TIMEOUT="300", LLM_STREAM="1", OTHER_LLM_API_KEY="EMPTY",
@@ -27,7 +27,7 @@ SECRETS = {"SMTP_PASSWORD", "DRIVE_CLIENT_SECRET", "DRIVE_REFRESH_TOKEN", "DRIVE
 EDITABLE = {"SMTP_HOST", "SMTP_PORT", "SMTP_SECURITY", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM",
             "EMAIL_VERIFICATION_REQUIRED", "EMAIL_TEMPLATE_FORMAT", "EMAIL_TEMPLATE_SUBJECT", "EMAIL_TEMPLATE_BODY",
             "DRIVE_CLIENT_ID", "DRIVE_CLIENT_SECRET", "DRIVE_REFRESH_TOKEN", "DRIVE_FOLDER_ID",
-            "SITE_NAME", "ACCESS_TOKEN", "REVEAL_AFTER", "ARENA_REVEAL", "REVEAL_DETAIL", "ARENA_MIN_SECONDS",
+            "SITE_NAME", "ACCESS_TOKEN", "INVITE_REQUIRED", "REVEAL_AFTER", "ARENA_REVEAL", "REVEAL_DETAIL", "ARENA_MIN_SECONDS",
             "RATE_LIMIT_PER_MIN", "SUBMIT_LIMIT_PER_DAY", "BACKUP_EVERY_HOURS", "BACKUP_KEEP", "LLM_BASE_URL",
             "LLM_API_KEY", "LLM_MODEL", "LLM_TEMPERATURE", "LLM_CONCURRENCY", "LLM_TIMEOUT", "LLM_STREAM", "OTHER_LLM_API_KEY",
             "CHAPTER_CHARS", "EXCERPT_CHARS", "CONTEXT_CHARS", "CONT_MAX_CHARS",
@@ -36,7 +36,7 @@ PUBLIC = EDITABLE | {"DRIVE_REFRESH_TOKEN", "DRIVE_FOLDER_ID", "DRIVE_ACCOUNT_EM
 
 CONFIG_TYPES = {
     "EMAIL_VERIFICATION_REQUIRED": bool,
-    "SITE_NAME": str, "ACCESS_TOKEN": str, "REVEAL_AFTER": int, "ARENA_REVEAL": bool, "REVEAL_DETAIL": str,
+    "SITE_NAME": str, "ACCESS_TOKEN": str, "INVITE_REQUIRED": bool, "REVEAL_AFTER": int, "ARENA_REVEAL": bool, "REVEAL_DETAIL": str,
     "ARENA_MIN_SECONDS": int, "RATE_LIMIT_PER_MIN": int, "SUBMIT_LIMIT_PER_DAY": int,
     "BACKUP_EVERY_HOURS": float, "BACKUP_KEEP": int, "LLM_BASE_URL": str, "LLM_API_KEY": str,
     "LLM_MODEL": str, "LLM_TEMPERATURE": float, "LLM_CONCURRENCY": int, "LLM_TIMEOUT": int, "LLM_STREAM": bool,
@@ -69,13 +69,19 @@ def settings(c=None):
             if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='integration_settings'").fetchone():
                 return values
             return settings(conn)
-    values.update({r["key"]: r["value"] for r in c.execute("SELECT * FROM integration_settings") if r["key"] in DEFAULTS})
+    stored = {r["key"]: r["value"] for r in c.execute("SELECT * FROM integration_settings") if r["key"] in DEFAULTS}
+    values.update(stored)
     if config.STORAGE_BACKEND == "drive":
         from . import credentials, cloud
-        values.update({k: str(int(v)) if isinstance(v, bool) else str(v) for k, v in json.loads(db.get_meta(c, "web_settings") or "{}").items() if k in DEFAULTS})
+        stored.update({k: str(int(v)) if isinstance(v, bool) else str(v) for k, v in json.loads(db.get_meta(c, "web_settings") or "{}").items() if k in DEFAULTS})
+        values.update(stored)
         for key, secret in CREDENTIAL_KEYS.items():
             values[key] = credentials.get(secret, values[key])
         values["BACKUP_EVERY_HOURS"] = "0"
+    # Missing legacy Drive policy always stays closed, including sites without
+    # a token. Only an explicit admin opt-out may make registration public.
+    if "INVITE_REQUIRED" not in stored:
+        values["INVITE_REQUIRED"] = os.environ.get("INVITE_REQUIRED", "1" if config.STORAGE_BACKEND == "drive" or values["ACCESS_TOKEN"] else "0")
     return values
 
 
