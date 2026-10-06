@@ -252,6 +252,14 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return self.token_admin() or bool(self._user and self._user["role"] == "admin")
 
+    def is_super_admin(self):
+        """Only the real, enabled ``admin`` session may change production prompts."""
+        user = dict(self._user) if self._user else None
+        return bool(user and not self.token_admin() and not getattr(self, '_user_api', False)
+                    and not user.get('maintenance') and user.get('username') == 'admin'
+                    and user.get('role') == 'admin' and not user.get('disabled')
+                    and not user.get('must_change_password'))
+
     def session_cookie(self, value):
         secure = "; Secure" if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https" else ""
         self._set_cookie = f"novel-blind-eval_session={value}; Path=/; Max-Age={2592000 if value else 0}; HttpOnly; SameSite=Lax{secure}"
@@ -492,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                })
+                } or path.startswith("/api/admin/evolution/"))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -1146,6 +1154,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, c, method, parts, q):
         from . import management
+        if parts and parts[0] == "evolution":
+            # API keys and other admins can inspect but cannot approve or publish.
+            if method != "GET":
+                need(self.is_super_admin(), "只有已登录的主管理员 admin 可以执行提示词演进操作", 403)
+            from . import evolution
+            body = self.body() if method in ("POST", "PUT", "DELETE") else {}
+            try:
+                return evolution.handle(c, method, parts[1:], dict(self._user) if self._user else None, body, Deferred)
+            except (ValueError, RuntimeError) as e:
+                raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
             return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
         from . import model_diagnostics
