@@ -58,6 +58,9 @@ class DownloadTest(unittest.TestCase):
                 self.submit(books=books)
         with self.assertRaises(server.ApiError):
             downloads.submit(dict(books=[dict(url='https://books.example/1')], rights_confirmed=False))
+        with self.assertRaises(server.ApiError):
+            downloads.submit(dict(books=[dict(url='https://books.example/1')], rights_confirmed=True,
+                                  processing_confirmed=False))
         self.assertEqual(downloads.listing()['items'], [])
 
     def test_cancel_retry_and_queue_limit(self):

@@ -33,7 +33,7 @@
    上游 v1.11.0 Release 与同版本号的 main 源码接口不完全一致，不能随意换成 Release JAR。
 
 3. 在平台连接 Drive 后，进入“批量下载”，点击“检查采集服务”。页面显示连通状态与允许域名。
-4. 每行粘贴一条书籍详情页链接，或 `书名 | https://域名/书籍详情页`。勾选下载与使用授权后提交。
+4. 每行粘贴一条书籍详情页链接，或 `书名 | https://域名/书籍详情页`。勾选下载保存授权和盲评/模型处理授权后提交；书源可访问不代表获得转载、训练或公开评测许可。
 5. 等到“已存云盘”，先预览。点击“设置导入参数”进入小说库（`/library`），填写抽取章节数及题材，再确认调用模型导入。
    跳转和预览不会调用模型；后续导入进度在“生成任务”（`/jobs`）中查看。
 
@@ -74,7 +74,7 @@
 |---|---|
 | `GET /api/admin/system/downloads` | 配置状态、计数与最近任务（不返回令牌） |
 | `POST /api/admin/system/downloads/check` | 连接检查和域名白名单 |
-| `POST /api/admin/system/downloads` | `{ "books": [{ "url": "https://...", "title": "可选" }], "rights_confirmed": true }` |
+| `POST /api/admin/system/downloads` | `{ "books": [{ "url": "https://...", "title": "可选" }], "rights_confirmed": true, "processing_confirmed": true }`；`processing_confirmed` 为兼容旧客户端的可选强化确认 |
 | `POST /api/admin/system/downloads/{id}/retry` | 失败/中断/已取消任务重新排队 |
 | `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |
 

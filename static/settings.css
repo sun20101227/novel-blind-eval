@@ -71,6 +71,7 @@
 .download-flow li{padding:14px 12px;border-bottom:2px solid var(--rule)}
 .download-setup{padding:18px 20px;border:1px solid var(--rule);border-radius:10px;margin-bottom:24px;font-size:12px;overflow-wrap:anywhere}
 .download-setup details{margin-top:14px}.download-setup summary{cursor:pointer}.download-setup p{line-height:1.8}
+.download-compliance{padding:17px 20px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--rule));border-radius:10px;background:color-mix(in srgb,var(--accent) 5%,transparent);margin:18px 0 20px}.download-compliance h3{margin:0 0 7px;font-size:13px}.download-compliance p{font-size:12px;line-height:1.8;margin:0;color:var(--muted)}.download-compliance .download-check:last-child{margin-bottom:0}
 .download-form textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:150px;font-family:var(--mono);font-size:13px;line-height:1.8}
 .download-check{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.8;margin:14px 0 20px}.download-check input{flex:none;width:16px;height:16px;margin-top:3px}
 .download-actions{display:flex;gap:10px;flex-wrap:wrap}.download-task{border:1px solid var(--rule);border-radius:10px;padding:18px 20px;margin:12px 0;font-size:13px;overflow-wrap:anywhere}

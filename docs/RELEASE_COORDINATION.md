@@ -27,6 +27,7 @@
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
+| codex/fanqie-compliance-ui | 下载页增加下载保存授权与盲评/模型处理授权双重确认，提交按钮在两项确认前禁用；接口兼容旧 `rights_confirmed`，新增可选 `processing_confirmed` 校验；补充下载文档与回归 | `test_downloads.py` 8/8；`test_collector.py` 4/4；`test_fanqie_bridge.py` 6/6；Node `--check static/settings.js`、Python 语法与 `git diff --check` 通过；Playwright UI 未运行（环境无 `playwright`） | Codex |
 
 
 ## 已合并功能记录

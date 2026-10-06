@@ -104,6 +104,8 @@ def normalize_url(value):
 
 def submit(body):
     require(isinstance(body, dict) and body.get('rights_confirmed') is True, '请确认你有权下载和使用这些作品')
+    if 'processing_confirmed' in body:
+        require(body['processing_confirmed'] is True, '请确认你有权将作品用于盲评、模型处理或训练导出')
     values = body.get('books')
     require(isinstance(values, list) and 1 <= len(values) <= MAX_BATCH, f'每批提交 1–{MAX_BATCH} 本小说')
     connection()

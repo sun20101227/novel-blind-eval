@@ -45,10 +45,15 @@ const downloadRoot='/api/admin/system/downloads';
 const downloadLabels={queued:'等待下载',running:'正在采集',saved:'已存云盘',failed:'下载失败',interrupted:'已中断',cancelled:'已取消'};
 let downloadsConfigured=false, downloadSignature='', downloadChecked=false;
 function loadDownloads(){return downloadPoll.refresh();}
+function downloadConsentsReady(){return $('#downloadRights')?.checked===true && $('#downloadProcessing')?.checked===true;}
+function updateDownloadSubmitState(){
+  const disabled=!downloadsConfigured || !downloadConsentsReady();
+  if($('#downloadSubmit'))$('#downloadSubmit').disabled=disabled;
+}
 async function loadDownloadStatus(){
     const r=await adminApi(downloadRoot);
     downloadsConfigured=r.configured;
-    $('#downloadSubmit').disabled=!r.configured;
+    updateDownloadSubmitState();
     if(!downloadChecked){
       $('#downloadBadge').textContent=r.configured?'已配置 · 待检测':'未配置';
       $('#downloadConnection').textContent=r.configured?'已配置采集服务。点击“检查采集服务”查看连通性和允许的域名。':'尚未配置采集服务。请按部署说明完成配置，现有 TXT 上传功能仍可使用。';
@@ -70,10 +75,11 @@ async function downloadClick(b){
       const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');
       if(!$('#downloadRights').checked)throw new Error('请先确认下载与使用授权');
+      if(!$('#downloadProcessing').checked)throw new Error('请确认有权将作品用于盲评、模型处理或训练导出');
       const books=lines.map(line=>{const i=line.indexOf('|');return i<0?{url:line}:{title:line.slice(0,i).trim(),url:line.slice(i+1).trim()};});
-      const r=await adminApi(downloadRoot,{method:'POST',body:{books,rights_confirmed:true}});
+      const r=await adminApi(downloadRoot,{method:'POST',body:{books,rights_confirmed:true,processing_confirmed:true}});
       $('#downloadNotice').textContent=`新增 ${r.items.filter(x=>!x.existing).length} 个任务，${r.items.filter(x=>x.existing).length} 个链接已有记录（失败任务请点击重新下载）。`;
-      $('#downloadUrls').value='';$('#downloadRights').checked=false;App.saved($('.download-form'));await loadDownloads();
+      $('#downloadUrls').value='';$('#downloadRights').checked=false;$('#downloadProcessing').checked=false;App.saved($('.download-form'));updateDownloadSubmitState();await loadDownloads();
     }else if(b.dataset.downloadAction){
       await adminApi(downloadRoot+'/'+b.dataset.id+'/'+b.dataset.downloadAction,{method:'POST'});await loadDownloads();
     }else if(b.dataset.downloadPreview){
@@ -84,12 +90,13 @@ async function downloadClick(b){
       await App.navigate('/library?import_file='+encodeURIComponent(b.dataset.downloadImport));
     }else if(b.id==='downloadRefresh'){await loadDownloads();}
   }catch(e){$('#downloadNotice').textContent=e.message;}
-  finally{b.disabled=b.id==='downloadSubmit'&&!downloadsConfigured;}
+  finally{if(b.id==='downloadSubmit')updateDownloadSubmitState();}
 }
 const downloadPoll=poll(loadDownloadStatus,{paused:()=>$('.settings-active')?.dataset.panel!=='downloads'||$('#panel').hidden,
   onState:s=>{if(s.error)$('#downloadNotice').textContent=s.error.message+' · 将稍后重新获取任务状态';}});
 
 on(window,'hashchange',()=>showSection(location.hash.slice(1)));
+['downloadRights','downloadProcessing'].forEach(id=>on($('#'+id),'change',updateDownloadSubmitState));
 
 function renderUpdates(u){
   const sha=/^[a-f0-9]{40}$/.test(u.current || '') ? u.current : '';
