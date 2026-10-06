@@ -20,6 +20,7 @@
 | codex/sidebar-arena-review | 第一阶段合并候选：基于 2.6.4 主线整合截图分支 a1712b2；修复 Enter 抢占跳过/模式按钮、补充跳过菜单焦点与方向键、收起侧栏首页名称，隔离底栏 actions 样式；未扩展书库及后端，版本文件不变 | Node 全量 54 通过；Python 人工 AI 7、静态资源 5 通过；diff-check 通过；本次未重做浏览器视觉验收 | Codex |
 | codex/human-ai-library-arena | 第二阶段：擂台先选模式；人工 AI 保留粘贴并支持从本人上传书库选择章节/片段，按账号权限读取且不自动发送整书；移除擂台昵称提交，使用 session.username；投票后说明私人保存范围和公开自动迭代入口；私人下一版暂未实现并有专题文档 | Node 人工 AI 6 通过；Python 语法检查和 diff-check 通过；待总控合并后跑全量 | Codex |
 | codex/web-interaction-performance | 模型服务设置分步目录/测试/默认用途、自动导入与补缺预览确认、任务启动预览、设置页懒加载、跨页脚本预取与公共动效限流；未修改版本文件、Release、标签或 arena.html | Node 全量 60 通过；Python 全量 368 通过、1 个 Windows 跳过，新增主线用户名专项 8 通过；全部脚本语法检查和 diff --check 通过 | Codex |
+| claude/sidebar-nav-polish | 6fdf5fe：侧栏每个入口独立图标（收起后可辨认）；「管理」分组标题仅管理员可见，「关于项目」固定在底部，「我的上传」移入主导航；桌面条目加密、860px 以下高度隐藏标语，1280×800 管理员入口不再滚动；账户区改为头像+用户名与图标退出，收起时仍可用；收起时悬停/聚焦即时提示；手机菜单加遮罩、锁定背景滚动、点外部关闭、按钮显示「关闭」。仅改 static/app.js 的 header() 与 app.css 侧栏样式，已适配主线用户名统一（needs_username 显示待设置用户名）；未动擂台页和版本文件 | Node 全量 60 通过；diff --check 通过；本地演示服务器 1280×800 展开/收起与 375px 手机菜单人工验收 | Claude |
 
 ## 已合并功能记录
 

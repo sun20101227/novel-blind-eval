@@ -110,13 +110,19 @@ body{padding-left:232px}
 .sidebar-toggle svg{width:14px;height:14px;transition:rotate 200ms var(--motion-ease)}
 .sidebar-toggle:hover{color:var(--ink);border-color:var(--muted)}
 .nav a span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav.nav-end{flex:none;overflow:visible;margin-top:6px}
+.rail-tip{position:fixed;z-index:40;transform:translateY(-50%);background:var(--ink);color:var(--paper);font-size:12px;line-height:1.5;padding:4px 9px;border-radius:6px;white-space:nowrap;pointer-events:none;box-shadow:0 4px 14px #0000001f}
+/* 笔记本屏幕（约 800px 高）上管理员的全部入口不用滚动也能放下 */
+@media(min-width:1001px){.nav{gap:2px}.nav a{min-height:36px;padding:7px 13px}}
 @media(min-width:1001px){
  html.sidebar-anim body,html.sidebar-anim .top,html.sidebar-anim body .bar{transition:padding-left 200ms var(--motion-ease),width 200ms var(--motion-ease),left 200ms var(--motion-ease)}
  html.sidebar-collapsed body{padding-left:64px}
  html.sidebar-collapsed .top{width:64px}
  html.sidebar-collapsed .top .in{padding:26px 10px 18px}
  html.sidebar-collapsed .brand{justify-content:center;margin-bottom:25px}
- html.sidebar-collapsed .brand span,html.sidebar-collapsed .nav a span,html.sidebar-collapsed .workspace-label,html.sidebar-collapsed .account-nav,html.sidebar-collapsed .sidebar-foot{display:none}
+ html.sidebar-collapsed .brand span,html.sidebar-collapsed .nav a span,html.sidebar-collapsed .workspace-label,html.sidebar-collapsed .account-text,html.sidebar-collapsed .account-logout span,html.sidebar-collapsed .sidebar-foot{display:none}
+ html.sidebar-collapsed .account-nav{flex-direction:column;align-items:stretch;padding:10px 0 0;gap:2px}
+ html.sidebar-collapsed .account-link,html.sidebar-collapsed .account-logout{justify-content:center;padding:7px 0}
  html.sidebar-collapsed .nav-label{font-size:0;padding:0;margin:12px 8px;border-top:1px solid var(--rule)}
  html.sidebar-collapsed .nav a{justify-content:center;padding:8px 0}
  html.sidebar-collapsed .sidebar-toggle svg{rotate:180deg}
@@ -175,18 +181,28 @@ html[data-input=keyboard] button:active{transform:none}html[data-input=keyboard]
  .sidebar-toggle{display:none}
  .menu-toggle{display:block;flex:none;margin-left:auto;border:1px solid var(--rule);background:transparent;border-radius:8px;padding:5px 11px;font-size:13px}
  .sidebar-nav{display:none;position:absolute;left:0;right:0;top:100%;padding:10px 20px 20px;background:var(--sidebar);border-bottom:1px solid var(--rule);max-height:calc(100vh - 64px);max-height:calc(100dvh - 64px);overflow-y:auto;overscroll-behavior:contain}
+ .top.menu-open::before{content:"";position:fixed;inset:64px 0 0;background:rgb(0 0 0 / .28);animation:menu-fade var(--motion-open) var(--motion-ease)}
+ html:has(.top.menu-open){overflow:hidden}
  .top.menu-open .sidebar-nav{display:flex}.nav{flex:none;overflow:visible}.nav-label{padding-top:12px}.wrap{padding:32px 24px 48px}body .bar{left:0}.skip-link{left:12px}
 }
-@media(min-width:1001px) and (max-height:660px){.sidebar-foot{display:none}.top .in{padding-top:18px}.workspace-label{margin-bottom:16px}}
+@keyframes menu-fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){.top.menu-open::before{animation:none}}
+@media(min-width:1001px) and (max-height:860px){.sidebar-foot{display:none}}
+@media(min-width:1001px) and (max-height:660px){.top .in{padding-top:18px}.workspace-label{margin-bottom:16px}}
 @media(max-width:600px){.wrap{padding:26px 20px 42px}h1{font-size:29px}.card{padding:20px}body .arena{padding:20px 16px 220px}body .bar{padding:10px 16px}body .text{padding:20px}.row{grid-template-columns:1fr}}
 
 .eyebrow{font-size:.7rem; letter-spacing:.16em; color:var(--muted); font-weight:600; margin:1rem 0}
-.account-nav{display:flex;align-items:center;flex:none;gap:10px;font-size:12px;margin-top:14px;padding:14px 12px;border-top:1px solid var(--rule)}
-.account-nav a{flex:1;min-width:0;color:var(--ink);text-decoration:none;padding:4px 0}
+.account-nav{display:flex;align-items:center;flex:none;gap:4px;font-size:12px;margin-top:10px;padding:10px 0 0;border-top:1px solid var(--rule)}
+.account-link{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:6px 9px;border-radius:8px;color:var(--ink);text-decoration:none;line-height:1.4}
+.account-link svg,.account-logout svg{width:17px;height:17px;stroke-width:1.6;flex:none;color:var(--muted)}
+.avatar{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--sheet);font-size:12px;font-weight:600}
+.account-text{display:block;min-width:0}
 .account-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .account-caption{display:block;color:var(--muted);font-size:10px}
-.account-nav .link{flex:none;text-align:right;padding:8px 0;font-size:11px;text-decoration:none}
-.account-nav a[aria-current="page"]{color:var(--accent)}
+.account-logout{flex:none;display:flex;align-items:center;gap:5px;border:0;background:transparent;color:var(--muted);font-size:11px;padding:8px 9px;border-radius:8px}
+.account-nav a[aria-current="page"]{background:var(--sheet)}
+.account-nav a[aria-current="page"] .account-caption{color:var(--accent)}
+@media(hover:hover){.account-link:hover,.account-logout:hover{background:color-mix(in srgb,var(--ink) 5%,transparent);color:var(--ink)}}
 .wide{width:100%}
 .form-message{padding:.65rem .8rem; background:var(--paper); border-radius:8px; font-size:.87rem}
 .auth-layout{min-height:100dvh; display:grid; grid-template-columns:1fr 1fr; max-width:1180px; margin:auto; padding:3rem; align-items:center; gap:5rem}

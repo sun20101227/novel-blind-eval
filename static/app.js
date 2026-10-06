@@ -209,20 +209,32 @@ function header(current){
     read:'<path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15"/>',
     results:'<path d="M5 20V12h4v8M10 20V5h4v15M15 20V9h4v11"/>',
     submit:'<path d="m5 16-1 4 4-1L20 7l-3-3ZM14 7l3 3"/>',
-    admin:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/>',
+    uploads:'<path d="M12 15V4M7 9l5-5 5 5M4 15v4h16v-4"/>',
+    workspace:'<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    content:'<path d="m12 4 8 4-8 4-8-4Z"/><path d="m4 12 8 4 8-4M4 16l8 4 8-4"/>',
+    jobs:'<path d="m12 4 1.8 4.2L18 10l-4.2 1.8L12 16l-1.8-4.2L6 10l4.2-1.8Z"/><path d="M18 15v4M16 17h4"/>',
+    experiments:'<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9"/>',
+    automation:'<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
     settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
-    services:'<path d="M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3"/>',
-    about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
+    operations:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z"/>',
+    update:'<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>',
+    about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
+    login:'<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l4 4-4 4M14 12H4"/>',
+    logout:'<path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M15 8l4 4-4 4M19 12H9"/>'
   };
-  const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/workspace", "管理工作台", "admin"], ["/admin", "内容管理", "read"], ["/jobs", "生成任务", "services"], ["/experiments", "实验批次", "admin"], ["/automation", "文本学习", "services"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
+  // 每个入口一个独立图标：侧栏收起后只剩图标，重复的图标就分不清了
+  const readerLinks = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/uploads", "我的上传", "uploads", "user"]];
+  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/automation", "文本学习", "automation"], ["/settings", "系统设置", "settings"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
+  const link = ([h,l,i,gate]) => `<a href="${h}" aria-label="${l}" ${gate?`data-${gate}-link hidden`:''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`;
   const el = document.createElement("header"); el.className = "top";
   el.innerHTML = `<div class="in"><a class="brand" href="/" aria-label="擂台首页">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="sidebarNav">菜单</button>
     <div class="sidebar-nav" id="sidebarNav">
-    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" title="${l}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
+    <nav class="nav" id="mainNav" aria-label="主导航">${readerLinks.map(link).join("")}<div class="nav-label" data-admin-link hidden>管理</div>${adminLinks.map(([h,l,i]) => link([h,l,i,"admin"])).join("")}<div id="localNav" hidden></div></nav>
+    <nav class="nav nav-end" aria-label="其他">${link(["/about", "关于项目", "about"])}</nav>
     <nav class="account-nav" id="accountNav" aria-label="账户"></nav></div>
-    <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
+    <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span></div></div>`;
   const fold=document.createElement("button"), foldKey="novel-blind-eval_sidebar";
   fold.type="button";fold.className="sidebar-toggle";fold.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>';
   const setFold=collapsed=>{document.documentElement.classList.toggle("sidebar-collapsed",collapsed);fold.setAttribute("aria-expanded",String(!collapsed));fold.title=collapsed?"展开侧边栏":"收起侧边栏";fold.setAttribute("aria-label",fold.title);};
@@ -235,20 +247,37 @@ function header(current){
   if(main){main.id ||= "mainContent";const skip=document.createElement("a");skip.className="skip-link";skip.href="#"+main.id;skip.textContent="跳到主要内容";document.body.prepend(skip);}
   const toggle=el.querySelector(".menu-toggle");
   toggle.addEventListener("click",()=>Motion.menu(el,toggle.getAttribute("aria-expanded")!=="true"));
-  matchMedia('(max-width:1000px)').addEventListener('change',()=>Motion.resetMenu(el));
+  new MutationObserver(()=>{toggle.textContent=toggle.getAttribute("aria-expanded")==="true"?"关闭":"菜单";}).observe(toggle,{attributes:true,attributeFilter:["aria-expanded"]});
+  // 点菜单外（包括遮罩，遮罩是 header 的伪元素，点中时 target 就是 header 本身）收起手机菜单
+  document.addEventListener("click",e=>{if(el.classList.contains("menu-open") && (e.target===el || !el.contains(e.target)))Motion.menu(el,false);});
+  const narrow=matchMedia('(max-width:1000px)');
+  narrow.addEventListener('change',()=>Motion.resetMenu(el));
   el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){Motion.menu(el,false);toggle.focus();}});
+  // 收起成图标栏时，悬停或键盘聚焦立刻显示名称（原生 title 要等一秒左右）
+  const tip=document.createElement("div");tip.className="rail-tip";tip.hidden=true;tip.setAttribute("aria-hidden","true");document.body.append(tip);
+  const hideTip=()=>{tip.hidden=true;};
+  const showTip=e=>{
+    const t=e.target.closest?.(".in a[aria-label], .in button[aria-label]");
+    if(!t || !document.documentElement.classList.contains("sidebar-collapsed") || narrow.matches)return hideTip();
+    const r=t.getBoundingClientRect();tip.textContent=t.getAttribute("aria-label");
+    tip.style.top=(r.top+r.height/2)+"px";tip.style.left=(r.right+10)+"px";tip.hidden=false;
+  };
+  el.addEventListener("mouseover",showTip);el.addEventListener("focusin",showTip);
+  el.addEventListener("mouseleave",hideTip);el.addEventListener("focusout",hideTip);el.addEventListener("scroll",hideTip,true);fold.addEventListener("click",hideTip);
   const configReady = api("/api/config");
   configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   updateHeaderSession=()=>{const {user}=sessionState;
     el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = user?.role !== 'admin');
-    $('#accountNav').innerHTML = user ? `<a href="/uploads" ${current==='/uploads'?'aria-current="page"':''}>我的上传</a><a href="/account" ${current==='/account'?'aria-current="page"':''}><span class="account-name">${esc(user.needs_username?'待设置用户名':user.username)}</span><span class="account-caption">${user.needs_username?'请补设用户名':'账户设置'}</span></a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
+    el.querySelectorAll('[data-user-link]').forEach(a => a.hidden = !user);
+    const pending = user?.needs_username, name = pending ? '待设置用户名' : user?.username || '', caption = pending ? '请补设用户名' : '账户设置';
+    $('#accountNav').innerHTML = user ? `<a class="account-link" href="/account" aria-label="${caption}（${esc(name)}）" ${current==='/account'?'aria-current="page"':''}><span class="avatar" aria-hidden="true">${esc(pending ? "?" : ([...name][0] || "?").toUpperCase())}</span><span class="account-text"><span class="account-name">${esc(name)}</span><span class="account-caption">${caption}</span></span></a><button class="account-logout" id="logoutBtn" aria-label="退出登录">${icon("logout")}<span>退出</span></button>` : `<a class="account-link" href="/login" aria-label="登录 / 注册">${icon("login")}<span class="account-text">登录 / 注册</span></a>`;
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
   };
   sessionReady.then(updateHeaderSession).catch(()=>{});
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
     if(c.storage_backend === 'local' && user?.role === 'admin'){
       $('#localNav').hidden = false;
-      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" title="${l}" ${['/workspace','/admin','/jobs','/experiments','/automation','/settings'].includes(h)?'data-admin-link hidden':''} ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
+      $('#localNav').innerHTML = [['/operations','云端运维','operations'],['/update','版本更新','update']].map(link).join('');
     }
   }).catch(() => {});
 }
