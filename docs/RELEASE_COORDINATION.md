@@ -13,6 +13,7 @@
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
 | codex/server-v2.5.003-network | 云端 checkpoint 抢占修复、网络并发测试 | 待总控验证 | Codex |
+| codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |
 
 ## 发版记录
 
