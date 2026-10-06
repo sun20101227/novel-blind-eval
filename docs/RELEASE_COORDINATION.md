@@ -4,8 +4,8 @@
 
 ## 当前版本
 
-- 数字最大远端标签：`server-v2.6.4`（a000185）。本次待发布补丁为 `2.6.6`。`server-v2.6.5` 标签已保留但未生成 Release。
-- GitHub 当前 Latest 发布包：[`server-v2.6.4`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.4)，服务器归档和 SHA256SUMS 已发布。
+- 数字最大远端标签：`server-v2.6.6`（09d77bb）。当前发布版本为 `2.6.6`。`server-v2.6.5` 标签保留但未生成 Release。
+- GitHub 当前 Latest 发布包：[`server-v2.6.6`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.6)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37502335382](https://github.com/sun20101227/novel-blind-eval/actions/runs/37502335382) 全部通过。
 - 2.6.5 发布前本地验证：Python 377 项通过、1 项 Windows 符号链接用例跳过；Node 60 项通过；语法检查和 diff-check 通过。
 - `server-v2.6.1` 的发布任务失败，未生成 Release；保留原标签，不移动、不删除。
 - 注意：`server-v2.5.003` 是在 2.6.0 之后误编的号，已被 2.6.1 包含。不要再以 2.5.x 为基准计算版本。
@@ -43,7 +43,7 @@
 | 2.6.3 | d6c89e2 | 总控发布：云盘上传期间只读响应、并发队列与恢复边界；人工 AI 擂台及私有样本隔离；包含 2.6.2 管理员维护能力 | 2026-10-06 |
 | 2.6.4 | a000185 | codex/web-loading-performance、codex/novel-blind-eval-cloud-ui、codex/high-load-runtime、codex/recovery-diagnostics；跨页登录、故障账户、加载优化、有界运行时、救援与恢复日志 | 2026-10-06 |
 | 2.6.5 | 4de587e | 已推送标签但 Linux 发布流水线两次因自动生成清理竞态失败，未生成 GitHub Release；标签保留不移动 | 2026-10-07 |
-| 2.6.6 | 待发布 | 自动生成清理竞态修复；等待 Drive 与后台池全部释放后再重连 | 2026-10-07 |
+| 2.6.6 | 7aaa873 | 自动生成清理竞态修复；等待 Drive 与后台池全部释放后再重连；Linux 归档、无凭据启动校验、校验文件和 GitHub Release 全部通过 | 2026-10-07 |
 
 
 ## 2.6.4 功能交付记录
