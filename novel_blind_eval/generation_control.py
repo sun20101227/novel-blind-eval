@@ -5,7 +5,7 @@ import threading
 import time
 import uuid
 
-from . import db, models
+from . import db, models, diagnostics, logs
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS model_calls(
@@ -93,6 +93,7 @@ def begin(digest):
         cid = uuid.uuid4().hex
         c.execute("INSERT INTO model_calls(id,run_id,request_hash,job_id,window_id,status,stage,created_at) VALUES(?,?,?,?,?,'sending',?,?)",
                   (cid, rid, digest, local.job_id, wid, getattr(local, 'stage', ''), db.now()))
+        logs.event('model.start', job_id=local.job_id, stage=getattr(local, 'stage', ''))
         return cid
 
 
@@ -101,9 +102,15 @@ def finish(cid, result=None, *, uncertain=False, error=None):
         return
     metadata = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id, elapsed=result.elapsed) if result else {}
     if error:
-        message = str(error)
-        category = 'uncertain' if uncertain else 'truncated' if '上限' in message or '未完成' in message else 'blocked' if '拦截' in message else 'empty' if '未返回正文' in message else 'failed'
-        metadata = dict(category=category, error=message, code=error.code)
+        category = diagnostics.category(error, uncertain=uncertain)
+        code = diagnostics.status_code(getattr(error, 'code', None))
+        number = logs.event('model.finish', error=error, status=code, category=category,
+                            job_id=getattr(local, 'job_id', None), stage=getattr(local, 'stage', ''))
+        metadata = dict(category=category, error=diagnostics.CATALOG[category][0], code=code, error_id=number)
+    else:
+        logs.event('model.finish', elapsed=result.elapsed if result else None,
+                   job_id=getattr(local, 'job_id', None), stage=getattr(local, 'stage', ''),
+                   model=result.model if result else None)
     with db.write(), db.connect() as c:
         c.execute("UPDATE model_calls SET status=?,result=?,metadata=? WHERE id=?",
                   ("succeeded" if result else "uncertain" if uncertain else "failed", result.text if result else "", models.encode(metadata), cid))
@@ -193,7 +200,8 @@ def retry(job_id):
 
 
 def cancel(job_id):
-    with db.write(), db.connect() as c:
+    from . import llm
+    with llm._jobs_lock, db.write(), db.connect() as c:
         c.execute("UPDATE jobs SET cancelled=1,message='已请求取消；当前步骤保存后停止' WHERE id=?", (job_id,))
 
 

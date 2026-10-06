@@ -221,6 +221,7 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
                 if not exc.retryable or attempt+1 >= min(3, attempts):
                     error = LLMError(str(exc))
                     error.uncertain = exc.uncertain
+                    error.code = exc.code
                     raise error from None
         time.sleep(min(2**attempt, 8))
     raise LLMError("模型调用失败")

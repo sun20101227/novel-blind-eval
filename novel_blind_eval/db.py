@@ -108,6 +108,20 @@ CREATE TABLE IF NOT EXISTS jobs(
   created_at TEXT,
   updated_at TEXT
 );
+CREATE TABLE IF NOT EXISTS recovery_batches(
+  id TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL,
+  confirm_retry INTEGER DEFAULT 0, created_at TEXT, updated_at TEXT,
+  total INTEGER DEFAULT 0, queued INTEGER DEFAULT 0, skipped INTEGER DEFAULT 0,
+  failed INTEGER DEFAULT 0, message TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS recovery_items(
+  batch_id TEXT NOT NULL, job_id INTEGER NOT NULL, old_variant_id INTEGER,
+  new_variant_id INTEGER, status TEXT NOT NULL, category TEXT DEFAULT '',
+  message TEXT DEFAULT '', error_id TEXT DEFAULT '', retry_job_id INTEGER,
+  created_at TEXT, updated_at TEXT, PRIMARY KEY(batch_id,job_id),
+  FOREIGN KEY(batch_id) REFERENCES recovery_batches(id)
+);
+CREATE INDEX IF NOT EXISTS ix_recovery_job ON recovery_items(job_id,status);
 -- 擂台对战：同一个情境下的两篇文章并排读，读者选哪篇更好。a 是左边、b 是右边（发给读者时随机左右）
 CREATE TABLE IF NOT EXISTS battles(
   id INTEGER PRIMARY KEY,
