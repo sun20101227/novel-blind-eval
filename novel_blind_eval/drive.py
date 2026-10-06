@@ -153,6 +153,7 @@ class Client:
         self.access = ""
         self.expires = 0
         self.lock = threading.RLock()
+        self.primary_lock = threading.RLock()
         self.folder = ""
         self.file_id = ""
         self.etag = ""
@@ -168,7 +169,9 @@ class Client:
                 self.access = result["access_token"]
                 self.expires = time.monotonic() + max(1, int(result.get("expires_in", 3600)) - 60)
             hdr = {"Authorization": "Bearer " + self.access, **(headers or {})}
-            return request(path if path.startswith("https://") else API + path, method=method, data=data, headers=hdr)
+        # A slow raw-book transfer must not monopolize the OAuth token lock
+        # and prevent an unrelated database checkpoint from reaching Drive.
+        return request(path if path.startswith("https://") else API + path, method=method, data=data, headers=hdr)
 
     def json(self, path, *, method="GET", body=None):
         raw, _ = self.call(path, method=method, data=json.dumps(body).encode() if body is not None else None,
@@ -207,6 +210,10 @@ class Client:
         return self.read_primary()
 
     def read_primary(self):
+        with self.primary_lock:
+            return self._read_primary()
+
+    def _read_primary(self):
         # v2 exposes the file ETag explicitly. Conditional media updates prevent lost updates.
         meta = self.json(f"https://www.googleapis.com/drive/v2/files/{self.file_id}?fields=id,etag")
         data, _ = self.call(f"/files/{self.file_id}?alt=media", headers={"If-Match": meta["etag"]})
@@ -214,6 +221,10 @@ class Client:
         return data
 
     def save_primary(self, data):
+        with self.primary_lock:
+            return self._save_primary(data)
+
+    def _save_primary(self, data):
         if len(data) > MAX_FILE:
             raise DriveError("数据库超过 128 MiB，本次写入未保存")
         if not self.file_id:

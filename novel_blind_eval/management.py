@@ -55,7 +55,9 @@ def handle(c, method, parts, body):
             raise ApiError(400, str(exc)) from None
     result = checked(lambda: _handle(c, method, parts, body))
     if isinstance(result, Deferred):
-        return Deferred(lambda: checked(result.run))
+        # The inner action owns any cloud reservation. A wrapper must not
+        # acquire the writer lock again for detached CPU-only responses.
+        return Deferred(lambda: checked(result.run), track=False)
     return result
 
 
@@ -65,6 +67,13 @@ def _handle(c, method, parts, body):
     identifier = parts[1] if len(parts) > 1 else None
     action = parts[2] if len(parts) > 2 else None
     if root in ('model-groups', 'model-profiles', 'model-routing'):
+        if method == 'GET' and not db.get_meta(c, 'models_migrated_v1'):
+            def migrate_and_read():
+                with db.write(), db.connect() as target:
+                    models.migrate(target)
+                    return _handle(target, method, parts, body)
+            # Migration needs the writer only after leaving the read scope.
+            return Deferred(migrate_and_read, track=False)
         models.migrate(c)
     if root in ('model-groups', 'model-profiles') and identifier:
         kind = 'group' if root == 'model-groups' else 'profile'
@@ -121,7 +130,7 @@ def _handle(c, method, parts, body):
     if root == 'jobs':
         if method == 'GET':
             snapshot = jobs_snapshot(c)
-            return Deferred(lambda: jobs_response(snapshot))
+            return Deferred(lambda: jobs_response(snapshot), track=False)
         if action == 'resume' and method == 'POST':
             need(body.get('confirm_retry') is True, '请明确确认重试；上游未确认的请求可能再次计费')
             return Deferred(lambda: {'job_id': control.retry(int(identifier))})

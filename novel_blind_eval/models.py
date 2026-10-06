@@ -5,6 +5,7 @@ import math
 import threading
 import time
 import uuid
+from collections import deque
 from contextlib import contextmanager
 
 from . import config, credentials, db, model_transport as transport
@@ -32,6 +33,7 @@ CREATE TABLE IF NOT EXISTS strategy_versions(
 _discovering, _discover_lock = set(), threading.Lock()
 _slots = threading.Condition()
 _inflight = 0
+_waiting = deque()
 _routing = threading.local()
 
 
@@ -42,15 +44,31 @@ def encode(value):
 @contextmanager
 def slot():
     global _inflight
+    from . import generation_control as control
+    ticket = object()
     with _slots:
-        while _inflight >= max(1, min(10, config.LLM_CONCURRENCY)):
-            _slots.wait(.5)
-        _inflight += 1
+        _waiting.append(ticket)
+    acquired = False
     try:
+        while not acquired:
+            # Never hold the queue lock across database checks. Cancellation,
+            # expired windows and shutdown can release waiters immediately.
+            control.guard(confirmed=True)
+            with _slots:
+                if _waiting[0] is ticket and _inflight < max(1, min(10, config.LLM_CONCURRENCY)):
+                    _waiting.popleft()
+                    _inflight += 1
+                    acquired = True
+                    _slots.notify_all()
+                else:
+                    _slots.wait(.5)
         yield
     finally:
         with _slots:
-            _inflight -= 1
+            if acquired:
+                _inflight -= 1
+            else:
+                _waiting.remove(ticket)
             _slots.notify_all()
 
 
