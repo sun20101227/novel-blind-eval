@@ -53,9 +53,10 @@ class ApiError(Exception):
 
 class Deferred:
     """Run network work after the request's database connection has released its lock."""
-    def __init__(self, action):
+    def __init__(self, action, *, track=True):
         self.action = action
-        if config.STORAGE_BACKEND == "drive":
+        self.track = track and config.STORAGE_BACKEND == "drive"
+        if self.track:
             from .cloud import store
             store.begin_task()
 
@@ -63,7 +64,7 @@ class Deferred:
         try:
             return self.action()
         finally:
-            if config.STORAGE_BACKEND == "drive":
+            if self.track:
                 from .cloud import store
                 store.end_task()
 
@@ -391,7 +392,19 @@ class Handler(BaseHTTPRequestHandler):
                 # OAuth, reconnect, restore and update must run outside the database lock.
                 out = system.handle(self, method, path)
                 return self.send_json(out, extra_headers=[("Set-Cookie", self._set_cookie)] if self._set_cookie else [])
-            with db.connect() as c:
+            # Explicit read-only business routes can use the confirmed image
+            # while a checkpoint uploads. Account and recovery routing above
+            # keeps its own availability policy; GET /next and /battle write.
+            readonly = method == "GET" and (
+                (path in PAGES and path not in ("/account", "/login", "/settings")) or path in {
+                    "/api/batches", "/api/results", "/api/results/catalog", "/api/arena",
+                    "/api/admin/jobs", "/api/admin/generation-schedules",
+                    "/api/admin/workspace", "/api/admin/overview", "/api/admin/texts",
+                    "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
+                    "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
+                    "/api/admin/model-profiles", "/api/admin/model-routing",
+                })
+            with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
                 self.require_password_change(path)
@@ -745,7 +758,7 @@ class Handler(BaseHTTPRequestHandler):
                 return action(snap, *args)
             finally:
                 snap.close()
-        return Deferred(calculate)
+        return Deferred(calculate, track=False)
 
     def api_results(self, c, parts, q):
         if parts == ['results', 'catalog']:
