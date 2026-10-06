@@ -120,7 +120,7 @@ class ModelRetryTest(unittest.TestCase):
         from novel_blind_eval import logs
         for code, attempts in ((400, 1), (401, 1), (422, 1), (429, 3), (503, 3)):
             error = urllib.error.HTTPError("https://example.invalid?key=sentinel", code, "secret-sentinel", {}, None)
-            with patch("urllib.request.urlopen", side_effect=error) as call, patch.object(llm.time, "sleep"):
+            with patch("novel_blind_eval.model_transport.open_request", side_effect=error) as call, patch.object(llm.time, "sleep"):
                 with self.assertRaises(llm.LLMError) as caught:
                     llm.chat([], ep=dict(base_url="https://example.invalid", model="test", key="secret-sentinel"))
             self.assertEqual(call.call_count, attempts)

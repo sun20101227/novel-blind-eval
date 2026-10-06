@@ -1,14 +1,21 @@
 """Bounded protocol adapters. No secrets, prompts or upstream error bodies in errors."""
 import json
+import http.client
 import re
+import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from contextlib import contextmanager
 
 PROTOCOLS = ("openai", "responses", "anthropic", "gemini")
 MAX_RESPONSE = 4 * 1024 * 1024
+# DNS is an OS call that cannot be cancelled by closing the HTTP socket. Bound
+# abandoned resolver workers; they may only return addresses, never send a request.
+_resolver_slots = threading.BoundedSemaphore(4)
 
 
 class ModelError(ValueError):
@@ -50,24 +57,181 @@ def headers(protocol, key):
     return result
 
 
+class _Deadline:
+    """Interrupt the owned sockets, including buffered/header/chunk-header reads."""
+    def __init__(self, timeout):
+        self.end = time.monotonic() + timeout
+        self.lock = threading.Lock()
+        self.sockets = []
+        self.expired = self.finished = False
+        self.timer = threading.Timer(timeout, self.abort)
+        self.timer.daemon = True
+        self.timer.start()
+
+    def check(self):
+        remaining = self.end - time.monotonic()
+        if self.expired or remaining <= 0:
+            raise TimeoutError('model deadline')
+        return remaining
+
+    @staticmethod
+    def stop(sock):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        sock.close()
+
+    def watch(self, sock):
+        with self.lock:
+            if self.expired or time.monotonic() >= self.end:
+                self.stop(sock)
+                raise TimeoutError('model deadline')
+            sock.settimeout(self.check())
+            self.sockets.append(sock)
+        return sock
+
+    def connect(self, address, timeout=None, source_address=None):
+        if not _resolver_slots.acquire(timeout=self.check()):
+            raise TimeoutError('model DNS deadline')
+        ready, result = threading.Event(), []
+        def resolve():
+            try:
+                result.append(socket.getaddrinfo(*address, type=socket.SOCK_STREAM))
+            except Exception as exc:
+                result.append(exc)
+            finally:
+                _resolver_slots.release()
+                ready.set()
+        threading.Thread(target=resolve, daemon=True).start()
+        if not ready.wait(self.check()):
+            raise TimeoutError('model DNS deadline')
+        self.check()
+        if isinstance(result[0], Exception):
+            raise result[0]
+        last_error = OSError('No addresses returned')
+        for family, kind, proto, _, target in result[0]:
+            self.check()
+            sock = self.watch(socket.socket(family, kind, proto))
+            try:
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(target)
+                self.check()
+                return sock
+            except OSError as exc:
+                last_error = exc
+                sock.close()
+        raise last_error
+
+    def abort(self):
+        with self.lock:
+            if not self.finished:
+                self.expired = True
+                for sock in self.sockets:
+                    self.stop(sock)
+
+    def close(self):
+        with self.lock:
+            self.finished = True
+            self.timer.cancel()
+            for sock in self.sockets:
+                sock.close()
+
+
+class _HTTPConnection(http.client.HTTPConnection):
+    def __init__(self, host, *, deadline, **kwargs):
+        super().__init__(host, **kwargs)
+        self._create_connection = deadline.connect
+
+
+class _HTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, *, deadline, **kwargs):
+        super().__init__(host, **kwargs)
+        self.deadline = deadline
+        self._create_connection = deadline.connect
+
+    def connect(self):
+        http.client.HTTPConnection.connect(self)
+        self.sock = self._context.wrap_socket(self.sock, server_hostname=self._tunnel_host or self.host,
+                                              do_handshake_on_connect=False)
+        self.deadline.watch(self.sock)
+        self.sock.do_handshake()
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+
+    def http_open(self, req):
+        return self.do_open(lambda host, **kw: _HTTPConnection(host, deadline=self.deadline, **kw), req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self.deadline = deadline
+
+    def https_open(self, req):
+        return self.do_open(lambda host, **kw: _HTTPSConnection(host, deadline=self.deadline, **kw), req)
+
+
+@contextmanager
 def open_request(request, timeout):
+    deadline = _Deadline(timeout)
     try:
-        return urllib.request.build_opener(NoRedirect).open(request, timeout=timeout)
+        opener = urllib.request.build_opener(NoRedirect, _HTTPHandler(deadline), _HTTPSHandler(deadline))
+        with opener.open(request, timeout=deadline.check()) as response:
+            deadline.check()
+            yield response
+            deadline.check()
     except urllib.error.HTTPError as exc:
         exc.close()
         hints = {400: "参数或协议不兼容", 401: "密钥失效", 403: "此分组没有权限", 404: "接口或模型不存在", 429: "限流或额度不足"}
         raise ModelError(f"模型服务 HTTP {exc.code}：{hints.get(exc.code, '服务暂时不可用' if exc.code >= 500 else '请求被拒绝')}",
                          code=exc.code, retryable=exc.code == 429 or 500 <= exc.code < 600) from None
-    except (TimeoutError, OSError, urllib.error.URLError):
+    except (TimeoutError, OSError, urllib.error.URLError, http.client.HTTPException):
         raise ModelError("连接中断或超时，上游结果未确认；请检查连接后明确重试", uncertain=request.data is not None) from None
+    finally:
+        deadline.close()
+
+
+def response_blocks(response, deadline):
+    size = 0
+    read = getattr(response, 'read1', response.read)
+    while True:
+        if time.monotonic() >= deadline:
+            raise ModelError('模型请求超时，结果未确认', uncertain=True)
+        block = read(min(65536, MAX_RESPONSE + 1 - size))
+        if time.monotonic() >= deadline:
+            raise ModelError('模型请求超时，结果未确认', uncertain=True)
+        if not block:
+            if getattr(response, 'length', 0):
+                raise ModelError('模型响应中断，结果未确认', uncertain=True)
+            return
+        size += len(block)
+        if size > MAX_RESPONSE:
+            raise ModelError('模型响应超过大小限制')
+        yield block
+
+
+def response_lines(response, deadline):
+    pending = bytearray()
+    for block in response_blocks(response, deadline):
+        pending.extend(block)
+        parts = pending.split(b'\n')
+        pending = bytearray(parts.pop())
+        for part in parts:
+            yield bytes(part) + b'\n'
+    if pending:
+        yield bytes(pending)
 
 
 def read_json(response, deadline):
     if time.monotonic() > deadline:
         raise ModelError("模型请求超时", uncertain=True)
-    raw = response.read(MAX_RESPONSE + 1)
-    if len(raw) > MAX_RESPONSE:
-        raise ModelError("模型响应超过大小限制")
+    raw = b''.join(response_blocks(response, deadline))
     try:
         data = json.loads(raw)
     except (ValueError, UnicodeError):
@@ -222,10 +386,11 @@ def stream_result(response, protocol, deadline, on_delta=None):
             chunks.append(text)
             if on_delta:
                 on_delta(text)
+    lines = iter(response_lines(response, deadline))
     while True:
         if time.monotonic() > deadline:
             raise ModelError("模型请求超时，结果未确认", uncertain=True)
-        line = response.readline(MAX_RESPONSE + 1)
+        line = next(lines, b'')
         size += len(line)
         if size > MAX_RESPONSE:
             raise ModelError("模型响应超过大小限制")
