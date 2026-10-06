@@ -49,9 +49,9 @@ async function fixture({seen = false, done = false} = {}) {
   vm.runInNewContext(script, context);
   await settle();
   const click = (id, event={}) => element(id).handlers.click(event);
-  return {$:element,calls,messages,click,handlers,
+  return {html,$:element,calls,messages,click,handlers,
     mode:mode=>modes.find(b=>b.dataset.mode===mode).handlers.click(),
-    generate:()=>{element('#humanText').value=fragment;return click('#start');},
+    generate:()=>click('#start'),
     choose:()=>click('#votes',{target:{closest:()=>({dataset:{w:'a'}})}}),
     pending:fn=>generation=fn, failVote:e=>voteFailure=e,
   };
@@ -89,16 +89,24 @@ test('generation is single-flight and a second human battle can be voted after r
   assert.equal(f.$('#revealBox').hidden,false);
 });
 
-test('failed generation keeps the fragment and unlocks retry and mode selection', async()=>{
+test('failed generation keeps the blind protocol and unlocks retry and mode selection', async()=>{
   const f=await fixture();f.mode('human_ai');
   f.pending(()=>Promise.reject(new Error('model offline')));
   await f.generate();
-  assert.equal(f.$('#humanText').value,fragment);
   assert.equal(f.$('#start').disabled,false);
-  assert.equal(f.$('#humanText').disabled,false);
   assert.ok(f.messages.includes('model offline'));
   f.mode('standard');assert.equal(f.$('#humanIntro').hidden,true);
   await f.click('#start');assert.equal(f.$('#stage').hidden,false);
+});
+
+test('public blind mode has no paste or library source controls and sends only a request key', async()=>{
+  const f=await fixture();f.mode('human_ai');await f.generate();
+  assert.equal(f.html.includes('humanText'),false);
+  assert.equal(f.html.includes('librarySource'),false);
+  assert.equal(f.html.includes('查看预置生成提示词'),false);
+  const call=f.calls.find(c=>c.path==='/api/human-ai');
+  assert.deepEqual(Object.keys(call.options.body),['request_key']);
+  assert.equal(f.$('#ctxBox').hidden,true);
 });
 
 test('skip and expired vote return to setup with no stale keyboard vote or reveal state', async()=>{
