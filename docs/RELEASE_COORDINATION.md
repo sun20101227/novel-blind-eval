@@ -26,6 +26,7 @@
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/settings-site-eval-save | 修复云盘系统设置保存：布尔开关按服务端类型发送，兼容旧字符串回显；未修改值和合法修改可保存，错误类型明确拒绝 | Python `test_cloud.py` 30/30；Node `node --check static/settings.js`；`git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/fanqie-auto-download | 687c9e7：在现有合法 collector/bridge 队列上增加持久化启用/停用、dry-run 书单预览、URL 去重、后台限速、状态接口和脱敏管理员日志；保留人工重试、Drive 断点恢复与来源授权确认 | Python `test_downloads.py` 9/9；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
+| codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
