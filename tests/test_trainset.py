@@ -43,6 +43,9 @@ class ExportTest(unittest.TestCase):
             p = patch.object(config, name, value)
             p.start()
             self.addCleanup(p.stop)
+        card = patch("novel_blind_eval.llm.extract_bible", return_value="人物：沈渡；前情：在雨中等候。")
+        card.start()
+        self.addCleanup(card.stop)
         self.seen = []                                   # 每次概括要点时模型拿到的正文
 
         def fake_beats(text):

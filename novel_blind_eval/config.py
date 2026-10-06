@@ -133,3 +133,10 @@ UPDATE_RELEASE_PREFIX = env("UPDATE_RELEASE_PREFIX", "server-v")
 GITHUB_TOKEN = env("GITHUB_TOKEN", "")              # 也可以在管理页里填（存在数据目录的 .github_token，优先用它）
 UPDATE_API = env("UPDATE_API", "https://api.github.com")
 UPDATE_GIT_URL = env("UPDATE_GIT_URL", "")          # git 克隆的安装从哪里拉；空 = 有令牌时用 https://github.com/<UPDATE_REPO>.git，没有就用 origin
+
+# Server pilot quality and shared continuation cards.
+JUDGE_MIN_SECONDS = max(0, env_int("JUDGE_MIN_SECONDS", 10))
+ARENA_MIN_READERS = max(5, env_int("ARENA_MIN_READERS", 5))
+BIBLE_CHAPTERS = 20
+BIBLE_CHARS = 800
+BIBLE_INPUT_CHARS = 60000

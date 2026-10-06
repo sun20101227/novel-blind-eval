@@ -30,7 +30,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
 </main>
 <dialog id="ved">
   <h2 id="vedTitle" style="margin-top:0"></h2>
-  <p class="note warn" id="vedWarn" hidden>这种写法已经有文章了。改了提示词，旧文章的分数就对不上新的提示词了。想试新的改法，建议用「复制为新写法」。</p>
+  <p class="note warn" id="vedWarn" hidden>这种写法已经有文章了。保存会创建新版本，旧版本及其文章、评价将保留。</p>
   <label class="f"><span>名字</span><input type="text" id="vName" maxlength="40"></label>
   <label class="f"><span>一句话说明</span><input type="text" id="vDesc" maxlength="300"></label>
   <div id="vPrompt">
@@ -83,7 +83,7 @@ function health(v){
 function rVariants(){
   const st = {pending: '<span class="pill pending">待审核</span>', approved: '<span class="pill">已通过</span>', rejected: '<span class="pill">已拒绝</span>'};
   const vs = [...OV.variants].sort((a, b) => (a.status !== "pending") - (b.status !== "pending"));
-  $("#body").innerHTML = vs.map(v => `<div class="card" id="v${v.id}">
+  $("#body").innerHTML = `<p><button class="solid" id="fillAll">预览全部写法补缺</button></p>` + vs.map(v => `<div class="card" id="v${v.id}">
     <div class="btns"><b>${esc(v.name)}</b> ${st[v.status]} <span class="pill ${v.kind === "human" ? "human" : ""}">${{human:"真人", prompt:"提示词", external:"外部作品"}[v.kind]}</span>
       <span class="meta">#${v.id} · 文章 ${v.n_texts}（在测 ${v.n_active}）${v.author ? " · " + esc(v.author) : ""}${v.parent_id ? " · 改自 #" + v.parent_id : ""}${v.model || v.base_url ? " · 模型 " + esc(v.model || OV.model) + (v.base_url ? " @ " + esc(v.base_url) : "") : ""}</span>
       ${health(v)}</div>
@@ -95,7 +95,7 @@ function rVariants(){
     <div class="btns">
       ${v.kind !== "human" && v.status !== "approved" ? `<button class="solid" data-st="approved" data-id="${v.id}">通过</button>` : ""}
       ${v.kind !== "human" && v.status !== "rejected" ? `<button class="ghost" data-st="rejected" data-id="${v.id}">拒绝</button>` : ""}
-      ${v.kind === "prompt" && v.status === "approved" ? `<button class="ghost" data-gen="${v.id}">为所有情境生成</button>
+      ${v.kind === "prompt" && v.status === "approved" ? `<button class="ghost" data-gen="${v.id}">预览生成</button><select data-mode="${v.id}" style="width:auto"><option value="fill">补缺</option><option value="extra">额外生成</option></select>
         <select data-samples="${v.id}" style="width:auto"><option value="1">每个情境 1 篇</option><option value="2">2 篇</option><option value="3">3 篇</option></select>
         <button class="ghost" data-draft="${v.id}" ${OV.llm ? "" : "disabled"} title="把读者的划线、标签和备注交给大模型，起草一版改进的写法（存成待审核）">AI 起草改进版</button>` : ""}
       <button class="link" data-view="${v.id}">看文章</button>
@@ -152,7 +152,7 @@ async function saveEditor(){
   if(EDIT.kind === "prompt") Object.assign(body, {system_prompt: $("#vSys").value, final_prefix: $("#vFin").value,
     pre_steps: [...document.querySelectorAll(".vPre")].map(t => t.value), post_steps: [...document.querySelectorAll(".vPost")].map(t => t.value),
     model: $("#vModel").value, base_url: $("#vBase").value});
-  if(EDIT.id) await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body});
+  if(EDIT.id){ const r = await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body}); EDIT.id = r.id || EDIT.id; }
   else EDIT.id = (await aapi("/api/admin/variants", {method:"POST", body:{...body, kind:"prompt", parent_id:EDIT.parent}})).id;
   $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
 }
@@ -199,13 +199,13 @@ function rPremises(){
       <button class="ghost" data-pact="${p.id}" data-to="${p.active ? 0 : 1}">${p.active ? "停用（以后不再用它生成）" : "启用"}</button></div>
       <p style="margin:.4rem 0 0">${esc(p.text)}</p>
       ${p.context ? `<details><summary class="meta">前文和本章剧情</summary><pre class="prompt">${esc(p.context.slice(-600))}</pre>
-        <div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
+        <div class="meta">公共设定卡</div><pre class="prompt">${esc(p.bible || "暂无")}</pre><button class="ghost" data-card="${p.id}">从前文生成设定卡</button><div class="meta">本章要发生的事</div><pre class="prompt">${esc(p.beats)}</pre></details>` : ""}</div>`).join("");
 }
 function rJobs(){
   const name = id => (OV.variants.find(v => v.id === id) || {}).name || "#" + id;
   $("#body").innerHTML = `<p><button class="ghost" id="refresh">刷新</button></p>` + (OV.jobs.map(j => `<div class="card">
     <b>${esc(name(j.variant_id))}</b> <span class="pill">${j.status === "running" ? "进行中" : "已结束"}</span>
-    <span class="meta">共 ${j.total} 篇，完成 ${j.done}，失败 ${j.failed}${j.message ? "（" + esc(j.message) + "）" : ""} · ${esc(j.created_at)}</span></div>`).join("") || '<p class="meta">还没有生成任务。</p>');
+    <span class="meta">共 ${j.total} 篇，完成 ${j.done}，失败 ${j.failed} · 实际调用 ${j.calls || 0} 次 · token ${j.tokens || 0}${j.message ? "（" + esc(j.message) + "）" : ""} · ${esc(j.created_at)}</span></div>`).join("") || '<p class="meta">还没有生成任务。</p>');
 }
 async function rBanned(){
   const my = ++VIEW;
@@ -235,9 +235,25 @@ document.addEventListener("click", async e => {
   try{
     if(b.dataset.tab){ tab = b.dataset.tab; await load(); return; }
     if(b.dataset.st){ await aapi(`/api/admin/variants/${b.dataset.id}/status`, {method:"POST", body:{status:b.dataset.st}}); toast("已更新"); await load(); return; }
+    if(b.id === "fillAll"){
+      const r = await aapi("/api/admin/generation");
+      const count = r.plans.reduce((n,p) => n+p.total,0), calls = r.plans.reduce((n,p) => n+p.calls,0);
+      if(!confirm(`全部写法补缺 ${count} 篇，预计 ${calls} 次调用（重试另计）。开始？`)) return;
+      await aapi("/api/admin/generate-all", {method:"POST",body:{mode:"fill"}}); toast("补缺任务已提交"); await load(); return;
+    }
+    if(b.dataset.card){
+      if(!confirm("根据已保存的前文生成公共设定卡，通常调用模型一次；旧文章会过期。继续？")) return;
+      await aapi(`/api/admin/premises/${b.dataset.card}/bible`, {method:"POST"}); await load(); return;
+    }
     if(b.dataset.gen){
       const samples = +document.querySelector(`[data-samples="${b.dataset.gen}"]`).value;
-      const r = await aapi(`/api/admin/variants/${b.dataset.gen}/generate`, {method:"POST", body:{samples}});
+      const mode = document.querySelector(`[data-mode="${b.dataset.gen}"]`).value;
+      const preview = await aapi(`/api/admin/generation?variant_id=${b.dataset.gen}&samples=${samples}&mode=${mode}`);
+      const p = preview.plans[0];
+      if(!confirm(`本次生成 ${p.total} 篇，预计 ${p.calls} 次模型调用（重试另计）。开始？`)) return;
+      b.disabled = true;
+      const r = await aapi(`/api/admin/variants/${b.dataset.gen}/generate`, {method:"POST", body:{samples,mode}});
+      b.disabled = false;
       toast(`已开始生成（任务 #${r.job_id}），可以在「生成任务」里看进度`, 4000); return;
     }
     if(b.dataset.view){ tab = "texts"; $("#tabs").innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" aria-current="${k === tab}">${l}</button>`).join(""); rTexts(b.dataset.view); return; }

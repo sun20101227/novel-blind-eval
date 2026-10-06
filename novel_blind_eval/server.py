@@ -435,6 +435,8 @@ class Handler(BaseHTTPRequestHandler):
         }
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
+        if method == "POST" and parts == ["battle", "skip"]:
+            return self.api_battle_skip(c, parts, q)
         if key == ("GET", "variants") and len(parts) == 3 and parts[2] == "highlights":
             return self.api_variant_highlights(c, int(parts[1]))
         need(key in pub, "没有这个接口", 404)
@@ -445,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=llm.enabled(), private=config.PRIVATE,
                     preview=getattr(config, "PREVIEW_MODE", False),
-                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS)
+                    arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS)
 
     def api_me(self, c, parts, q):
         pid = self.participant(c)
@@ -462,6 +464,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_next(self, c, parts, q):
         pid = self.participant(c)
+        db.archive_stale(c)
         last = c.execute("SELECT t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.participant_id=? "
                          "ORDER BY j.id DESC LIMIT 1", (pid,)).fetchone()
         # 打过分的不再发；擂台里揭晓过的也不发（否则读者已经知道答案）
@@ -469,7 +472,7 @@ class Handler(BaseHTTPRequestHandler):
         if config.ARENA_REVEAL:
             unseen += (" AND t.id NOT IN (SELECT text_a FROM battles WHERE participant_id=:pid)"
                        " AND t.id NOT IN (SELECT text_b FROM battles WHERE participant_id=:pid)")
-        where = "WHERE t.active=1 AND " + db.pool(c) + " AND " + unseen
+        where = "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c) + " AND " + unseen
         cands = c.execute(
             "SELECT t.id, t.content, t.premise_id, (SELECT COUNT(*) FROM judgments j WHERE j.text_id=t.id) AS n "
             "FROM texts t JOIN variants v ON v.id=t.variant_id " + where +
@@ -492,11 +495,12 @@ class Handler(BaseHTTPRequestHandler):
         tags = b.get("tags") or {}
         tags = {"good": [x for x in tags.get("good", []) if x in GOOD], "bad": [x for x in tags.get("bad", []) if x in BAD]}
         with db.tx(c):
-            old = c.execute("SELECT human, read, seq FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
+            old = c.execute("SELECT human, read, seq, fast FROM judgments WHERE participant_id=? AND text_id=?", (pid, tid)).fetchone()
             if old:
                 # 同样的提交又来一次（比如网络断了重试）：返回原来的结果，不重复计；内容不一样就是想改分
                 need((old["human"], old["read"]) == (human, read), "这篇已经打过分了", 409)
                 seq = old["seq"]
+                fast = old["fast"]
             else:
                 iss = db.issued(c, pid, "judge", tid)
                 need(iss, "这篇不是发给你的，换一篇吧（一直出现的话，请允许本站保存 Cookie）", 410)
@@ -511,16 +515,18 @@ class Handler(BaseHTTPRequestHandler):
                         hls.append((quote, h["kind"], json.dumps([x for x in h.get("tags", []) if x in GOOD + BAD][:3], ensure_ascii=False),
                                     clip(h.get("comment"), 500)))
                 seq = c.execute("SELECT COUNT(*) n FROM judgments WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
-                jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at) "
-                                "VALUES(?,?,?,?,?,?,?,?,?)",
+                seconds = read_seconds(b, iss)
+                fast = int(seconds < config.JUDGE_MIN_SECONDS)
+                jid = c.execute("INSERT INTO judgments(participant_id,text_id,human,read,tags,comment,seconds,seq,created_at,fast,quality_source) "
+                                "VALUES(?,?,?,?,?,?,?,?,?,?,'issued-v1')",
                                 (pid, tid, human, read, json.dumps(tags, ensure_ascii=False), clip(b.get("comment"), 1000),
-                                 read_seconds(b, iss), seq, db.now())).lastrowid
+                                 seconds, seq, db.now(), fast)).lastrowid
                 for quote, kind, tg, cm in hls:
                     c.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
                               (jid, tid, pid, quote, kind, tg, cm))
                 c.execute("UPDATE issues SET used_at=? WHERE id=?", (db.now(), iss["id"]))
                 c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
-        out = {"ok": True, "judged": seq}
+        out = {"ok": True, "judged": seq, "counted": not fast}
         n = config.REVEAL_AFTER
         if n > 0 and seq and seq % n == 0:
             rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
@@ -533,8 +539,18 @@ class Handler(BaseHTTPRequestHandler):
             out["reveal"] = items
         return out
 
+    def analysis(self, c, action, *args):
+        snap = db.snapshot(c)
+        def calculate():
+            try:
+                db.prepare_snapshot(snap)
+                return action(snap, *args)
+            finally:
+                snap.close()
+        return Deferred(calculate)
+
     def api_results(self, c, parts, q):
-        return stats.leaderboard(c)
+        return self.analysis(c, stats.leaderboard)
 
     def api_variants(self, c, parts, q):
         vs = db.rows(c.execute("SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,post_steps,model,author,parent_id,created_at "
@@ -594,6 +610,7 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 擂台
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
+        db.archive_stale(c)
         last = c.execute("SELECT premise_id FROM battles WHERE participant_id=? ORDER BY id DESC LIMIT 1", (pid,)).fetchone()
         played = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
         got = arena.pick(c, pid, last["premise_id"] if last else None)
@@ -627,7 +644,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._battle_result(c, old)
             # 只认发给这位读者的这一对（左右也要一致），并且提交时文章还在池里、没在别处揭晓过
             iss = db.issued(c, pid, "battle", ta, tb)
-            need(iss, "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
+            need(iss and not iss["used_at"], "这一场不是发给你的，换一场吧（一直出现的话，请允许本站保存 Cookie）", 410)
             rows = {r["id"]: r for r in c.execute(
                 "SELECT t.id, t.content, t.premise_id, t.variant_id FROM texts t JOIN variants v ON v.id=t.variant_id "
                 "WHERE t.id IN (?,?) AND t.active=1 AND t.archived=0 AND " + db.pool(c), (ta, tb))}
@@ -645,8 +662,8 @@ class Handler(BaseHTTPRequestHandler):
             seconds = read_seconds(b, iss)
             fast = int(seconds < config.ARENA_MIN_SECONDS)
             seq = c.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"] + 1
-            bid = c.execute("INSERT INTO battles(participant_id,premise_id,text_a,text_b,winner,ai_guess,seconds,fast,seq,comment,created_at) "
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            bid = c.execute("INSERT INTO battles(participant_id,premise_id,text_a,text_b,winner,ai_guess,seconds,fast,seq,comment,created_at,quality_source) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'issued-v1')",
                             (pid, A["premise_id"], ta, tb, winner, guess, seconds, fast, seq, clip(b.get("comment"), 1000), db.now())).lastrowid
             for tid, quote, kind, tg, cm in hls:
                 c.execute("INSERT INTO highlights(judgment_id,battle_id,text_id,participant_id,quote,kind,tags,comment) VALUES(0,?,?,?,?,?,?,?)",
@@ -655,6 +672,22 @@ class Handler(BaseHTTPRequestHandler):
             c.execute("UPDATE participants SET last_seen=? WHERE id=?", (db.now(), pid))
             bt = c.execute("SELECT * FROM battles WHERE id=?", (bid,)).fetchone()
         return self._battle_result(c, bt)
+
+    def api_battle_skip(self, c, parts, q):
+        pid, b = self.participant(c), self.body()
+        ta, tb = to_int(b.get("a")), to_int(b.get("b"))
+        reason = b.get("reason", "其他")
+        need(reason in arena.SKIP_REASONS, "跳过原因不正确")
+        with db.tx(c):
+            iss = db.issued(c, pid, "battle", ta, tb)
+            need(iss and not iss["used_at"], "这场未发出或已经提交", 410)
+            p = c.execute("SELECT premise_id FROM texts WHERE id=?", (ta,)).fetchone()
+            need(p, "文章不存在", 410)
+            c.execute("INSERT INTO skips(participant_id,premise_id,text_a,text_b,reason,seconds,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (pid, p["premise_id"], ta, tb, reason, read_seconds(b, iss), db.now()))
+            c.execute("UPDATE issues SET used_at=? WHERE participant_id=? AND mode='battle' AND "
+                      "((text_a=? AND text_b=?) OR (text_a=? AND text_b=?))", (db.now(), pid, ta, tb, tb, ta))
+        return {"ok": True, "whole_premise": reason in arena.SKIP_WHOLE_PREMISE}
 
     def _battle_result(self, c, bt):
         """记下的一票 → 给读者的结果。第一次提交和重发都用它，重发拿到的和第一次一样。"""
@@ -674,7 +707,7 @@ class Handler(BaseHTTPRequestHandler):
         return out
 
     def api_arena(self, c, parts, q):
-        return arena.standings(c, clip((q.get("genre") or [""])[0], 20))
+        return self.analysis(c, arena.standings, clip((q.get("genre") or [""])[0], 20))
 
     def api_export_public(self, c, parts, q):
         """公开数据：只包含已经下线的文章（还在测的文章不公开答案）。读者 ID 已经匿名化。"""
@@ -801,7 +834,7 @@ class Handler(BaseHTTPRequestHandler):
                 "(SELECT COUNT(*) FROM texts t WHERE t.variant_id=v.id AND t.active=1) AS n_active FROM variants v ORDER BY v.id").fetchall())
             # 前文只带最后 600 字给页面看，免得情境一多，概览数据大得拖慢页面
             prem = db.rows(c.execute("SELECT p.id, p.text, p.genre, substr(p.context, -600) AS context, p.beats, p.source, "
-                                     "p.target_chars, p.active, p.created_at, "
+                                     "p.target_chars, p.bible, p.active, p.created_at, "
                                      "(SELECT COUNT(*) FROM texts t WHERE t.premise_id=p.id AND t.archived=0) AS n_texts "
                                      "FROM premises p ORDER BY p.id").fetchall())
             h = llm.health(c)
@@ -809,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
                 v.update(h["variants"].get(v["id"], {}))
             for p in prem:
                 p["n_stale"] = h["premises"].get(p["id"], 0)
-            jobs = db.rows(c.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 20").fetchall())
+            jobs = llm.job_rows(c)
             return dict(variants=vs, premises=prem, jobs=jobs, llm=llm.enabled(), model=config.LLM_MODEL, storage=config.STORAGE_BACKEND)
         if method == "GET" and parts == ["texts"]:
             vid = int((q.get("variant_id") or ["0"])[0])
@@ -836,6 +869,13 @@ class Handler(BaseHTTPRequestHandler):
             fields = variant_fields(b)
             if "name" in fields:
                 fields["name"] = fields["name"] or "未命名"
+            old = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
+            need(old and old["kind"] != "human", "写法不存在或不能修改")
+            if fields and (c.execute("SELECT 1 FROM texts WHERE variant_id=?", (old["id"],)).fetchone()
+                           or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()):
+                merged = variant_fields(old)
+                merged.update(fields)
+                return {"ok": True, "versioned": True, "id": insert_variant(c, merged, kind=old["kind"], status=old["status"], parent_id=old["id"])}
             if fields:
                 with db.tx(c):
                     c.execute(f"UPDATE variants SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), int(parts[1])))
@@ -848,13 +888,40 @@ class Handler(BaseHTTPRequestHandler):
             parent = b.get("parent_id")
             return {"ok": True, "id": insert_variant(c, fields, kind=b["kind"], status="approved",
                                                      parent_id=int(parent) if str(parent or "").isdigit() else None)}
-        if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate":
-            v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
-            need(v and v["kind"] == "prompt" and v["status"] == "approved", "只有已通过的提示词写法才能生成")
-            need(llm.enabled(v), "还没有配置大模型（LLM_BASE_URL / LLM_API_KEY / LLM_MODEL），没法生成")
-            ids = b.get("premise_ids") or [r["id"] for r in c.execute("SELECT id FROM premises WHERE active=1")]
-            samples = max(1, min(int(b.get("samples") or 1), 5))
-            return {"ok": True, "job_id": llm.start_job(int(parts[1]), [int(x) for x in ids], samples)}
+        if method == "GET" and parts == ["generation"]:
+            vids = [int(q["variant_id"][0])] if q.get("variant_id") else [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")]
+            mode, samples = q.get("mode", ["fill"])[0], int(q.get("samples", [1])[0])
+            ids = [int(x) for x in q["premise_ids"][0].split(",")] if q.get("premise_ids") else None
+            return {"plans": [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]}
+        if method == "POST" and (parts == ["generate-all"] or (len(parts) == 3 and parts[0] == "variants" and parts[2] == "generate")):
+            vids = [r[0] for r in c.execute("SELECT id FROM variants WHERE kind='prompt' AND status='approved'")] if parts == ["generate-all"] else [int(parts[1])]
+            ids = [int(x) for x in b["premise_ids"]] if b.get("premise_ids") is not None else None
+            samples, mode = int(b.get("samples", 1)), b.get("mode", "fill")
+            need(parts != ["generate-all"] or mode == "fill", "批量生成仅支持补缺")
+            # Validate the whole request before starting any paid work.
+            plans = [llm.generation_plan(c, vid, ids, samples, mode) for vid in vids]
+            need(all(not p["total"] or p["configured"] for p in plans), "请先配置模型服务")
+            def generate():
+                try:
+                    jobs = [llm.start_job(vid, ids, samples, mode) for vid in vids]
+                    return {"ok": True, "job_ids": jobs, "job_id": jobs[0] if len(jobs) == 1 else None}
+                except llm.JobRunning as e:
+                    raise ApiError(409, str(e)) from None
+            return Deferred(generate)
+        if method == "POST" and len(parts) == 3 and parts[0] == "premises" and parts[2] == "bible":
+            p = db.row(c.execute("SELECT * FROM premises WHERE id=?", (int(parts[1]),)).fetchone())
+            need(p and p["context"], "仅续写情境可生成设定卡")
+            need(llm.enabled(), "请先配置模型")
+            def card():
+                from . import novel
+                value = novel.cached_bible([("前文", p["context"]), (p["text"], "")], 1)
+                with db.write(), db.connect() as target:
+                    current = target.execute("SELECT context FROM premises WHERE id=?", (p["id"],)).fetchone()
+                    need(current and current[0] == p["context"], "生成期间情境已改变，请重试", 409)
+                    target.execute("UPDATE premises SET bible=? WHERE id=?", (value, p["id"]))
+                    db.archive_stale(target)
+                return {"ok": True}
+            return Deferred(card)
         if method == "POST" and parts == ["premises"]:
             text = clip(b.get("text"), 1000)
             need(text, "情境不能为空")

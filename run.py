@@ -20,7 +20,7 @@ for s in (sys.stdout, sys.stderr):        # Windows 下重定向输出时中文�
         pass
 
 ap = argparse.ArgumentParser(description="novel-blind-eval", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info"])
+ap.add_argument("cmd", nargs="?", default="serve", choices=["serve", "import", "export-train", "backup", "export", "info", "generate", "bible"])
 ap.add_argument("files", nargs="*", help="import / export-train：小说 txt 文件")
 ap.add_argument("--port", type=int)
 ap.add_argument("--host")
@@ -34,6 +34,10 @@ ap.add_argument("--no-beats", action="store_true", help="export-train：不让�
 ap.add_argument("--min-judges", type=int, default=2, help="export-train：擂台文章至少被读几次才用")
 ap.add_argument("--margin", type=float, default=0.5, help="export-train：DPO 配对至少差多少读者综合分")
 ap.add_argument("--min-human", type=float, default=0.5, help="export-train：AI 文章像人分至少多少才拿来蒸馏")
+ap.add_argument("--variant", type=int)
+ap.add_argument("--samples", type=int, default=1)
+ap.add_argument("--mode", choices=("fill", "extra"), default="fill")
+ap.add_argument("--dry-run", action="store_true")
 a = ap.parse_args()
 if a.demo:
     os.environ["STORAGE_BACKEND"] = "local"
@@ -66,6 +70,24 @@ if config.STORAGE_BACKEND == "local":
 if a.cmd == "import":
     from novel_blind_eval import novel
     novel.run(a.files, a.n, a.genre, a.seed)
+elif a.cmd == "generate":
+    import time
+    from novel_blind_eval import llm
+    with db.connect() as c:
+        plan = llm.generation_plan(c, a.variant, samples=a.samples, mode=a.mode)
+    print(f"缺口 {plan['total']} 篇，约 {plan['calls']} 次调用（重试另计）")
+    if not a.dry_run:
+        job = llm.start_job(a.variant, samples=a.samples, mode=a.mode)
+        while True:
+            with db.connect() as c:
+                status = llm.job_rows(c, "id=?", (job,))[0]["status"]
+            if status != "running":
+                print(status)
+                break
+            time.sleep(1)
+elif a.cmd == "bible":
+    from novel_blind_eval import novel
+    novel.fill_bibles(a.files)
 elif a.cmd == "export-train":
     from novel_blind_eval import trainset
     trainset.run(a.files, a.max_chapters, not a.no_beats, a.min_judges, a.margin, a.min_human)

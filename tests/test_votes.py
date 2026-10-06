@@ -14,7 +14,7 @@ from unittest.mock import patch
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())       # 单独跑这个文件时，不碰真正的数据目录
 os.environ.setdefault("ADMIN_TOKEN", "test-token")
 
-from novel_blind_eval import arena, config, db, server  # noqa: E402
+from novel_blind_eval import arena, config, db, server, llm  # noqa: E402
 
 
 class Client:
@@ -68,6 +68,8 @@ class VoteBindingTest(unittest.TestCase):
             self.t = {(p, v): c.execute("INSERT INTO texts(premise_id,variant_id,content) VALUES(?,?,?)",
                                         (p, v, f"情境{p}写法{v}。她推开门，屋里一股霉味。")).lastrowid
                       for p in self.prem for v in (self.h, self.va, self.vb)}
+            for p in c.execute("SELECT * FROM premises").fetchall():
+                c.execute("UPDATE texts SET spec=? WHERE premise_id=?", (llm.spec(dict(p)), p["id"]))
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.addCleanup(self.httpd.server_close)

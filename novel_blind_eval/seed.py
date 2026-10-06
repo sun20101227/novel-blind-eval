@@ -82,6 +82,7 @@ DEMO = {
 
 def seed(demo=False):
     import json
+    from . import llm
     with db.write(), db.connect() as c:
         if not c.execute("SELECT 1 FROM premises").fetchone():
             for genre, text in PREMISES:
@@ -97,5 +98,5 @@ def seed(demo=False):
                 pid = c.execute("SELECT id FROM premises WHERE genre=? ORDER BY id LIMIT 1", (genre,)).fetchone()["id"]
                 for vname, content in items.items():
                     vid = c.execute("SELECT id FROM variants WHERE name=?", (vname,)).fetchone()["id"]
-                    c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,model,created_at) VALUES(?,?,?,?,?,?)",
-                              (pid, vid, content, "演示数据：由 Claude 模仿该写法写成，不是真实生成结果", "demo", db.now()))
+                    c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,model,created_at,spec) VALUES(?,?,?,?,?,?,?)",
+                              (pid, vid, content, "演示数据：由 Claude 模仿该写法写成，不是真实生成结果", "demo", db.now(), llm.spec(dict(c.execute("SELECT * FROM premises WHERE id=?", (pid,)).fetchone()))))

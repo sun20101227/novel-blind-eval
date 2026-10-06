@@ -4,6 +4,7 @@ import os
 import sqlite3
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 
 from . import config
@@ -16,6 +17,7 @@ CREATE TABLE IF NOT EXISTS premises(
   id INTEGER PRIMARY KEY,
   text TEXT NOT NULL,
   genre TEXT DEFAULT '',
+  bible TEXT DEFAULT '',
   context TEXT DEFAULT '',
   beats TEXT DEFAULT '',
   source TEXT DEFAULT '',
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS texts(
   content TEXT NOT NULL,
   full_content TEXT DEFAULT '',
   source_note TEXT DEFAULT '',
+  generation TEXT DEFAULT '{}',
   model TEXT DEFAULT '',
   active INTEGER DEFAULT 1,
   chars INTEGER DEFAULT 0,          -- 完整正文的字数（不含空白）
@@ -66,6 +69,8 @@ CREATE TABLE IF NOT EXISTS judgments(
   id INTEGER PRIMARY KEY,
   participant_id TEXT NOT NULL,
   text_id INTEGER NOT NULL,
+  fast INTEGER DEFAULT 0,
+  quality_source TEXT DEFAULT 'legacy',
   human INTEGER NOT NULL,          -- -2 肯定是AI … +2 肯定是人
   read INTEGER NOT NULL,           -- -1 不想读 / 0 一般 / +1 想读
   tags TEXT DEFAULT '{}',
@@ -78,6 +83,7 @@ CREATE TABLE IF NOT EXISTS judgments(
 CREATE TABLE IF NOT EXISTS highlights(
   id INTEGER PRIMARY KEY,
   judgment_id INTEGER NOT NULL,
+  battle_id INTEGER,
   text_id INTEGER NOT NULL,
   participant_id TEXT NOT NULL,
   quote TEXT NOT NULL,
@@ -92,6 +98,8 @@ CREATE TABLE IF NOT EXISTS jobs(
   total INTEGER DEFAULT 0,
   done INTEGER DEFAULT 0,
   failed INTEGER DEFAULT 0,
+  calls INTEGER DEFAULT 0,
+  tokens INTEGER DEFAULT 0,
   message TEXT DEFAULT '',
   created_at TEXT,
   updated_at TEXT
@@ -103,6 +111,7 @@ CREATE TABLE IF NOT EXISTS battles(
   premise_id INTEGER,
   text_a INTEGER NOT NULL,
   text_b INTEGER NOT NULL,
+  quality_source TEXT DEFAULT 'legacy',
   winner TEXT NOT NULL CHECK(winner IN ('a','b','tie','bad')),   -- bad = 两篇都不行
   ai_guess TEXT DEFAULT '' CHECK(ai_guess IN ('','a','b','both','neither')),
   seconds INTEGER DEFAULT 0,
@@ -144,8 +153,31 @@ CREATE INDEX IF NOT EXISTS ix_t_var ON texts(variant_id);
 CREATE INDEX IF NOT EXISTS ix_h_text ON highlights(text_id);
 """
 
+SCHEMA += """
+INSERT OR IGNORE INTO meta(key,value) VALUES('data_version','0');
+INSERT OR IGNORE INTO meta(key,value) VALUES('database_id',lower(hex(randomblob(16))));
+CREATE TABLE IF NOT EXISTS bible_cache(key TEXT PRIMARY KEY, card TEXT NOT NULL, created_at TEXT);
+CREATE TABLE IF NOT EXISTS skips(
+ id INTEGER PRIMARY KEY, participant_id TEXT NOT NULL, premise_id INTEGER,
+ text_a INTEGER NOT NULL, text_b INTEGER NOT NULL, reason TEXT NOT NULL,
+ seconds INTEGER DEFAULT 0, created_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_s_part ON skips(participant_id);
+"""
+SCHEMA += "\n".join(
+    f"CREATE TRIGGER IF NOT EXISTS revision_{table}_{action} AFTER {action} ON {table} "
+    "BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='data_version'; END;"
+    for table in ("judgments", "battles", "texts", "variants", "premises", "highlights")
+    for action in ("INSERT", "UPDATE", "DELETE"))
+
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("premises", "bible", "TEXT DEFAULT ''"),
+    ("judgments", "fast", "INTEGER DEFAULT 0"),
+    ("judgments", "quality_source", "TEXT DEFAULT 'legacy'"),
+    ("battles", "quality_source", "TEXT DEFAULT 'legacy'"),
+    ("texts", "generation", "TEXT DEFAULT '{}'"),
+    ("jobs", "calls", "INTEGER DEFAULT 0"),
+    ("jobs", "tokens", "INTEGER DEFAULT 0"),
     ("premises", "context", "TEXT DEFAULT ''"),
     ("premises", "beats", "TEXT DEFAULT ''"),
     ("premises", "source", "TEXT DEFAULT ''"),
@@ -344,3 +376,42 @@ def backup(tag="auto"):
         for f in old:
             f.unlink(missing_ok=True)
     return dst
+
+
+def ranking_key(c):
+    return (get_meta(c, "database_id"), get_meta(c, "data_version"), getattr(c, "scope", "all"))
+
+
+def stale_ids(c):
+    from . import llm
+    specs = {r["id"]: llm.spec(dict(r)) for r in c.execute("SELECT * FROM premises")}
+    return [r["id"] for r in c.execute("SELECT t.id,t.premise_id,t.spec FROM texts t JOIN variants v ON v.id=t.variant_id "
+                                      "WHERE t.archived=0 AND v.kind='prompt'")
+            if r["premise_id"] in specs and r["spec"] != specs[r["premise_id"]]]
+
+
+def archive_stale(c):
+    c.executemany("UPDATE texts SET archived=1,active=0 WHERE id=?", ((tid,) for tid in stale_ids(c)))
+
+
+class Snapshot(sqlite3.Connection):
+    scope = "all"
+    words = ()
+
+
+def snapshot(c):
+    """Capture under the store lock; callers compute on this private copy after releasing it."""
+    from . import textutil
+    out = sqlite3.connect(":memory:", factory=Snapshot, check_same_thread=False)
+    out.row_factory = sqlite3.Row
+    raw = c.serialize()
+    out.deserialize(raw[:18] + b"\x01\x01" + raw[20:])
+    out.words = tuple(textutil.load_banned(config.BANNED_WORDS_FILE))
+    return out
+
+
+def prepare_snapshot(c):
+    archive_stale(c)
+    c.commit()
+    c.execute("PRAGMA query_only=ON")
+    return c

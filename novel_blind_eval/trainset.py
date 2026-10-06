@@ -102,7 +102,8 @@ def sft_from_books(files, eval_books, max_chapters, beats, log):
             if beats and i not in bt:
                 continue
             body = bodies[i]
-            premise = dict(context=novel.context_before(chs, i), beats=bt.get(i, ""), target_chars=textutil.nchars(body))
+            premise = dict(context=novel.context_before(chs, i), beats=bt.get(i, ""), target_chars=textutil.nchars(body),
+                           bible=novel.cached_bible(chs, i) if beats else "")
             rows.append(_row(llm.task_message(premise), completion=_say(body), origin="book", source=f"{book}#{i}", group=book))
             n += 1
         log(f"  {book}：{n} 章")
@@ -121,7 +122,7 @@ def text_scores(c, min_judges):
         "SELECT t.id, t.premise_id, t.content, t.full_content, v.kind, v.name, "
         "AVG(j.human) AS human, AVG(j.read) AS read, COUNT(*) AS n "
         "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
-        "WHERE t.premise_id IS NOT NULL AND t.archived=0 GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
+        "WHERE t.premise_id IS NOT NULL AND t.archived=0 AND j.fast=0 GROUP BY t.id HAVING COUNT(*) >= ?", (min_judges,))]
 
 
 def sft_distill(texts, premises, min_human):
@@ -169,7 +170,12 @@ def run(paths=(), max_chapters=0, beats=True, min_judges=2, margin=0.5, min_huma
     with db.connect() as c:
         eval_books = {r["source"].rsplit("#", 1)[0] for r in c.execute("SELECT source FROM premises WHERE source != ''")}
         premises = {r["id"]: dict(r) for r in c.execute("SELECT * FROM premises")}
-        texts = text_scores(c, min_judges)
+        snap = db.snapshot(c)
+    try:
+        db.prepare_snapshot(snap)
+        texts = text_scores(snap, min_judges)
+    finally:
+        snap.close()
     log(f"训练书：{len(files)} 本（导入过擂台的评测书会跳过）")
     book_rows, books = sft_from_books(files, eval_books, max_chapters, beats, log)
     distill = sft_distill(texts, premises, min_human)

@@ -7,6 +7,8 @@
 - 配对（优先）：只看真人和这种写法都有文章的情境，逐个情境算“这种写法 − 真人”的差，再平均。
   同一段剧情下比较，情境本身好坏的影响被抵消，同样的数据量下结论更可靠。续写情境天然就是这种结构。
 - 不配对：直接拿这种写法的所有文章和真人的所有文章比。配对的情境少于 MIN_PAIRED 个时用它。
+
+范围（大致范围、和真人比的上下限）按读者整体重新抽样；读者不到 ARENA_MIN_READERS 人时不给范围。
 """
 import json
 import random
@@ -17,21 +19,87 @@ from collections import Counter, defaultdict
 from . import config, db, textutil
 
 MIN_PAIRED = 5
+BOOT_ROUNDS = 200
 _cache = {"key": None, "value": None}
 _cache_lock = threading.Lock()
+_compute_lock = threading.Lock()
+
+# 划线和备注也必须来自有效评价，不能绕过快速评价过滤再进入提示词总结。
+COUNTED_HIGHLIGHT = ("((h.judgment_id>0 AND EXISTS(SELECT 1 FROM judgments j WHERE j.id=h.judgment_id AND j.fast=0))"
+                     " OR (h.battle_id IS NOT NULL AND EXISTS(SELECT 1 FROM battles b WHERE b.id=h.battle_id AND b.fast=0)))")
 
 
-def boot_ci(values, iters=2000, seed=11):
-    rng = random.Random(seed)
-    n = len(values)
-    means = sorted(statistics.mean(rng.choice(values) for _ in range(n)) for _ in range(iters))
-    return means[int(0.025 * iters)], means[int(0.975 * iters)]
+def _avg(xs):
+    return sum(xs) / len(xs) if xs else None
 
 
-def boot_diff(a, b, iters=2000, seed=13):
-    rng = random.Random(seed)
-    d = sorted(statistics.mean(rng.choice(a) for _ in a) - statistics.mean(rng.choice(b) for _ in b) for _ in range(iters))
-    return statistics.mean(a) - statistics.mean(b), d[int(0.025 * iters)], d[int(0.975 * iters)]
+class _Board:
+    """把判断整理成“每位读者打过哪些文章、打了几分”，以及每种写法、每个情境下有哪些文章。
+    重新抽样时每一轮只做加法，1 万条判断抽 200 轮约一秒。"""
+
+    def __init__(self, judg, tinfo, human_ids):
+        self.readers = sorted(judg)
+        pos = {tid: i for i, tid in enumerate(tinfo)}
+        self.n = len(pos)
+        self.marks = [[(pos[tid], h) for tid, h, _ in judg[rd]] for rd in self.readers]
+        self.human = set(human_ids)
+        self.texts = defaultdict(list)                          # 写法 -> 文章
+        self.by_prem = defaultdict(lambda: defaultdict(list))   # 写法 -> 情境 -> 文章
+        self.human_prem = defaultdict(list)                     # 情境 -> 真人的文章（几组真人合在一起）
+        for tid, i in pos.items():
+            vid, pid = tinfo[tid]
+            self.texts[vid].append(i)
+            if pid is not None:
+                (self.human_prem[pid] if vid in self.human else self.by_prem[vid][pid]).append(i)
+
+    def means(self, weights):
+        """每篇文章的平均像人分，weights 是每位读者被算几次；这一轮没人读到的文章为 None。"""
+        sh, sn = [0.0] * self.n, [0] * self.n
+        for k, rows in zip(weights, self.marks):
+            if k:
+                for i, h in rows:
+                    sh[i] += h * k
+                    sn[i] += k
+        return [s / k if k else None for s, k in zip(sh, sn)]
+
+    def summary(self, m):
+        """文章平均分 m → ({写法: 像人分}, {写法: [逐情境“这种写法 − 真人”]}, {写法: 不配对的差})。
+        像人分先按文章平均、再按写法平均，被读得多的文章不会压过被读得少的。"""
+        avg = lambda idx: _avg([m[i] for i in idx if m[i] is not None])  # noqa: E731
+        score = {v: a for v, idx in self.texts.items() if (a := avg(idx)) is not None}
+        human_all = avg([i for v in self.human for i in self.texts.get(v, ())])
+        human_prem = {p: a for p, idx in self.human_prem.items() if (a := avg(idx)) is not None}
+        paired, unpaired = {}, {}
+        for v, a in score.items():
+            if v in self.human:
+                continue
+            paired[v] = [x - human_prem[p] for p, idx in self.by_prem[v].items()
+                         if p in human_prem and (x := avg(idx)) is not None]
+            unpaired[v] = None if human_all is None else a - human_all
+        return score, paired, unpaired
+
+    def bootstrap(self, rounds=BOOT_ROUNDS, seed=11):
+        """按读者整体重新抽样：每轮有放回地抽读者，只用抽中读者的打分重算。
+        返回 {写法: {"h": [像人分], "paired": [(配对情境数, 平均差)], "unpaired": [差]}}，每项一轮一个数。"""
+        out = defaultdict(lambda: {"h": [], "paired": [], "unpaired": []})
+        rng, n = random.Random(seed), len(self.readers)
+        for _ in range(rounds):
+            weights = [0] * n
+            for _ in range(n):
+                weights[rng.randrange(n)] += 1
+            score, paired, unpaired = self.summary(self.means(weights))
+            for v, a in score.items():
+                out[v]["h"].append(a)
+                if paired.get(v):
+                    out[v]["paired"].append((len(paired[v]), _avg(paired[v])))
+                if unpaired.get(v) is not None:
+                    out[v]["unpaired"].append(unpaired[v])
+        return out
+
+
+def _pct(values):
+    values = sorted(values)
+    return values[int(0.025 * len(values))], values[min(len(values) - 1, int(0.975 * len(values)))]
 
 
 NEAR_HUMAN = 0.5    # 像人分差在这个范围以内，算“和真人很接近”
@@ -49,92 +117,107 @@ def verdict_vs_human(d, lo, hi):
     return "还说不准（读的人或篇数还不够）"
 
 
-def leaderboard(c, public=True):
-    # 有新判断或新文章才重算（bootstrap 比较慢）
-    key = tuple(c.execute("SELECT (SELECT COUNT(*) FROM judgments), (SELECT MAX(id) FROM judgments), "
-                          "(SELECT COUNT(*) FROM texts), (SELECT SUM(active) FROM texts), "
-                          "(SELECT group_concat(id || status || name || description, '|') FROM variants)").fetchone())
-    words = textutil.load_banned(config.BANNED_WORDS_FILE)
-    key += (tuple(words),)
+def leaderboard(c):
+    """单篇打分排行榜。数据有变动才重算；同一时间只算一份，其他请求等着拿结果。"""
+    words = c.words if isinstance(c, db.Snapshot) else textutil.load_banned(config.BANNED_WORDS_FILE)
+    key = db.ranking_key(c) + (tuple(words), config.ARENA_MIN_READERS)
     with _cache_lock:
         if _cache["key"] == key:
             return _cache["value"]
-    value = _leaderboard(c, words)
-    with _cache_lock:
-        _cache.update(key=key, value=value)
+    with _compute_lock:
+        with _cache_lock:
+            if _cache["key"] == key:
+                return _cache["value"]
+        value = _leaderboard(c, words)
+        with _cache_lock:
+            _cache.update(key=key, value=value)
     return value
 
 
 def _leaderboard(c, words):
     vs = {r["id"]: dict(r) for r in c.execute(
-        "SELECT id,kind,name,description,system_prompt,pre_steps,final_prefix,author,parent_id FROM variants v WHERE " + db.pool(c))}
-    per_text = defaultdict(lambda: {"h": [], "r": []})
-    tinfo = {}
-    for r in c.execute("SELECT j.text_id, j.human, j.read, t.variant_id, t.premise_id FROM judgments j JOIN texts t ON t.id=j.text_id "
-                       "WHERE t.archived=0"):
-        per_text[r["text_id"]]["h"].append(r["human"])
-        per_text[r["text_id"]]["r"].append(r["read"])
+        "SELECT id,kind,name,description,author,parent_id FROM variants v WHERE " + db.pool(c))}
+    judg = defaultdict(list)
+    tinfo, readers_by_variant = {}, defaultdict(set)
+    for r in c.execute("SELECT j.participant_id, j.text_id, j.human, j.read, t.variant_id, t.premise_id "
+                       "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
+                       "WHERE j.fast=0 AND t.archived=0 AND " + db.pool(c)):
+        judg[r["participant_id"]].append((r["text_id"], r["human"], r["read"]))
         tinfo[r["text_id"]] = (r["variant_id"], r["premise_id"])
-
-    # 禁用词密度：按完整正文算（没有完整正文时用片段）
-    banned = defaultdict(lambda: [0, 0])
-    n_texts = Counter()
+        readers_by_variant[r["variant_id"]].add(r["participant_id"])
+    banned, n_texts = defaultdict(lambda: [0, 0]), Counter()
     for r in c.execute("SELECT variant_id, content, full_content FROM texts WHERE archived=0"):
         n_texts[r["variant_id"]] += 1
         body = r["full_content"] or r["content"]
         banned[r["variant_id"]][0] += textutil.banned_hits(body, words)
         banned[r["variant_id"]][1] += textutil.nchars(body)
-
-    by = defaultdict(lambda: {"h": [], "r": [], "n": 0})
-    by_prem = defaultdict(lambda: defaultdict(list))        # variant -> premise -> [每篇文章的平均分]
-    for tid, d in per_text.items():
-        vid, pid = tinfo[tid]
-        b = by[vid]
-        b["h"].append(statistics.mean(d["h"]))
-        b["r"].append(statistics.mean(d["r"]))
-        b["n"] += len(d["h"])
-        if pid is not None:
-            by_prem[vid][pid].append(statistics.mean(d["h"]))
-
     human_ids = [i for i, v in vs.items() if v["kind"] == "human"]
-    human_scores = [x for i in human_ids for x in by[i]["h"]]
-    human_prem = defaultdict(list)
-    for i in human_ids:
-        for pid, xs in by_prem[i].items():
-            human_prem[pid].extend(xs)
+    human_readers = set().union(*(readers_by_variant[i] for i in human_ids))
+    # 想读分和判断数只要点估计；像人分和“和真人比”还要估计范围，交给 _Board
+    per_text = defaultdict(lambda: [0, 0])
+    for rows in judg.values():
+        for tid, _, r in rows:
+            per_text[tid][0] += r
+            per_text[tid][1] += 1
+    read_by, n_by = defaultdict(list), Counter()
+    for tid, (rs, n) in per_text.items():
+        read_by[tinfo[tid][0]].append(rs / n)
+        n_by[tinfo[tid][0]] += n
+    human_judged = sum(len(read_by[i]) for i in human_ids)
+    board = _Board(judg, tinfo, human_ids)
+    score, paired, unpaired = board.summary(board.means([1] * len(board.readers)))
+    # 范围按读者整体重新抽样。同一个读者口味很一致，他打的 30 次分不是 30 份独立证据，按文章或情境抽样会让范围偏窄
+    boot = board.bootstrap() if len(board.readers) >= config.ARENA_MIN_READERS else {}
 
     out = []
     for vid, v in vs.items():
-        b = by.get(vid, {"h": [], "r": [], "n": 0})
         hits, chars = banned[vid]
+        judged = len(read_by[vid])
         item = dict(id=vid, kind=v["kind"], name=v["name"], description=v["description"], author=v["author"],
-                    parent_id=v["parent_id"], texts=n_texts.get(vid, 0), judged_texts=len(b["h"]), judgments=b["n"],
-                    human=statistics.mean(b["h"]) if b["h"] else None,
-                    read=statistics.mean(b["r"]) if b["r"] else None,
+                    parent_id=v["parent_id"], texts=n_texts.get(vid, 0), judged_texts=judged, judgments=n_by[vid],
+                    human=score.get(vid), read=_avg(read_by[vid]), readers=len(readers_by_variant[vid]),
                     banned_per_k=round(hits / chars * 1000, 2) if chars else None)
-        if len(b["h"]) >= 2:
-            item["ci"] = boot_ci(b["h"])
-        if v["kind"] != "human":
-            diffs = [statistics.mean(xs) - statistics.mean(human_prem[pid])
-                     for pid, xs in by_prem[vid].items() if human_prem.get(pid)]
-            if len(diffs) >= MIN_PAIRED:
-                d, lo, hi = boot_diff(diffs, [0.0])
-                item["vs_human"] = dict(diff=d, lo=lo, hi=hi, verdict=verdict_vs_human(d, lo, hi),
-                                        paired=True, n=len(diffs))
-            elif len(b["h"]) >= 2 and len(human_scores) >= 2:
-                d, lo, hi = boot_diff(b["h"], human_scores)
-                item["vs_human"] = dict(diff=d, lo=lo, hi=hi, verdict=verdict_vs_human(d, lo, hi),
-                                        paired=False, n=len(b["h"]))
+        bt = boot.get(vid) or {"h": [], "paired": [], "unpaired": []}
+        enough_readers = item["readers"] >= config.ARENA_MIN_READERS
+        if enough_readers and judged >= 2 and len(bt["h"]) >= BOOT_ROUNDS * 0.9:
+            item["ci"] = _pct(bt["h"])
+        if v["kind"] != "human" and vid in score:
+            ds = paired.get(vid) or []
+            is_paired = len(ds) >= MIN_PAIRED
+            if is_paired or (judged >= 2 and human_judged >= 2):
+                diff = _avg(ds) if is_paired else unpaired[vid]
+                n = len(ds) if is_paired else judged
+                # 配对：只用抽中读者里情境数仍够 MIN_PAIRED 的那几轮
+                xs = [m for k, m in bt["paired"] if k >= MIN_PAIRED] if is_paired else bt["unpaired"]
+                related_v, related_h = set(), set()
+                shared = set(board.by_prem[vid]) & set(board.human_prem)
+                for reader, marks in judg.items():
+                    for tid, _, _ in marks:
+                        mark_v, mark_p = tinfo[tid]
+                        if not is_paired or mark_p in shared:
+                            if mark_v == vid:
+                                related_v.add(reader)
+                            if mark_v in human_ids:
+                                related_h.add(reader)
+                enough_comparison = min(len(related_v), len(related_h)) >= config.ARENA_MIN_READERS
+                if enough_comparison and len(xs) >= BOOT_ROUNDS * 0.9:
+                    lo, hi = _pct(xs)
+                    item["vs_human"] = dict(diff=diff, lo=lo, hi=hi, verdict=verdict_vs_human(diff, lo, hi), paired=is_paired, n=n)
+                else:
+                    item["vs_human"] = dict(diff=diff, lo=None, hi=None, paired=is_paired, n=n,
+                                            verdict=(f"还说不准（任一方读者不到 {config.ARENA_MIN_READERS} 人）"
+                                                     if not enough_comparison else "还说不准（可比较的样本不足）"))
+        item["incomparable_reason"] = "" if item.get("ci") else "相关有效读者或文章不足"
         out.append(item)
     out.sort(key=lambda x: (x["kind"] != "human", -(x["human"] if x["human"] is not None else -9)))
     totals = dict(
-        participants=c.execute("SELECT COUNT(DISTINCT j.participant_id) n FROM judgments j JOIN texts t ON t.id=j.text_id "
-                               "WHERE t.archived=0").fetchone()["n"],
-        judgments=c.execute("SELECT COUNT(*) n FROM judgments j JOIN texts t ON t.id=j.text_id WHERE t.archived=0").fetchone()["n"],
-        texts=c.execute("SELECT COUNT(*) n FROM texts WHERE active=1").fetchone()["n"],
+        participants=len(board.readers), min_readers=config.ARENA_MIN_READERS,
+        judgments=sum(len(values) for values in judg.values()),
+        texts=c.execute("SELECT COUNT(*) n FROM texts t JOIN variants v ON v.id=t.variant_id "
+                        "WHERE t.active=1 AND t.archived=0 AND " + db.pool(c)).fetchone()["n"],
     )
     dec = c.execute("SELECT j.human, v.kind FROM judgments j JOIN texts t ON t.id=j.text_id "
-                    "JOIN variants v ON v.id=t.variant_id WHERE j.human != 0 AND t.archived=0").fetchall()
+                    "JOIN variants v ON v.id=t.variant_id WHERE j.fast=0 AND j.human != 0 AND t.archived=0 AND " + db.pool(c)).fetchall()
     if dec:
         totals["crowd_accuracy"] = sum(1 for r in dec if (r["human"] > 0) == (r["kind"] == "human")) / len(dec)
     return dict(variants=out, totals=totals)
@@ -143,7 +226,7 @@ def _leaderboard(c, words):
 def highlights(c, variant_id, only_retired=True, limit=30):
     """某种写法的文章里，读者最常划出来的句子。公开页面只显示已经下线的文章，避免泄露正在测的答案。"""
     q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-         "WHERE t.variant_id=? AND t.archived=0" + (" AND t.active=0" if only_retired else ""))
+         "WHERE t.variant_id=? AND t.archived=0 AND " + COUNTED_HIGHLIGHT + (" AND t.active=0" if only_retired else ""))
     return _agg_highlights(c.execute(q, (variant_id,)), limit)
 
 
@@ -170,7 +253,7 @@ def feedback(c, variant_id):
     hs = highlights(c, variant_id, only_retired=False, limit=200)
     bad_tags, comments, scores = Counter(), [], []
     for r in c.execute("SELECT j.human, j.tags, j.comment FROM judgments j JOIN texts t ON t.id=j.text_id "
-                       "WHERE t.variant_id=? AND t.archived=0", (variant_id,)):
+                       "WHERE t.variant_id=? AND t.archived=0 AND j.fast=0", (variant_id,)):
         scores.append(r["human"])
         try:
             bad_tags.update(json.loads(r["tags"] or "{}").get("bad", []))
@@ -203,7 +286,7 @@ def preferences(c, limit=20):
     kinds = {r["id"]: r["kind"] for r in c.execute("SELECT id, kind FROM variants")}
     tags = defaultdict(list)                 # (good/bad, 标签) -> 贴了这个标签的判断的像人分
     comments, n, n_ai = [], 0, 0
-    for r in c.execute("SELECT j.human, j.tags, j.comment, t.variant_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE t.archived=0 ORDER BY j.id"):
+    for r in c.execute("SELECT j.human, j.tags, j.comment, t.variant_id FROM judgments j JOIN texts t ON t.id=j.text_id WHERE j.fast=0 AND t.archived=0 ORDER BY j.id"):
         n += 1
         try:
             tg = json.loads(r["tags"] or "{}")
@@ -219,7 +302,8 @@ def preferences(c, limit=20):
 
     def hl(kind, on_ai):
         q = ("SELECT h.quote, h.kind, h.tags, h.comment, h.participant_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-             "JOIN variants v ON v.id=t.variant_id WHERE h.kind=? AND t.archived=0 AND v.kind" + ("!='human'" if on_ai else "='human'"))
+             "JOIN variants v ON v.id=t.variant_id WHERE h.kind=? AND t.archived=0 AND " + COUNTED_HIGHLIGHT +
+             " AND v.kind" + ("!='human'" if on_ai else "='human'"))
         return _agg_highlights(c.execute(q, (kind,)), limit)
 
     board = leaderboard(c)["variants"]
@@ -241,7 +325,7 @@ def banned_candidates(c, words, limit=40):
     """读者划成“像 AI”的短句里，出现在多篇文章、还不在禁用词表里的，作为禁用词候选。"""
     seen = defaultdict(set)
     for r in c.execute("SELECT h.quote, h.text_id FROM highlights h JOIN texts t ON t.id=h.text_id "
-                       "WHERE h.kind='ai' AND t.archived=0"):
+                       "WHERE h.kind='ai' AND t.archived=0 AND " + COUNTED_HIGHLIGHT):
         q = r["quote"].strip()
         if 2 <= len(q) <= 16 and q not in words:
             seen[q].add(r["text_id"])

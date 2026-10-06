@@ -4,17 +4,24 @@
 
 一种写法 = 身份（system_prompt）+ 前置步骤（pre_steps）+ 写正文前的话（final_prefix）
           + 写完后的修改步骤（post_steps，可选，比如去 AI 味润色）。
-提示词里可用的占位符：{premise} 情境、{banned_words} 禁用词表；修改步骤里另有 {draft} 初稿。
+提示词里可用的占位符：{premise} 情境、{banned_words} 禁用词表、{book_bible} 续写情境的设定卡；修改步骤里另有 {draft} 初稿。
 """
 import hashlib
 import json
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
-from . import config, db, textutil
+from . import config, db, textutil, logs
+
+_jobs_lock = threading.RLock()
+_active_jobs = set()
+_usage = threading.local()
 
 TASK = ("情境：{premise}\n\n请根据这个情境，写这个故事的第一章，约{n}字。"
         "只输出小说正文：不要标题，不要章节号，不要在正文前后加任何说明。")
@@ -29,6 +36,10 @@ class Blocked(Exception):
 
 class LLMError(Exception):
     pass
+
+
+class JobRunning(ValueError):
+    """同一写法的任务还在执行，拒绝重复排队。"""
 
 
 def endpoint(variant=None):
@@ -53,34 +64,40 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
     req = urllib.request.Request(ep["base_url"].rstrip("/") + "/chat/completions", data=body,
                                  headers={"Content-Type": "application/json",
                                           "Authorization": f"Bearer {ep['key']}"})
-    empty = 0
     for attempt in range(1, 5):
+        started = time.monotonic()
+        _usage.calls = getattr(_usage, "calls", 0) + 1
         try:
             with urllib.request.urlopen(req, timeout=config.LLM_TIMEOUT) as r:
                 data = json.loads(r.read())
+            _usage.tokens = getattr(_usage, "tokens", 0) + int((data.get("usage") or {}).get("total_tokens") or 0)
             ch = (data.get("choices") or [{}])[0]
             text = re.sub(r"<think>.*?</think>", "", (ch.get("message") or {}).get("content") or "", flags=re.S).strip()
-            if text:
-                return text
-            empty += 1
-            if empty >= 2:
-                raise Blocked(str(ch.get("finish_reason") or "empty"))
+            logs.event("model_call", elapsed=time.monotonic() - started)
+            if not text:
+                raise Blocked("模型未返回正文")
+            return text
         except Blocked:
             raise
-        except Exception as e:  # noqa: BLE001  网络错误、限流等：等一会儿重试
+        except Exception as e:
+            error_id = logs.event("model_call", error=e, elapsed=time.monotonic() - started)
             code = getattr(e, "code", None)
-            if code in (401, 403):
-                raise LLMError("API key 无效或没有权限") from e
-            if attempt == 4:
-                raise LLMError(str(e)) from e
-        time.sleep(4 * attempt)
-    raise Blocked("empty")
+            retry = (code == 429 or (code is not None and 500 <= code <= 599)
+                     or (code is None and isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))))
+            if not retry or attempt == 4:
+                raise LLMError(f"模型调用失败（错误编号 {error_id}）") from None
+            time.sleep(min(2 ** (attempt - 1), 8))
+    raise LLMError("模型调用失败")
 
 
 def premise_block(p):
-    """情境在提示词里的样子。续写情境 = 前文 + 这一章要发生的事。"""
+    """情境在提示词里的样子。续写情境 = 设定卡（有的话）+ 前文 + 这一章要发生的事。
+    设定卡放在所有写法共用的这一块里：真人作者知道全部前情，AI 只看前文的话，人物和设定天生对不上。"""
     if p.get("context"):
-        out = f"这是一部正在连载的小说。\n\n【前文（节选）】\n{p['context']}"
+        out = "这是一部正在连载的小说。"
+        if p.get("bible"):
+            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{p['bible']}"
+        out += f"\n\n【前文（节选）】\n{p['context']}"
         if p.get("beats"):
             out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{p['beats']}"
         return out
@@ -118,41 +135,21 @@ def spec(p):
 SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
 
 
-def target_chars(p):
-    """这个情境要 AI 写多少字：续写情境和真人这一章一样长（导入时已按 CONT_MAX_CHARS 截过），普通情境用 CHAPTER_CHARS。
-    续写时要点是从真人整章提炼的，字数不对等的话，AI 要把同样多的剧情塞进更短的篇幅，开头那段读起来就会偏赶。"""
-    if p.get("context") and p.get("target_chars"):
-        return int(p["target_chars"])
-    return config.CHAPTER_CHARS
-
-
-def task_message(p):
-    """统一的写作任务（不含写法自己的提示词）。所有写法共用，保证比较公平。"""
-    return _fill(TASK_CONT if p.get("context") else TASK, premise=premise_block(p), n=target_chars(p))
-
-
-def spec(p):
-    """出题指纹：情境、前文、要点、设定卡、目标字数、任务措辞，任何一项变了指纹就变，旧文章算过期。"""
-    return hashlib.sha1(task_message(p).encode("utf-8")).hexdigest()[:12]
-
-
-SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
-
-
 def generate(variant, premise):
     """premise 是情境的一行（dict）。返回 (读者看到的片段, 完整正文, 是否写短了)。"""
-    banned = "、".join(textutil.load_banned(config.BANNED_WORDS_FILE))
+    # 写法里能用的占位符：{banned_words} 禁用词表、{book_bible} 设定卡（没有设定卡的情境替换成空），步骤里另有 {premise}
+    ph = dict(banned_words="、".join(variant["_banned"] if "_banned" in variant else textutil.load_banned(config.BANNED_WORDS_FILE)), book_bible=premise.get("bible") or "")
     block = premise_block(premise)
     n = target_chars(premise)
     mt = min(8000, int(n * 1.5) + 500)
-    opts = dict(temperature=variant.get("temperature"), ep=endpoint(variant))
+    opts = dict(temperature=variant.get("temperature"), ep=variant.get("_endpoint") or endpoint(variant))
     msgs = []
     if variant.get("system_prompt"):
-        msgs.append({"role": "system", "content": _fill(variant["system_prompt"], banned_words=banned)})
+        msgs.append({"role": "system", "content": _fill(variant["system_prompt"], **ph)})
     for step in variant.get("pre_steps") or []:
-        msgs.append({"role": "user", "content": _fill(step, premise=block, banned_words=banned)})
+        msgs.append({"role": "user", "content": _fill(step, premise=block, **ph)})
         msgs.append({"role": "assistant", "content": chat(msgs, **opts)})
-    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", banned_words=banned) + task_message(premise)})
+    msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", **ph) + task_message(premise)})
     best = ""
     for attempt in range(3):
         full = textutil.clean(chat(msgs, max_tokens=mt, **opts))
@@ -165,7 +162,7 @@ def generate(variant, premise):
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
         revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, banned_words=banned)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
+            step, premise=block, draft=full, **ph)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
@@ -194,45 +191,174 @@ def health(c):
     return dict(variants=by_v, premises=by_p, specs=specs)
 
 
-def start_job(variant_id, premise_ids, samples=1):
-    """后台生成：这种写法 × 每个情境 × samples 篇。"""
+HEARTBEAT = 30      # 任务运行时每隔这么多秒更新一次 updated_at
+JOB_STALE = 120     # 进行中的任务超过这么多秒没更新，就当它已经中断（服务重启、命令行被关掉）
+
+
+def _ago(seconds):
+    return (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat(timespec="seconds")
+
+
+def job_rows(c, where="1=1", args=(), limit=20):
+    if config.STORAGE_BACKEND == "drive":
+        return db.rows(c.execute(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (*args, limit)))
+    """生成任务列表，新的在前。进行中但很久没心跳的显示为 interrupted（已中断），点补齐就能接着生成。"""
+    return db.rows(c.execute(
+        "SELECT id, variant_id, total, done, failed, message, created_at, updated_at, "
+        "CASE WHEN status='running' AND updated_at<? THEN 'interrupted' ELSE status END AS status "
+        f"FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (_ago(JOB_STALE), *args, limit)))
+
+
+def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", specs=None):
+    """只读预览：fill 补到 samples 篇，extra 额外生成 samples 篇；只计算启用的情境，只把在测（上线）的文章算作已有。
+    过期文章不算已有篇数，开始补齐时会作废。调用数是正常情况下的估计，不含重试。specs 是算好的出题指纹，可以不给。"""
+    if mode not in ("fill", "extra") or not isinstance(samples, int) or not 1 <= samples <= 5:
+        raise ValueError("生成模式须为 fill / extra，每个情境的篇数须为 1–5")
+    v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
+    if not v or v["kind"] != "prompt" or v["status"] != "approved":
+        raise ValueError("只有已通过的提示词写法才能生成")
+    prem = db.rows(c.execute("SELECT * FROM premises WHERE active=1 ORDER BY id"))
+    if premise_ids is not None:
+        wanted = set(premise_ids)
+        prem = [p for p in prem if p["id"] in wanted]
+    specs = {p["id"]: (specs or {}).get(p["id"]) or spec(p) for p in prem}
+    have = {p["id"]: 0 for p in prem}
+    stale = 0
+    for t in c.execute("SELECT premise_id,spec,active FROM texts WHERE variant_id=? AND archived=0", (variant_id,)):
+        pid = t["premise_id"]
+        if pid not in specs:
+            continue
+        if t["spec"] != specs[pid]:
+            stale += 1
+        elif t["active"]:
+            have[pid] += 1
+    items = [dict(id=p["id"], existing=have[p["id"]], spec=specs[p["id"]],
+                  needed=samples if mode == "extra" else max(0, samples - have[p["id"]])) for p in prem]
+    total = sum(p["needed"] for p in items)
+    steps = 1 + len(v.get("pre_steps") or []) + len(v.get("post_steps") or [])
+    cutoff = "" if config.STORAGE_BACKEND == "drive" else _ago(JOB_STALE)
+    running = c.execute("SELECT id FROM jobs WHERE variant_id=? AND status='running' AND updated_at>=? ORDER BY id LIMIT 1",
+                        (variant_id, cutoff)).fetchone()
+    return dict(variant_id=variant_id, name=v["name"], mode=mode, samples=samples, total=total, steps=steps,
+                calls=total * steps, stale=stale, premises=items, running_job=running["id"] if running else None,
+                configured=enabled(v))
+
+
+def plan_brief(plan):
+    """管理页用的简表：不带逐个情境的明细，只带“已有 k 篇的情境有几个”，页面上换目标篇数时自己算缺口。"""
+    have = Counter(p["existing"] for p in plan["premises"])
+    return {**{k: plan[k] for k in ("total", "calls", "steps", "stale", "running_job", "configured")},
+            "premises": len(plan["premises"]), "have": {str(k): n for k, n in sorted(have.items())}}
+
+
+def generation_record(v, p):
+    fields = {k: v.get(k) for k in ("id", "system_prompt", "pre_steps", "post_steps", "final_prefix")}
+    ep = v.get("_endpoint") or endpoint(v)
+    return dict(variant=fields, model=ep["model"], base_url=ep["base_url"],
+                temperature=v.get("temperature", config.LLM_TEMPERATURE), premise=spec(p),
+                banned=v["_banned"] if "_banned" in v else textutil.load_banned(config.BANNED_WORDS_FILE))
+
+
+def start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
+    with _jobs_lock:
+        if config.STORAGE_BACKEND == "drive":
+            from .cloud import store
+            store.begin_task()
+        try:
+            return _start_job(variant_id, premise_ids, samples, mode)
+        except BaseException:
+            if config.STORAGE_BACKEND == "drive":
+                store.end_task()
+            raise
+
+
+def _start_job(variant_id, premise_ids=None, samples=1, mode="fill"):
+    """检查任务、计算缺口、作废旧文章和创建任务在同一事务内完成，重复请求不会重复调用模型。"""
     with db.write(), db.connect() as c:
+        c.execute("BEGIN IMMEDIATE")
+        # 很久没心跳的“进行中”任务其实已经断了（服务重启、命令行被关掉），标成已中断，不再挡着补齐
+        if config.STORAGE_BACKEND != "drive":
+            c.execute("UPDATE jobs SET status='interrupted' WHERE status='running' AND updated_at<?", (_ago(JOB_STALE),))
+        plan = generation_plan(c, variant_id, premise_ids, samples, mode)
+        if plan["running_job"] is not None:
+            raise JobRunning(f"已有任务 #{plan['running_job']} 在进行中，请等完成后再补齐")
+        if plan["total"] and not plan["configured"]:
+            raise ValueError("还没有配置大模型，没法生成")
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
-        prem = db.rows(c.execute(f"SELECT * FROM premises WHERE id IN ({','.join('?' * len(premise_ids))})", premise_ids).fetchall()) if premise_ids else []
-        jobs = [(p, k) for p in prem for k in range(samples)]
+        v.update(_endpoint=endpoint(v), temperature=config.LLM_TEMPERATURE, _banned=textutil.load_banned(config.BANNED_WORDS_FILE))
+        prem = {p["id"]: dict(p) for p in c.execute("SELECT * FROM premises WHERE active=1")}
+        jobs = [(prem[p["id"]], k) for p in plan["premises"] for k in range(p["needed"])]
+        for p in plan["premises"]:
+            c.execute("UPDATE texts SET archived=1, active=0 WHERE variant_id=? AND premise_id=? "
+                      "AND archived=0 AND spec!=?", (variant_id, p["id"], p["spec"]))
         cur = c.execute("INSERT INTO jobs(variant_id,status,total,created_at,updated_at) VALUES(?,?,?,?,?)",
-                        (variant_id, "running", len(jobs), db.now(), db.now()))
+                        (variant_id, "running" if jobs else "finished", len(jobs), db.now(), db.now()))
         job_id = cur.lastrowid
+    logs.event("generation_start")
+    if not jobs:
+        if config.STORAGE_BACKEND == "drive":
+            from .cloud import store
+            store.end_task()
+        return job_id
+    _active_jobs.add(job_id)
 
     def one(item):
         p, _ = item
+        _usage.calls = _usage.tokens = 0
         try:
             ex, full, short = generate(v, p)
             with db.write(), db.connect() as c:
-                c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,created_at) "
-                          "VALUES(?,?,?,?,?,?,?,?,?)",
-                          (p["id"], variant_id, ex, full, endpoint(v)["model"], textutil.nchars(full), int(short), spec(p), db.now()))
-                c.execute("UPDATE jobs SET done=done+1, updated_at=? WHERE id=?", (db.now(), job_id))
-        except Exception as e:  # noqa: BLE001
+                # 生成途中情境被改过或停用时，保留结果供检查，但不能放回阅读池。
+                current = c.execute("SELECT * FROM premises WHERE id=?", (p["id"],)).fetchone()
+                outdated = not current or not current["active"] or spec(dict(current)) != spec(p)
+                current_v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
+                outdated = outdated or not current_v or current_v["status"] != "approved" or generation_record(current_v, p) != generation_record(v, p)
+                c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,generation,created_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation_record(v, p), ensure_ascii=False), db.now()))
+                if outdated:
+                    c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
+                c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
+        except Exception as e:
+            error_id = logs.event("generation_article", error=e)
             with db.write(), db.connect() as c:
-                msg = "被内容审核拦下" if isinstance(e, Blocked) else str(e)[:200]
-                c.execute("UPDATE jobs SET failed=failed+1, message=?, updated_at=? WHERE id=?", (msg, db.now(), job_id))
+                c.execute("UPDATE jobs SET failed=failed+1,calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
+                          (_usage.calls, _usage.tokens, f"{'内容审核未返回正文' if isinstance(e, Blocked) else '生成失败'}（错误编号 {error_id}）", db.now(), job_id))
 
     def run():
+        stop = threading.Event()
+
+        def beat():                                   # 心跳：证明任务还活着，见 JOB_STALE
+            while not stop.wait(HEARTBEAT):
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE jobs SET updated_at=? WHERE id=? AND status='running'", (db.now(), job_id))
+
+        if config.STORAGE_BACKEND == "local":
+            threading.Thread(target=beat, daemon=True).start()
         try:
             with ThreadPoolExecutor(max_workers=max(1, config.LLM_CONCURRENCY)) as ex:
                 list(ex.map(one, jobs))
-            with db.write(), db.connect() as c:
-                c.execute("UPDATE jobs SET status='finished', updated_at=? WHERE id=?", (db.now(), job_id))
         finally:
-            if config.STORAGE_BACKEND == "drive":
-                from .cloud import store
-                store.end_task()
+            stop.set()
+            try:
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE jobs SET status=CASE WHEN failed>0 THEN 'failed' ELSE 'finished' END, updated_at=? WHERE id=?", (db.now(), job_id))
+                logs.event("generation_finish")
+            except Exception as e:
+                logs.event("generation_commit", error=e)
+            finally:
+                _active_jobs.discard(job_id)
+                if config.STORAGE_BACKEND == "drive":
+                    from .cloud import store
+                    store.end_task()
 
-    if config.STORAGE_BACKEND == "drive":
-        from .cloud import store
-        store.begin_task()
-    threading.Thread(target=run, daemon=True).start()
+    try:
+        threading.Thread(target=run, daemon=True).start()
+    except Exception:
+        _active_jobs.discard(job_id)
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE jobs SET status='finished',failed=total,message=? WHERE id=?", ("任务未能启动，请重新补齐", job_id))
+        raise
     return job_id
 
 
@@ -251,6 +377,50 @@ def extract_beats(chapter):
     return chat([{"role": "user", "content": prompt}], temperature=0.2).strip()
 
 
+# 设定卡：给续写的人看的人物、关系、处境和设定。只用这一章之前的内容，不剧透
+CARD_FIELDS = """- 主要人物：姓名、身份、性格和说话方式，每人一两句；
+- 人物之间的关系；
+- 到这里为止的处境：谁在哪里、在做什么、有什么悬而未决的事；
+- 重要设定：世界观、能力或等级体系、地名、组织、关键物品。"""
+BIBLE = ("下面是一部小说里“{title}”之前的内容。接下来有人要接着写“{title}”，请为他整理一张设定卡：\n" + CARD_FIELDS + "\n"
+         "只写到这里为止已经交代过的内容，不要猜后面的剧情，不评价文笔，不引用原文的句子。不超过 {n} 字。只输出设定卡本身。\n\n"
+         "【小说内容】\n{text}")
+BIBLE_NOTES = ("下面是一部小说中间的一段（{span}）。请整理这一段里交代的设定要点：出场人物（身份、性格、说话方式）、人物关系、"
+               "发生的大事、重要设定（世界观、能力体系、地名、组织、物品）。只写这一段里有的，不评价文笔，不引用原文。"
+               "不超过 {n} 字。只输出要点。\n\n【这一段】\n{text}")
+BIBLE_MERGE = ("下面是同一部小说前后几段的设定要点，按时间顺序排列。接下来有人要接着写“{title}”，请把它们合并成一张设定卡：\n"
+               + CARD_FIELDS + "\n后面的要点和前面冲突时，以后面的为准。不要猜后面的剧情。不超过 {n} 字。只输出设定卡本身。\n\n{notes}")
+
+
+def _card(prompt):
+    """设定卡的回复：去掉客套话和 Markdown 记号，保留分行；太长就按整行截短（要求不超过 BIBLE_CHARS 字，模型常常写超）。
+    不用 textutil.clean：它会把“主要人物：”这种短短的第一行当成标题删掉。"""
+    reply = re.sub(r"<think>.*?</think>", "", chat([{"role": "user", "content": prompt}], temperature=0.2), flags=re.S)
+    lines = [re.sub(r"^#+\s*|\*\*", "", line).rstrip() for line in reply.strip().splitlines() if line.strip()]
+    while lines and textutil.PREAMBLE.search(lines[0]):
+        lines.pop(0)
+    out, n = [], 0
+    for line in lines:
+        if out and n + textutil.nchars(line) > config.BIBLE_CHARS * 1.25:
+            break
+        out.append(line)
+        n += textutil.nchars(line)
+    return "\n".join(out)
+
+
+def extract_bible(text, title):
+    return _card(_fill(BIBLE, title=title, n=config.BIBLE_CHARS, text=text))
+
+
+def bible_notes(text, span):
+    return _card(_fill(BIBLE_NOTES, span=span, n=config.BIBLE_CHARS, text=text))
+
+
+def merge_bible(notes, title):
+    body = "\n\n".join(f"【第 {k} 段】\n{x}" for k, x in enumerate(notes, 1))
+    return _card(_fill(BIBLE_MERGE, title=title, n=config.BIBLE_CHARS, notes=body))
+
+
 # 起草 / 总结写法时，告诉模型一种写法由哪几部分组成
 FORMAT = """写法的格式：
 - system_prompt：身份 / 系统提示词。
@@ -258,6 +428,7 @@ FORMAT = """写法的格式：
 - final_prefix：放在写作任务前面的一段话。写作任务（“根据情境写第一章”或“接着前文写下一章”，以及字数要求）由程序统一加在最后，你不用写。
 - post_steps：写完后的修改步骤，最多 2 步，每步是一次全新的请求，用 {draft} 表示初稿、{premise} 表示情境。
 - 任何地方都可以用 {banned_words}，会被替换成禁用词表（AI 常用的套话）。
+- 续写情境的公共部分已经带着设定卡（人物和设定）；想在别处再引用，可以写 {book_bible}。
 - 不要写死任何具体情节，所有情境都用这同一种写法。
 - 不要堆砌“文笔优美”“生动形象”这类空话，要写具体、能照着做的要求。"""
 

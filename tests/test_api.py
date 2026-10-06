@@ -87,6 +87,9 @@ class Client:
         self.cookie, self.csrf, self.pid = reader_session()
 
     def call(self, method, path, body=None, admin=False):
+        if method == "POST" and path == "/api/judge":
+            age_issues()
+            body = dict(body, seconds=body.get("seconds", 60))
         req = urllib.request.Request(self.base + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
                                      headers={"Content-Type": "application/json", "Cookie": self.cookie, "X-CSRF-Token": self.csrf,
@@ -177,7 +180,7 @@ class FlowTest(unittest.TestCase):
         for _ in range(100):
             s, ov = c.call("GET", "/api/admin/overview", admin=True)
             job = next(j for j in ov["jobs"] if j["id"] == r["job_id"])
-            if job["status"] == "finished":
+            if job["status"] != "running":
                 break
             time.sleep(0.1)
         self.assertEqual(job["done"], 3)
@@ -231,7 +234,7 @@ class FlowTest(unittest.TestCase):
         for _ in range(200):
             s, ov = c.call("GET", "/api/admin/overview", admin=True)
             job = next(x for x in ov["jobs"] if x["id"] == j["job_id"])
-            if job["status"] == "finished":
+            if job["status"] != "running":
                 break
             time.sleep(0.1)
         self.assertEqual(job["failed"], 1)
@@ -262,7 +265,7 @@ class FlowTest(unittest.TestCase):
         for _ in range(200):
             s, ov = c.call("GET", "/api/admin/overview", admin=True)
             job = next(x for x in ov["jobs"] if x["id"] == r["job_id"])
-            if job["status"] == "finished":
+            if job["status"] != "running":
                 break
             time.sleep(0.1)
         self.assertEqual(job["done"], 8, job)
@@ -580,7 +583,7 @@ class FlowTest(unittest.TestCase):
         for _ in range(200):
             s, ov = c.call("GET", "/api/admin/overview", admin=True)
             job = next(x for x in ov["jobs"] if x["id"] == job_id)
-            if job["status"] == "finished":
+            if job["status"] != "running":
                 return job
             time.sleep(0.1)
         self.fail("生成任务没有结束")

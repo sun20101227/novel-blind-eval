@@ -96,7 +96,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
       <span class="grow"></span>
       <span class="keys meta"><kbd>Enter</kbd> 提交</span>
       <button class="ghost" id="commentBtn">写几句备注</button>
-      <button class="solid" id="submit" disabled>提交</button>
+      <select id="skipReason" aria-label="跳过原因"><option>没读完</option><option>不喜欢这个题材</option><option>情境看不懂</option><option>其他</option></select><button class="ghost" id="skip">跳过</button><button class="solid" id="submit" disabled>提交</button>
     </div>
   </div>
   <div class="in" id="revealBox" hidden>
@@ -303,6 +303,12 @@ document.addEventListener("mousedown", e => {
 /* ---------- 投票 ---------- */
 $("#votes").addEventListener("click", e => { const b = e.target.closest("button"); if(!b || sending || revealed) return; winner = b.dataset.w; paint(); });
 $("#guess").addEventListener("click", e => { const b = e.target.closest(".chip"); if(!b || sending || revealed) return; guess = guess === b.dataset.g ? "" : b.dataset.g; paint(); });
+$("#skip").addEventListener("click", async () => {
+  if(!cur || sending || revealed) return;
+  sending = true; paint();
+  try { await api("/api/battle/skip", {method:"POST",body:{a:cur.a.id,b:cur.b.id,reason:$("#skipReason").value}}); await next(); }
+  catch(e){toast(e.message);} finally{sending=false;paint();}
+});
 $("#submit").addEventListener("click", submit);
 $("#nextBtn").addEventListener("click", () => next().catch(e => toast(e.message)));
 document.addEventListener("keydown", e => {
