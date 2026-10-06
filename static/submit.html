@@ -47,7 +47,8 @@
   <div id="list"></div>
 </main>
 <script src="/static/app.js"></script>
-<script>
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header("/submit");
 let VARS = [];
 const STEP_PH = "比如：下面是一段小说的情境。请为这个故事的主角写一份人物小传……\n\n情境：{premise}";
@@ -100,6 +101,7 @@ document.addEventListener("click", e => {
   const b = e.target.closest("[data-fork]"); if(!b) return;
   fill(VARS.find(v => String(v.id) === b.dataset.fork), true);
 });
-</script>
+
+});</script>
 </body>
 </html>

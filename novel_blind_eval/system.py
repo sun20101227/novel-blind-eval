@@ -3,9 +3,9 @@ import base64
 import json
 import threading
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
-from . import cloud, config, credentials, db, drive, llm, novel
+from . import cloud, config, credentials, db, drive, llm, novel, logs
 
 
 def redirect_uri():
@@ -19,6 +19,7 @@ def redirect_uri():
 
 def handle(handler, method, path):
     from .server import need
+    from . import cloud_books
     b = handler.body() if method in ("POST", "PUT") else {}
     if method == "GET" and path == "/api/admin/system":
         from . import updater
@@ -67,21 +68,20 @@ def handle(handler, method, path):
         cloud.store.restore(data)
         return {"ok": True}
     if method == "POST" and path == "/api/admin/system/import":
+        file_id = str(b.get('file_id') or '')
+        if not file_id:
+            uploaded = cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))
+            file_id = uploaded['id']
         need(llm.enabled(), "请先在系统设置中填写模型地址、密钥和模型名称")
-        raw = decode_upload(b, 16 * 1024 * 1024)
-        name = Path(str(b.get("name", "novel.txt")).replace("\\", "/")).name[:200]
-        need(name.lower().endswith(".txt"), "请选择小说 TXT 文件")
         n = int(b.get("n", 20))
         need(1 <= n <= 200, "每次导入 1 到 200 章")
         genre = str(b.get("genre", ""))[:20]
-        need(len(novel.chapters(novel.decode(raw))) >= 5, "没有识别到足够章节（至少 5 章，每章至少 800 字）")
         reserved = False
         try:
             with db.write(), db.connect() as c:
                 need(not c.execute("SELECT 1 FROM jobs WHERE status='running'").fetchone(), "请等当前任务结束后再导入")
-                cloud.store.client.create(name, raw, "raw")
                 jid = c.execute("INSERT INTO jobs(status,total,created_at,updated_at,message) VALUES('running',?,?,?,?)",
-                                (n, db.now(), db.now(), "正在导入小说")).lastrowid
+                                (n, db.now(), db.now(), "正在从云盘读取小说：" + file_id)).lastrowid
                 cloud.store.begin_task()
                 reserved = True
         except Exception:
@@ -91,19 +91,47 @@ def handle(handler, method, path):
 
         def run():
             try:
-                count = novel.import_content(Path(name).stem, raw, n, genre, log=lambda _: None)
+                name, raw = cloud_books.read(file_id)
+                need(len(novel.chapters(novel.decode(raw))) >= 5, "没有识别到足够章节（至少 5 章，每章至少 800 字）")
+                report = {}
+                count = novel.import_content(Path(name).stem, raw, n, genre, log=lambda _: None, report=report)
                 with db.connect() as c:
-                    c.execute("UPDATE jobs SET status='finished', done=?, message='导入完成', updated_at=? WHERE id=?", (count, db.now(), jid))
-            except Exception:
+                    failed = report.get('failed', 0)
+                    c.execute("UPDATE jobs SET status=?,total=?,done=?,failed=?,message=?,updated_at=? WHERE id=?",
+                              ('failed' if failed else 'finished', report.get('total', count), count, failed,
+                               '部分章节失败，再次导入只补未完成章节' if failed else '导入完成' if count else '没有新的可导入章节', db.now(), jid))
+            except Exception as exc:
+                number = logs.event('novel_import', error=exc)
                 try:
                     with db.connect() as c:
-                        c.execute("UPDATE jobs SET status='failed', failed=1, message='导入失败，请检查云盘连接和模型配置后重试', updated_at=? WHERE id=?", (db.now(), jid))
+                        c.execute("UPDATE jobs SET status='failed', failed=1, message=?, updated_at=? WHERE id=?",
+                                  (f'导入失败，请检查章节格式、云盘和模型配置（错误编号 {number}）', db.now(), jid))
                 except cloud.Unavailable:
                     pass
             finally:
                 cloud.store.end_task()
-        threading.Thread(target=run, daemon=True).start()
-        return {"ok": True, "job_id": jid}
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except Exception:
+            cloud.store.end_task()
+            with db.connect() as c:
+                c.execute("UPDATE jobs SET status='failed',failed=total,message='导入任务未能启动，请重试' WHERE id=?", (jid,))
+            raise
+        return {"ok": True, "job_id": jid, "file_id": file_id}
+    if path == '/api/admin/system/books':
+        if method == 'POST':
+            return cloud_books.upload(b.get('name', 'novel.txt'), decode_upload(b, cloud_books.MAX_BYTES))
+        if method == 'GET':
+            cloud.store.begin_task()
+            try:
+                page = parse_qs(urlsplit(handler.path).query).get('page', [''])[0]
+                need(len(page) <= 2000, '分页标识太长')
+                result = cloud.store.client.books_page(page)
+                return {'books': result.get('files', []), 'next_page': result.get('nextPageToken', '')}
+            finally:
+                cloud.store.end_task()
+    if path == '/api/admin/system/books/preview' and method == 'POST':
+        return cloud_books.preview(str(b.get('file_id') or ''))
     if path.startswith("/api/admin/system/update/") and method == "POST":
         from . import updater
         action = path.rsplit("/", 1)[-1]

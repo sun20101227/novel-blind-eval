@@ -225,9 +225,9 @@ class Client:
                            method="PUT", data=data, headers={"Content-Type": "application/octet-stream", "If-Match": self.etag})
         self.etag = json.loads(raw)["etag"]
 
-    def create(self, name, data, kind):
+    def create(self, name, data, kind, properties=None):
         boundary = "novel-blind-eval_" + secrets.token_hex(16)
-        metadata = json.dumps(dict(name=name, parents=[self.folder], appProperties={"kind": kind}), ensure_ascii=False).encode()
+        metadata = json.dumps(dict(name=name, parents=[self.folder], appProperties={**(properties or {}), "kind": kind}), ensure_ascii=False).encode()
         body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode() + metadata +
                 f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{boundary}--\r\n".encode())
         raw, _ = self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
@@ -239,12 +239,29 @@ class Client:
             raise DriveError("文件类型不正确")
         return self.find(f"'{self.folder}' in parents and appProperties has {{ key='kind' and value='{kind}' }}")
 
-    def read_file(self, file_id, kinds):
-        if not file_id.isalnum() and any(x not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for x in file_id):
+    def raw_by_hash(self, digest):
+        if len(digest) != 64 or any(x not in '0123456789abcdef' for x in digest):
+            raise DriveError('文件摘要不正确')
+        return self.find(f"'{self.folder}' in parents and appProperties has {{ key='kind' and value='raw' }} "
+                         f"and appProperties has {{ key='sha256' and value='{digest}' }}")
+
+    def books_page(self, page=''):
+        args = dict(q=f"trashed=false and '{self.folder}' in parents and appProperties has {{ key='kind' and value='raw' }}",
+                    fields='nextPageToken,files(id,name,size,modifiedTime,appProperties)', pageSize=50, orderBy='createdTime desc')
+        if page:
+            args['pageToken'] = page
+        return self.json('/files?' + urllib.parse.urlencode(args))
+
+    def file_info(self, file_id, kinds):
+        if not file_id or any(x not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for x in file_id):
             raise DriveError("文件编号不正确")
-        meta = self.json(f"/files/{file_id}?fields=id,parents,appProperties,trashed")
+        meta = self.json(f"/files/{file_id}?fields=id,name,size,parents,appProperties,trashed")
         if meta.get("trashed") or self.folder not in meta.get("parents", []) or meta.get("appProperties", {}).get("kind") not in kinds:
             raise DriveError("只能使用本应用工作目录中的对应文件")
+        return meta
+
+    def read_file(self, file_id, kinds):
+        self.file_info(file_id, kinds)
         return self.call(f"/files/{file_id}?alt=media")[0]
 
     def trash(self, file_id):

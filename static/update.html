@@ -35,7 +35,8 @@ label.check{display:inline-flex; gap:.35rem; align-items:center}
   </section>
 </main>
 <script src="/static/app.js"></script>
-<script>
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header("");
 let ST = null, CHECK = null, polling = false;
 let previousInstance='';
@@ -182,6 +183,7 @@ document.addEventListener("click", async e => {
   }
 });
 load().catch(e => toast(e.message));
-</script>
+
+});</script>
 </body>
 </html>

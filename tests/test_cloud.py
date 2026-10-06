@@ -52,14 +52,26 @@ class FakeDrive:
         if self.remote.ambiguous:
             raise drive.DriveError("reply lost")
 
-    def create(self, name, data, kind):
+    def create(self, name, data, kind, properties=None):
         fid = "file" + str(len(self.remote.files) + 1)
-        item = dict(id=fid, name=name, kind=kind, data=data, appProperties={"kind": kind})
+        item = dict(id=fid, name=name, kind=kind, data=data, appProperties={**(properties or {}), "kind": kind})
         self.remote.files[fid] = item
         return {k: v for k, v in item.items() if k != "data"}
 
     def files(self, kind):
         return [{k: v for k, v in x.items() if k != "data"} for x in reversed(list(self.remote.files.values())) if x["kind"] == kind]
+
+    def raw_by_hash(self, digest):
+        return [x for x in self.files('raw') if x['appProperties'].get('sha256') == digest]
+
+    def books_page(self, page=''):
+        books, start = self.files('raw'), int(page or 0)
+        return dict(files=books[start:start+50], nextPageToken=str(start+50) if start+50 < len(books) else '')
+
+    def file_info(self, fid, kinds):
+        self.read_file(fid, kinds)
+        value = self.remote.files[fid]
+        return {k:v for k,v in value.items() if k != 'data'}
 
     def trash(self, fid):
         del self.remote.files[fid]

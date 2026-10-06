@@ -140,7 +140,8 @@ details.note[open] > summary{margin-bottom:.35rem}
   </section>
 </main>
 <script src="/static/app.js"></script>
-<script>
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header("/results");
 const fmt = (v, d = 2) => v === null || v === undefined ? "—" : (v >= 0 ? "+" : "") + v.toFixed(d);
 const pct = v => v === null || v === undefined ? "—" : Math.round(v * 100) + "%";
@@ -285,6 +286,7 @@ async function toggleDetail(tr){
 }
 document.addEventListener("click", e => { const tr = e.target.closest("tr.v"); if(tr && !e.target.closest("a")) toggleDetail(tr); });
 document.addEventListener("keydown", e => { if(e.key === "Enter" && e.target.matches?.("tr.v")) toggleDetail(e.target); });
-</script>
+
+});</script>
 </body>
 </html>

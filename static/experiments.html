@@ -8,7 +8,8 @@
 <p id="empty" class="note" hidden>尚未导入带来源书籍的情境。请先到系统设置导入同一题材的小说，并准备 20 个情境及真人对照。</p><label class="f">开发情境（选 10 个）<select id="development" multiple size="8"></select></label>
 <label class="f">留出情境（选 10 个，来源书籍不得与开发集重复）<select id="holdout" multiple size="8"></select></label>
 <button class="solid" id="create">创建批次</button></section>
-<div id="batches"></div><section id="report" class="card" hidden></section></main><script src="/static/app.js"></script><script>
+<div id="batches"></div><section id="report" class="card" hidden></section></main><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header('/experiments');
 let batches = [], variants = [];
 const selected = id => [...$(id).selectedOptions].map(o => Number(o.value));
@@ -55,4 +56,5 @@ $('#batches').onclick = async e => {
   } catch(e){toast(e.message);} finally{btn.disabled=false;}
 };
 load().catch(e => toast(e.message));
-</script></body></html>
+
+});</script></body></html>

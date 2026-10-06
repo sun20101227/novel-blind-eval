@@ -1,3 +1,4 @@
+App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
 const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
@@ -15,6 +16,19 @@ const fields = [
 function showSection(name){
   document.querySelectorAll("[data-panel]").forEach(el=>el.classList.toggle("settings-active",el.dataset.panel===name));
   document.querySelectorAll("[data-section]").forEach(el=>{if(el.dataset.section===name)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current");});
+  if(name==='import')loadBooks().catch(e=>toast(e.message));
+}
+
+let booksNext='', booksLoading=false;
+async function loadBooks(more=false){
+  if(booksLoading)return;
+  booksLoading=true;
+  try{
+    const r=await adminApi('/api/admin/system/books'+(more?'?page='+encodeURIComponent(booksNext):''));
+    const html=r.books.map(book=>`<div class="file-row"><span>${esc(book.name)}</span><button class="ghost" data-book-preview="${esc(book.id)}">预览</button><button class="ghost" data-book-import="${esc(book.id)}">从云盘导入</button></div>`).join('');
+    if(more)$('#cloudBooks').insertAdjacentHTML('beforeend',html);else $('#cloudBooks').innerHTML=html||'<p>还没有上传小说。</p>';
+    booksNext=r.next_page||'';$('#moreBooks').hidden=!booksNext;
+  }finally{booksLoading=false;}
 }
 
 function renderStorage(s){
@@ -26,7 +40,7 @@ function renderStorage(s){
 
 async function load(){
   current = await adminApi("/api/admin/system");
-  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=false;
+  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;
   const s=current.storage;
   renderStorage(s);
   $(".connection-details").open=!s.ready;
@@ -43,8 +57,10 @@ async function load(){
     await mailEditor.load();
     const v=current.settings.values;
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
+      `<label class="f"><span>流式接收模型输出</span><select id="setting_LLM_STREAM"><option value="1">开启（推荐）</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>揭晓内容</span><select id="setting_REVEAL_DETAIL"><option value="kind">只说真人或 AI</option><option value="name">同时显示写法名称</option></select></label>`;
+    $("#setting_LLM_STREAM").value=v.LLM_STREAM ? "1" : "0";
     $("#setting_ARENA_REVEAL").value=v.ARENA_REVEAL ? "1" : "0";
     $("#setting_REVEAL_DETAIL").value=v.REVEAL_DETAIL;
     $("#githubRepo").value=v.GITHUB_REPOSITORY || ""; $("#githubRef").value=v.GITHUB_REF || "main";
@@ -84,19 +100,24 @@ document.addEventListener("click",async e=>{
     }else if(b.id==="reconnect"){await adminApi("/api/admin/system/reconnect",{method:"POST"});await load();}
     else if(b.id==="saveSettings"){
       const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value]));
-      body.ARENA_REVEAL=$("#setting_ARENA_REVEAL").value==="1";body.REVEAL_DETAIL=$("#setting_REVEAL_DETAIL").value;
+      body.LLM_STREAM=$("#setting_LLM_STREAM").value==="1";body.ARENA_REVEAL=$("#setting_ARENA_REVEAL").value==="1";body.REVEAL_DETAIL=$("#setting_REVEAL_DETAIL").value;
       if($("#clearReader").checked)body.ACCESS_TOKEN="";else if($("#readerToken").value)body.ACCESS_TOKEN=$("#readerToken").value;
       await adminApi("/api/admin/system/settings",{method:"PUT",body});
       if($("#llmKey").value)await adminApi("/api/admin/system/credentials",{method:"PUT",body:{llm_api_key:$("#llmKey").value}});
-      $("#readerToken").value="";$("#llmKey").value="";$("#clearReader").checked=false;toast("设置已保存");await load();
+      $("#readerToken").value="";$("#llmKey").value="";$("#clearReader").checked=false;App.saved();toast("设置已保存");await load();
     }else if(b.id==="saveGithub"){
       await adminApi("/api/admin/system/settings",{method:"PUT",body:{GITHUB_REPOSITORY:$("#githubRepo").value,GITHUB_REF:$("#githubRef").value}});
       if($("#githubToken").value)await adminApi("/api/admin/system/credentials",{method:"PUT",body:{github_token:$("#githubToken").value}});
       $("#githubToken").value="";candidate="";$("#installUpdate").disabled=true;toast("仓库配置已保存");await load();
-    }else if(b.id==="importNovel"){
+    }else if(b.id==="importNovel" || b.id==='uploadNovel'){
       const upload=await encodedFile("#novelFile",16*1024*1024);
-      const r=await adminApi("/api/admin/system/import",{method:"POST",body:{...upload,n:Number($("#novelCount").value),genre:$("#novelGenre").value}});
-      $("#novelFile").value="";toast(`已开始导入，任务 #${r.job_id}`,6000);
+      const file=await adminApi('/api/admin/system/books',{method:'POST',body:upload});
+      $("#novelFile").value="";App.saved();$('#bookStatus').textContent='TXT 已保存并校验，可随时从云盘读取。';await loadBooks();
+      if(b.id==='importNovel'){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:file.id,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;}
+    }else if(b.dataset.bookImport){const r=await adminApi('/api/admin/system/import',{method:'POST',body:{file_id:b.dataset.bookImport,n:Number($('#novelCount').value),genre:$('#novelGenre').value}});$('#bookStatus').textContent=`正在从云盘导入，任务 #${r.job_id}`;
+    }else if(b.dataset.bookPreview){const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.bookPreview}});$('#bookPreview').hidden=false;$('#bookPreview').textContent=`${r.name} · ${r.chapters} 章 · ${r.bytes} 字节\n\n${r.preview}`;
+    }else if(b.id==='refreshBooks'){await loadBooks();
+    }else if(b.id==='moreBooks'){await loadBooks(true);
     }else if(b.id==="backup" || b.id==="export"){
       await adminApi(b.id==="backup" ? "/api/admin/backup" : "/api/admin/export_save",{method:"POST"});toast("已保存到 Google Drive");await listFiles();
     }else if(b.id==="listFiles")await listFiles();
@@ -126,4 +147,6 @@ setInterval(async()=>{
   if((!token && sessionState.user?.role !== "admin") || document.hidden || $("#panel").hidden)return;
   try{const next=await adminApi("/api/admin/system");if(next.storage.ready!==current.storage.ready){await load();}else renderStorage(next.storage);}catch(e){$("#storageStatus").textContent="暂时无法获取保存状态，请检查连接后刷新。";}
 },20000);
-sessionReady.then(()=>{if(token || sessionState.user?.role === "admin")return load();}).catch(err=>toast(err.message,6000));
+sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403){$('#login').hidden=false;$('#panel').hidden=true;}else{$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
+
+});

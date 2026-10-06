@@ -34,6 +34,7 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
   <label class="f"><span>名字</span><input type="text" id="vName" maxlength="40"></label>
   <label class="f"><span>一句话说明</span><input type="text" id="vDesc" maxlength="300"></label>
   <div id="vPrompt">
+    <label class="f"><span>写作流程</span><select id="vWorkflow"><option value="classic">直接生成（保留原流程）</option><option value="reviewed">规划 → 分场景写作 → 审稿 → 有限修订</option></select><small>审稿流程每篇最多 8 次调用，加上自定义前后步骤，网络重试另计。中断后补缺会复用已保存阶段。已有文章会保留在旧写法版本。</small></label>
     <label class="f"><span>① 身份 / 系统提示词</span><textarea id="vSys" rows="5" maxlength="3000"></textarea></label>
     <label class="f"><span>② 前置步骤（最多 4 步，空着的不算；用 {premise} 表示情境）</span>
       <textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea><textarea class="vPre vstep" rows="3"></textarea></label>
@@ -49,7 +50,8 @@ ul.sum{margin:.2rem 0 .7rem; padding-left:1.3rem}
   <div class="btns"><button type="button" class="solid" id="vSave">保存</button><button type="button" class="ghost" id="vCancel">取消</button></div>
 </dialog>
 <script src="/static/app.js"></script>
-<script>
+<script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header("");
 let tab = "variants", OV = null;
 // 页面代次：每次加载、画一页都加一。异步请求回来时代次变了，说明等待期间已经切到别的页，结果直接丢掉，免得覆盖当前页和没保存的输入
@@ -89,6 +91,7 @@ function rVariants(){
       ${health(v)}</div>
     <p class="meta" style="margin:.3rem 0">${esc(v.description)}</p>
     ${v.system_prompt ? `<pre class="prompt">${esc(v.system_prompt)}</pre>` : ""}
+    ${v.workflow === "reviewed" ? '<p class="pill">规划 · 分场景 · 审稿 · 有限修订</p>' : ""}
     ${(v.pre_steps || []).map((s, i) => `<div class="meta">前置步骤 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
     ${v.final_prefix ? `<div class="meta">写正文前的话</div><pre class="prompt">${esc(v.final_prefix)}</pre>` : ""}
     ${(v.post_steps || []).map((s, i) => `<div class="meta">写完后的修改 ${i + 1}</div><pre class="prompt">${esc(s)}</pre>`).join("")}
@@ -142,6 +145,7 @@ function openEditor(v, copy){
   $("#vName").value = copy ? v.name + "（改）" : v.name; $("#vDesc").value = v.description || "";
   $("#vPrompt").hidden = v.kind !== "prompt";
   $("#vSys").value = v.system_prompt || ""; $("#vFin").value = v.final_prefix || "";
+  $("#vWorkflow").value = v.workflow || 'classic';
   document.querySelectorAll(".vPre").forEach((t, i) => t.value = (v.pre_steps || [])[i] || "");
   document.querySelectorAll(".vPost").forEach((t, i) => t.value = (v.post_steps || [])[i] || "");
   $("#vModel").value = v.model || ""; $("#vModel").placeholder = OV.model || ""; $("#vBase").value = v.base_url || "";
@@ -151,7 +155,7 @@ async function saveEditor(){
   const body = {name: $("#vName").value, description: $("#vDesc").value};
   if(EDIT.kind === "prompt") Object.assign(body, {system_prompt: $("#vSys").value, final_prefix: $("#vFin").value,
     pre_steps: [...document.querySelectorAll(".vPre")].map(t => t.value), post_steps: [...document.querySelectorAll(".vPost")].map(t => t.value),
-    model: $("#vModel").value, base_url: $("#vBase").value});
+    model: $("#vModel").value, base_url: $("#vBase").value, workflow: $('#vWorkflow').value});
   if(EDIT.id){ const r = await aapi(`/api/admin/variants/${EDIT.id}`, {method:"PUT", body}); EDIT.id = r.id || EDIT.id; }
   else EDIT.id = (await aapi("/api/admin/variants", {method:"POST", body:{...body, kind:"prompt", parent_id:EDIT.parent}})).id;
   $("#ved").close(); toast("已保存"); tab = "variants"; await load(); document.getElementById("v" + EDIT.id)?.scrollIntoView();
@@ -306,6 +310,7 @@ document.addEventListener("click", async e => {
   }catch(err){ toast(err.message, 4000); }
 });
 load().catch(e => toast(e.message));
-</script>
+
+});</script>
 </body>
 </html>

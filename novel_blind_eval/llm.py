@@ -13,6 +13,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import socket
+import uuid
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -31,7 +33,7 @@ TASK_CONT = ("{premise}\n\n请接着上面的前文，写下一章，约{n}字�
 
 
 class Blocked(Exception):
-    """模型回了空内容，多半是被内容审核拦下了。"""
+    """模型没有返回可展示的正文；不推断服务商未提供的原因。"""
 
 
 class LLMError(Exception):
@@ -59,37 +61,94 @@ def enabled(variant=None):
     return bool(ep["base_url"] and ep["key"] and ep["model"])
 
 
-def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None):
+def connection_error(exc):
+    code = getattr(exc, 'code', None)
+    reason = getattr(exc, 'reason', exc)
+    hint = {401: '模型服务拒绝密钥，请检查此端点对应的 API 密钥',
+            403: '模型服务拒绝访问，请检查密钥权限和模型分组',
+            404: '模型接口或模型名称不存在，请核对 API 根路径及服务返回的模型 ID',
+            429: '模型服务限流或额度不足，请稍后重试'}.get(code)
+    if not hint and code:
+        hint = f'模型服务返回 HTTP {code}，请检查模型服务的运行状态' if code >= 500 else f'模型服务拒绝请求（HTTP {code}），请检查模型参数与接口协议'
+    if not hint:
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            hint = '等待模型超时，请检查模型服务或改用响应更快的模型'
+        elif isinstance(reason, (ConnectionError, OSError)):
+            hint = '无法连接模型服务。Docker 中的 127.0.0.1 指网站容器；跨容器请使用同一网络中的模型服务名及内部端口'
+        else:
+            hint = '模型响应格式无效，请确认此地址提供 OpenAI 兼容接口'
+    number = logs.event('model_connection', error=exc)
+    return LLMError(f'{hint}（错误编号 {number}）')
+
+
+def _response_text(response, deadline):
+    """Accept JSON or SSE without retaining reasoning or partial failed responses."""
+    first = response.readline()
+    if not first.startswith((b'data:', b':', b'event:')) and first.strip():
+        data = json.loads(first + response.read())
+        choice = (data.get('choices') or [{}])[0]
+        return (choice.get('message') or {}).get('content') or '', choice.get('finish_reason'), data.get('usage') or {}
+    chunks, usage, finish, completed = [], {}, None, False
+    line = first
+    while line:
+        if time.monotonic() > deadline:
+            raise TimeoutError('model deadline')
+        if line.startswith(b'data:'):
+            value = line[5:].strip()
+            if value == b'[DONE]':
+                completed = True
+                break
+            if value:
+                event = json.loads(value)
+                if 'error' in event:
+                    raise ValueError('stream error')
+                usage = event.get('usage') or usage
+                choice = (event.get('choices') or [{}])[0]
+                delta = choice.get('delta') or {}
+                if isinstance(delta.get('content'), str):
+                    chunks.append(delta['content'])
+                finish = choice.get('finish_reason') or finish
+        line = response.readline()
+    if not completed and not finish:
+        raise ConnectionError('incomplete stream')
+    return ''.join(chunks), finish, usage
+
+
+def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=4, stream=None):
     """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
     ep = ep or endpoint({"model": model} if model else None)
     body = json.dumps({"model": ep["model"], "messages": messages,
                        "temperature": config.LLM_TEMPERATURE if temperature is None else temperature,
-                       "max_tokens": max_tokens}).encode()
+                       "max_tokens": max_tokens, "stream": getattr(config, 'LLM_STREAM', True) if stream is None else stream}).encode()
     req = urllib.request.Request(ep["base_url"].rstrip("/") + "/chat/completions", data=body,
                                  headers={"Content-Type": "application/json",
                                           "Authorization": f"Bearer {ep['key']}"})
-    for attempt in range(1, 5):
+    timeout = timeout or config.LLM_TIMEOUT
+    for attempt in range(1, attempts + 1):
         started = time.monotonic()
         _usage.calls = getattr(_usage, "calls", 0) + 1
         try:
-            with urllib.request.urlopen(req, timeout=config.LLM_TIMEOUT) as r:
-                data = json.loads(r.read())
-            _usage.tokens = getattr(_usage, "tokens", 0) + int((data.get("usage") or {}).get("total_tokens") or 0)
-            ch = (data.get("choices") or [{}])[0]
-            text = re.sub(r"<think>.*?</think>", "", (ch.get("message") or {}).get("content") or "", flags=re.S).strip()
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                content, finish, usage = _response_text(r, started + timeout)
+            _usage.tokens = getattr(_usage, "tokens", 0) + int(usage.get("total_tokens") or 0)
+            text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
             logs.event("model_call", elapsed=time.monotonic() - started)
+            if finish in ('length', 'max_tokens'):
+                raise LLMError('模型输出达到上限，结果未完成；请降低思考强度或缩短生成篇幅')
             if not text:
                 raise Blocked("模型未返回正文")
             return text
         except Blocked:
+            raise
+        except LLMError:
             raise
         except Exception as e:
             error_id = logs.event("model_call", error=e, elapsed=time.monotonic() - started)
             code = getattr(e, "code", None)
             retry = (code == 429 or (code is not None and 500 <= code <= 599)
                      or (code is None and isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))))
-            if not retry or attempt == 4:
-                raise LLMError(f"模型调用失败（错误编号 {error_id}）") from None
+            if not retry or attempt == attempts:
+                raise connection_error(e) from None
             time.sleep(min(2 ** (attempt - 1), 8))
     raise LLMError("模型调用失败")
 
@@ -116,6 +175,8 @@ def _fill(tpl, **kw):
 def target_chars(p):
     """这个情境要 AI 写多少字：续写情境和真人这一章一样长（导入时已按 CONT_MAX_CHARS 截过），普通情境用 CHAPTER_CHARS。
     续写时要点是从真人整章提炼的，字数不对等的话，AI 要把同样多的剧情塞进更短的篇幅，开头那段读起来就会偏赶。"""
+    if p.get('_target_chars'):
+        return p['_target_chars']
     if p.get("context") and p.get("target_chars"):
         return int(p["target_chars"])
     return config.CHAPTER_CHARS
@@ -141,12 +202,15 @@ SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
 
 def generate(variant, premise):
     """premise 是情境的一行（dict）。返回 (读者看到的片段, 完整正文, 是否写短了)。"""
+    if variant.get('workflow') == 'reviewed':
+        from . import writing
+        return writing.generate(variant, premise)
     # 写法里能用的占位符：{banned_words} 禁用词表、{book_bible} 设定卡（没有设定卡的情境替换成空），步骤里另有 {premise}
     ph = dict(banned_words="、".join(variant["_banned"] if "_banned" in variant else textutil.load_banned(config.BANNED_WORDS_FILE)), book_bible=premise.get("bible") or "")
     block = premise_block(premise)
     n = target_chars(premise)
     mt = min(8000, int(n * 1.5) + 500)
-    opts = dict(temperature=variant.get("temperature"), ep=variant.get("_endpoint") or endpoint(variant))
+    opts = dict(temperature=variant.get("temperature"), ep=variant.get("_endpoint") or endpoint(variant), stream=variant.get('_stream', config.LLM_STREAM))
     msgs = []
     if variant.get("system_prompt"):
         msgs.append({"role": "system", "content": _fill(variant["system_prompt"], **ph)})
@@ -166,7 +230,7 @@ def generate(variant, premise):
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
         revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, **ph)}], temperature=0.5, max_tokens=mt, ep=opts["ep"]))
+            step, premise=block, draft=full, **ph)}], temperature=0.5, max_tokens=mt, ep=opts["ep"], stream=opts['stream']))
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
@@ -247,7 +311,7 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     items = [dict(id=p["id"], existing=have[p["id"]], spec=specs[p["id"]],
                   needed=samples if mode == "extra" else max(0, samples - have[p["id"]])) for p in prem]
     total = sum(p["needed"] for p in items)
-    steps = 1 + len(v.get("pre_steps") or []) + len(v.get("post_steps") or [])
+    steps = (8 if v.get('workflow') == 'reviewed' else 1) + len(v.get("pre_steps") or []) + len(v.get("post_steps") or [])
     cutoff = "" if config.STORAGE_BACKEND == "drive" else _ago(JOB_STALE)
     running = c.execute("SELECT id FROM jobs WHERE variant_id=? AND status='running' AND updated_at>=? ORDER BY id LIMIT 1",
                         (variant_id, cutoff)).fetchone()
@@ -265,6 +329,10 @@ def plan_brief(plan):
 
 def generation_record(v, p):
     fields = {k: v.get(k) for k in ("id", "system_prompt", "pre_steps", "post_steps", "final_prefix")}
+    # Keep legacy classic fingerprints compatible; opt-in workflow has its own version.
+    if v.get('workflow') == 'reviewed':
+        from .writing import VERSION
+        fields['workflow'] = VERSION
     ep = v.get("_endpoint") or endpoint(v)
     return dict(variant=fields, model=ep["model"], base_url=ep["base_url"],
                 temperature=v.get("temperature", config.LLM_TEMPERATURE), premise=spec(p),
@@ -301,9 +369,22 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         if plan["total"] and not plan["configured"]:
             raise ValueError("还没有配置大模型，没法生成")
         v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
-        v.update(_endpoint=endpoint(v), temperature=config.LLM_TEMPERATURE, _banned=textutil.load_banned(config.BANNED_WORDS_FILE))
+        v.update(_endpoint=endpoint(v), temperature=config.LLM_TEMPERATURE, _banned=textutil.load_banned(config.BANNED_WORDS_FILE), _stream=config.LLM_STREAM)
         prem = {p["id"]: dict(p) for p in c.execute("SELECT * FROM premises WHERE active=1")}
-        jobs = [(prem[p["id"]], k) for p in plan["premises"] for k in range(p["needed"])]
+        jobs = []
+        for item in plan['premises']:
+            p = prem[item['id']]
+            p['_target_chars'] = target_chars(p)
+            fingerprint = hashlib.sha256(json.dumps(generation_record(v, p), sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+            resume = list(c.execute("SELECT id FROM generation_runs WHERE variant_id=? AND premise_id=? AND fingerprint=? AND status='pending' ORDER BY created_at,id",
+                                    (variant_id, p['id'], fingerprint))) if mode == 'fill' and v.get('workflow') == 'reviewed' else []
+            for k in range(item['needed']):
+                run_id = None
+                if v.get('workflow') == 'reviewed':
+                    run_id = resume[k]['id'] if k < len(resume) else uuid.uuid4().hex
+                    c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,?,?,?)',
+                              (run_id, variant_id, p['id'], fingerprint, db.now()))
+                jobs.append((p, run_id))
         for p in plan["premises"]:
             c.execute("UPDATE texts SET archived=1, active=0 WHERE variant_id=? AND premise_id=? "
                       "AND archived=0 AND spec!=?", (variant_id, p["id"], p["spec"]))
@@ -319,10 +400,10 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
     _active_jobs.add(job_id)
 
     def one(item):
-        p, _ = item
+        p, run_id = item
         _usage.calls = _usage.tokens = 0
         try:
-            ex, full, short = generate(v, p)
+            ex, full, short = generate({**v, '_run_id': run_id, '_job_id': job_id}, p)
             with db.write(), db.connect() as c:
                 # 生成途中情境被改过或停用时，保留结果供检查，但不能放回阅读池。
                 current = c.execute("SELECT * FROM premises WHERE id=?", (p["id"],)).fetchone()
@@ -334,12 +415,17 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                           (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation_record(v, p), ensure_ascii=False), db.now()))
                 if outdated:
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
+                if run_id:
+                    c.execute("UPDATE generation_runs SET status='finished',text_id=last_insert_rowid() WHERE id=?", (run_id,))
                 c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
         except Exception as e:
+            from .writing import Rejected
             error_id = logs.event("generation_article", error=e)
             with db.write(), db.connect() as c:
+                if run_id and isinstance(e, Rejected):
+                    c.execute("UPDATE generation_runs SET status='rejected' WHERE id=?", (run_id,))
                 c.execute("UPDATE jobs SET failed=failed+1,calls=calls+?,tokens=tokens+?,message=?,updated_at=? WHERE id=?",
-                          (_usage.calls, _usage.tokens, f"{'内容审核未返回正文' if isinstance(e, Blocked) else '生成失败'}（错误编号 {error_id}）", db.now(), job_id))
+                          (_usage.calls, _usage.tokens, f"{str(e) if isinstance(e, Rejected) else '模型未返回正文' if isinstance(e, Blocked) else '生成失败，可补缺重试'}（错误编号 {error_id}）", db.now(), job_id))
 
     def run():
         stop = threading.Event()

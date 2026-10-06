@@ -125,7 +125,7 @@ class SafetyTest(unittest.TestCase):
             for args, kwargs in request.call_args_list:
                 req = args[0]
                 self.assertEqual(req.full_url, 'https://model.example.test/v1/chat/completions')
-                self.assertEqual(json.loads(req.data)['max_tokens'], 8)
+                self.assertEqual(json.loads(req.data)['max_tokens'], 1024)
                 self.assertEqual(json.loads(req.data)['model'], 'test-model')
         self.assertEqual(self.fixture.remote.version, version)
 

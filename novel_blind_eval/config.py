@@ -118,6 +118,7 @@ LLM_MODEL = env("LLM_MODEL", "")
 LLM_TEMPERATURE = env_float("LLM_TEMPERATURE", 0.9)
 LLM_CONCURRENCY = env_int("LLM_CONCURRENCY", 3)
 LLM_TIMEOUT = env_int("LLM_TIMEOUT", 300)
+LLM_STREAM = env('LLM_STREAM', '1') != '0'
 # 写法里自己填了接口地址（比如自己训练、用 vLLM 起服务的模型）时用的 API key；vLLM 没设 --api-key 时随便填什么都行
 OTHER_LLM_API_KEY = env("OTHER_LLM_API_KEY", "EMPTY")
 CHAPTER_CHARS = env_int("CHAPTER_CHARS", 2500)      # 让 AI 写一章多长

@@ -268,7 +268,7 @@ store = Store()
 class Settings:
     # Non-secret settings are part of the database on Drive, never a local JSON file.
     fields = {"SITE_NAME": str, "ACCESS_TOKEN": str, "LLM_BASE_URL": str, "LLM_MODEL": str,
-              "LLM_TEMPERATURE": float, "LLM_CONCURRENCY": int, "LLM_TIMEOUT": int,
+              "LLM_TEMPERATURE": float, "LLM_CONCURRENCY": int, "LLM_TIMEOUT": int, "LLM_STREAM": bool,
               "CHAPTER_CHARS": int, "EXCERPT_CHARS": int, "CONTEXT_CHARS": int, "CONT_MAX_CHARS": int,
               "BACKUP_EVERY_HOURS": float, "BACKUP_KEEP": int, "REVEAL_AFTER": int,
               "ARENA_MIN_SECONDS": int, "SUBMIT_LIMIT_PER_DAY": int, "RATE_LIMIT_PER_MIN": int,

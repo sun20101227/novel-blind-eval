@@ -1,4 +1,6 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>受邀盲评 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head><body><main class="wrap"><h1>参与本轮盲评</h1><section class="card"><p>系统会将你分到单篇评价或擂台评价组。请认真阅读后提交；可以跳过不想读的对战。本轮评价期间不揭晓文章来源。</p><p>请勿交流文章来源或转发文章内容，以免影响其他读者的判断。</p><button class="solid" id="join">进入我的评价组</button><p id="message" role="status"></p></section></main><script src="/static/app.js"></script><script>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>受邀盲评 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head><body><main class="wrap"><h1>参与本轮盲评</h1><section class="card"><p>系统会将你分到单篇评价或擂台评价组。请认真阅读后提交；可以跳过不想读的对战。本轮评价期间不揭晓文章来源。</p><p>请勿交流文章来源或转发文章内容，以免影响其他读者的判断。</p><button class="solid" id="join">进入我的评价组</button><p id="message" role="status"></p></section></main><script src="/static/app.js"></script><script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
+
 header();
 $('#join').onclick=async()=>{try{const batch=Number(new URLSearchParams(location.search).get('batch_id'));if(!batch) throw new Error('邀请链接缺少实验批次');const r=await api('/api/batch/join',{method:'POST',body:{batch_id:batch}});location.href=(r.mode==='judge'?'/read':'/')+'?batch_id='+batch;}catch(e){$('#message').textContent=e.message;}};
-</script></body></html>
+
+});</script></body></html>

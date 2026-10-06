@@ -1,3 +1,4 @@
+App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on }) => {
 header('/operations');
 const bytes = n => n < 1e6 ? (n / 1024).toFixed(1) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB';
 const message = t => $('#message').textContent=t;
@@ -40,3 +41,5 @@ $('#cancelConfirm').onclick=()=>$('#confirmDialog').close();
 $('#confirmForm').onsubmit=async e=>{e.preventDefault();const b=$('#confirmAction');b.disabled=true;try{await api('/api/admin/ops/'+confirmTask.kind,{method:'POST',body:{name:confirmTask.name,password:$('#confirmPassword').value}});$('#confirmDialog').close();message('服务器正在重启，请稍候…');await new Promise(r=>setTimeout(r,3000));for(let i=0;i<60;i++){try{const r=await fetch('/api/config',{cache:'no-store'});if(r.ok){location.replace('/login?next=%2Foperations');return;}}catch(_){}await new Promise(r=>setTimeout(r,1000));}message('尚未恢复，请在云平台网页控制台查看实例状态。');}catch(e){$('#confirmError').textContent=e.message;}finally{b.disabled=false;}};
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.restore)confirmAction('restore',b.dataset.restore);if(b.dataset.cancel)perform(b,async()=>{await api('/api/admin/ops/cancel',{method:'POST',body:{id:b.dataset.cancel}});message('已请求取消，未上传文件会保留。');});});
 refresh();setInterval(()=>{if(!document.hidden)status().catch(()=>{});},5000);
+
+});

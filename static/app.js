@@ -36,7 +36,9 @@ async function api(path, opts = {}){
     const headers = {"Content-Type": "application/json", "X-Access-Token": accessToken(), "X-CSRF-Token":sessionState.csrf, ...(opts.headers || {})};
     const r = await fetch(path, {...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined, credentials: "same-origin"});
     let data = {};
-    try{ data = await r.json(); }catch(e){}
+    try{ data = await r.json(); }catch(e){
+      if(!r.ok)data.error = [502,504].includes(r.status) ? `网站代理返回 ${r.status}，请求未正常完成。模型测试请刷新到最新版后使用后台测试；若持续发生，请查看网站容器及反向代理日志。` : `服务器响应格式异常（HTTP ${r.status}）`;
+    }
     // 私有部署：第一次访问要输入读者口令，存在本机浏览器里
     if(r.status === 403 && data.error === '需要读者口令' && tries < 3){
       const t = prompt(tries ? "口令不对，请重新输入读者口令" : "这个网站只对受邀读者开放，请输入读者口令");
@@ -53,6 +55,16 @@ async function api(path, opts = {}){
 }
 function header(current){
   current = current || location.pathname;
+  const existing = document.querySelector('.top');
+  if(existing){
+    existing.hidden=false;
+    existing.classList.remove('menu-open');
+    existing.querySelector('.menu-toggle').setAttribute('aria-expanded','false');
+    const batch=new URLSearchParams(location.search).get('batch_id');
+    existing.querySelectorAll('a').forEach(a=>{const url=new URL(a.href);if(['/','/read','/results','/admin'].includes(url.pathname)){url.search=batch&&/^\d+$/.test(batch)?'?batch_id='+batch:'';a.href=url.href;}if(url.pathname===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
+    const main=document.querySelector('#pageView main');if(main)main.id ||= 'mainContent';
+    return;
+  }
   const icons = {
     arena:'<path d="M4 5h6v14H4zM14 5h6v14h-6z"/>',
     read:'<path d="M4 4h6l2 2 2-2h6v15h-6l-2 2-2-2H4zM12 6v15"/>',
@@ -87,3 +99,103 @@ function header(current){
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
   }).catch(() => {});
 }
+
+// Persistent shell with lazy page controllers; no framework or build-time dependency.
+const App = (()=>{
+  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/integrations','/operations','/update','/experiments','/participate']);
+  const templates=new Map(), controllersCache=new Map(), dirty=new Set();
+  let active=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
+  history.replaceState({...history.state,appIndex:index},'');
+  const revision=document.querySelector('meta[name="app-revision"]')?.content || '';
+  function root(){
+    let r=document.querySelector('#pageView');
+    if(!r){r=document.createElement('div');r.id='pageView';const nodes=[...document.body.children].filter(e=>e.tagName!=='SCRIPT');document.body.prepend(r);r.append(...nodes);}
+    return r;
+  }
+  function mount(controller){
+    active?.abort();
+    const lifetime=new AbortController(), r=root(), timers=new Set();active=lifetime;dirty.clear();
+    const on=(target,event,fn,opts={})=>target.addEventListener(event,fn,{...(typeof opts==='boolean'?{capture:opts}:opts),signal:lifetime.signal});
+    const localDocument=new Proxy(document,{get(target,key){
+      if(key==='querySelector')return s=>r.querySelector(s);
+      if(key==='querySelectorAll')return s=>r.querySelectorAll(s);
+      if(key==='getElementById')return id=>r.querySelector('#'+CSS.escape(id));
+      if(key==='addEventListener')return (event,fn,opts)=>on(document,event,fn,opts);
+      const v=Reflect.get(target,key,target);return typeof v==='function'?v.bind(target):v;
+    }});
+    lifetime.signal.addEventListener('abort',()=>{timers.forEach(id=>{clearTimeout(id);clearInterval(id);});r.querySelectorAll('dialog[open]').forEach(d=>d.close());});
+    const schedule=(fn,delay,repeat)=>{const id=(repeat?window.setInterval:window.setTimeout)(()=>{if(!lifetime.signal.aborted)fn();},delay);timers.add(id);return id;};
+    const scopedApi=async(path,opts={})=>{const result=await api(path,{...opts,signal:opts.signal || lifetime.signal});if(lifetime.signal.aborted)throw new DOMException('Page left','AbortError');return result;};
+    on(r,'input',e=>{if(e.target.closest('[data-unsaved]'))dirty.add(e.target);});
+    document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css'))e.dataset.pageStyle='';});
+    const context={$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionReady.then(()=>sessionState),on,
+      setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),
+      toast:(...args)=>{if(!lifetime.signal.aborted)toast(...args);},signal:lifetime.signal};
+    Promise.resolve(controller(context)).catch(e=>{if(e.name!=='AbortError'&&!lifetime.signal.aborted)toast(e.message,6000);});
+  }
+  async function template(url){
+    const key=url.pathname+url.search;
+    if(templates.has(key))return templates.get(key);
+    const response=await fetch(key,{credentials:'same-origin',headers:{'X-Page-Navigation':'1'}});
+    if(!response.ok)throw new Error(response.status===401?'登录已过期，请重新登录':`页面加载失败（HTTP ${response.status}）`);
+    const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+    if(new URL(response.url).pathname==='/login'){const error=new Error('请重新登录');error.login=true;throw error;}
+    const nextRevision=doc.querySelector('meta[name="app-revision"]')?.content || '';
+    if(nextRevision!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
+    const value={doc,url:new URL(response.url)};
+    if(templates.size>=12)templates.delete(templates.keys().next().value);
+    templates.set(key,value);return value;
+  }
+  async function navigate(href,{replace=false,pop=false}={}){
+    const url=new URL(href,location.href);
+    if(url.origin!==location.origin||!routes.has(url.pathname)){location.assign(url.href);return;}
+    if(dirty.size && !confirm('当前页面有尚未保存的设置，离开此页？'))return false;
+    const turn=++sequence;
+    document.documentElement.classList.add('page-loading');
+    try{
+      // Check authentication/version even when the page template came from memory.
+      const [next,authResponse]=await Promise.all([template(url),fetch('/api/auth/me',{credentials:'same-origin',cache:'no-store'})]);
+      if(turn!==sequence)return;
+      if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
+      if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
+      sessionState=await authResponse.json();
+      if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
+      if(['/admin','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      if(turn!==sequence)return;
+      const doc=next.doc.cloneNode(true), r=root();
+      const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());
+      const controllers=await Promise.all(pageScripts.map(async s=>{
+        const src=s.getAttribute('src');
+        if(!src)return s.textContent;
+        const path=new URL(src,location.href).pathname;
+        if(path==='/static/app.js'||path==='/static/mail-settings.js' && typeof MailSettingsEditor!=='undefined')return '';
+        if(controllersCache.has(src))return controllersCache.get(src);
+        const response=await fetch(src);if(!response.ok)throw new Error('页面脚本加载失败，请刷新重试');
+        const code=await response.text();controllersCache.set(src,code);return code;
+      }));
+      if(turn!==sequence)return;
+      active?.abort();
+      document.querySelectorAll('[data-page-style]').forEach(e=>e.remove());
+      doc.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(e.tagName==='LINK'&&new URL(e.getAttribute('href'),location.href).pathname==='/static/app.css')return;const copy=document.importNode(e,true);copy.dataset.pageStyle='';document.head.append(copy);});
+      const view=document.createElement('div');view.id='pageView';view.append(...[...doc.body.childNodes].map(n=>document.importNode(n,true)));r.replaceWith(view);
+      if(!pop){if(!replace)index++;history[replace?'replaceState':'pushState']({appIndex:index},'',next.url.pathname+next.url.search+next.url.hash);}
+      document.title=doc.title;dirty.clear();
+      for(const code of controllers){
+        if(!code)continue;
+        const copy=document.createElement('script');copy.textContent=code;document.body.append(copy);copy.remove();
+      }
+      window.scrollTo(0,0);
+      const heading=view.querySelector('h1');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+      return true;
+    }catch(e){if(turn===sequence){if(e.login)location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));else if(e.updated)location.assign(url.href);else toast(e.message,6000);}}finally{if(turn===sequence)document.documentElement.classList.remove('page-loading');}
+  }
+  document.addEventListener('click',e=>{
+    const link=e.target.closest('a[href]');if(!link||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||link.target||link.hasAttribute('download'))return;
+    const url=new URL(link.href);if(url.origin!==location.origin||!routes.has(url.pathname)||url.hash&&url.pathname===location.pathname&&url.search===location.search)return;
+    e.preventDefault();navigate(url.href);
+  });
+  document.addEventListener('pointerover',e=>{const link=e.target.closest('.top a[href]');if(!link)return;const url=new URL(link.href);if(routes.has(url.pathname)&&url.origin===location.origin)template(url).catch(()=>{});});
+  window.addEventListener('popstate',async e=>{if(restoring){restoring=false;return;}const target=e.state?.appIndex;if(target===undefined){location.reload();return;}const previous=index;const changed=await navigate(location.href,{pop:true});if(changed)index=target;else if(previous!==target){restoring=true;history.go(previous-target);}});
+  window.addEventListener('beforeunload',e=>{if(dirty.size){e.preventDefault();e.returnValue='';}});
+  return {mount,navigate,saved:(scope)=>{for(const el of dirty)if(!scope||scope.contains(el))dirty.delete(el);},get signal(){return active?.signal;}};
+})();

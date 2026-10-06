@@ -29,6 +29,7 @@ PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
 CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+ASSET_REVISION = hashlib.sha256(b''.join(p.read_bytes() for p in sorted(config.STATIC_DIR.glob('*')) if p.suffix in ('.js', '.css', '.html'))).hexdigest()[:16]
 
 
 class ApiError(Exception):
@@ -110,6 +111,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header('X-App-Revision', ASSET_REVISION)
         for k, v in (extra_headers or []):
             self.send_header(k, v)
         self.end_headers()
@@ -124,7 +126,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise ApiError(400, "格式不对") from None
-        large = path in ("/api/admin/system/import", "/api/admin/system/restore", "/api/admin/ops/upload")
+        large = path in ("/api/admin/system/import", "/api/admin/system/books", "/api/admin/system/restore", "/api/admin/ops/upload")
         if large:
             if not self.token_admin():
                 with db.connect() as c:
@@ -438,13 +440,20 @@ class Handler(BaseHTTPRequestHandler):
         f = (config.STATIC_DIR / name).resolve()
         need(f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file(), "找不到这个页面", 404)
         data = f.read_bytes()
+        if f.suffix == '.html':
+            source = data.decode('utf-8')
+            source = source.replace('</head>', f'<meta name="app-revision" content="{ASSET_REVISION}"></head>')
+            source = re.sub(r'((?:src|href)=[\"\x27])(/static/[^\"\x27?]+\.(?:js|css))([\"\x27])',
+                            lambda m: m[1] + m[2] + '?v=' + ASSET_REVISION + m[3], source)
+            data = source.encode('utf-8')
         ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",):
             ctype += "; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store" if f.suffix == '.html' else "no-cache")
+        self.send_header('X-App-Revision', ASSET_REVISION)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
@@ -793,14 +802,23 @@ class Handler(BaseHTTPRequestHandler):
         return f"{scheme}://{host}/api/admin/settings/drive/callback"
 
     def admin(self, c, method, parts, q):
+        from . import model_diagnostics
+        if parts == ['settings', 'model-test'] and method == 'GET':
+            return model_diagnostics.get(q.get('task_id', [''])[0])
+        if parts == ['settings', 'models'] and method == 'GET':
+            endpoint = llm.endpoint()
+            need(endpoint['base_url'] and endpoint['key'], '请先保存模型地址和密钥')
+            return Deferred(lambda: {'models': self._ask(model_diagnostics.models, endpoint)})
         if parts == ["logs"] and method == "GET":
             return {"lines": logs.tail()}
         if parts in (["settings", "model-test"], ["ops", "model-test"]) and method == "POST":
             self.body()
-            need(llm.enabled(), "先在系统设置中保存模型地址、名称和密钥")
+            need(llm.enabled(), "请先在当前页保存模型地址、名称和密钥")
             endpoint = llm.endpoint()
+            if self.body().get('background'):
+                return Deferred(lambda: model_diagnostics.start(endpoint))
             def test_model():
-                self._ask(llm.chat, [{"role": "user", "content": "Reply OK."}], max_tokens=8, ep=endpoint)
+                self._ask(llm.chat, [{"role": "user", "content": "Reply OK."}], max_tokens=1024, ep=endpoint, timeout=45, attempts=1)
                 return {"ok": True}
             return Deferred(test_model)
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
@@ -1175,7 +1193,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             return fn(*args, **kwargs)
         except llm.Blocked:
-            raise ApiError(422, "被模型的内容审核拦下了，请重试或手动修改")
+            raise ApiError(422, "模型未返回正文，可能是内容过滤或接口输出不兼容，请检查模型服务")
         except llm.LLMError as e:
             raise ApiError(502, str(e))
 
@@ -1206,6 +1224,9 @@ def variant_fields(b):
     out = {k: clip(b[k], n) for k, n in (("name", 40), ("description", 300), ("system_prompt", 3000), ("final_prefix", 1500),
                                           ("author", 40), ("model", 100), ("base_url", 300)) if k in b}
     need(not out.get("base_url") or re.match(r"https?://", out["base_url"]), "模型接口地址要以 http:// 或 https:// 开头")
+    if 'workflow' in b:
+        need(b['workflow'] in ('classic', 'reviewed'), '请选择有效的写作流程')
+        out['workflow'] = b['workflow']
     if "pre_steps" in b:
         out["pre_steps"] = json.dumps(pre_steps(b["pre_steps"]), ensure_ascii=False)
     if "post_steps" in b:

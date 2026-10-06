@@ -163,6 +163,14 @@ SCHEMA += """
 INSERT OR IGNORE INTO meta(key,value) VALUES('data_version','0');
 INSERT OR IGNORE INTO meta(key,value) VALUES('database_id',lower(hex(randomblob(16))));
 CREATE TABLE IF NOT EXISTS bible_cache(key TEXT PRIMARY KEY, card TEXT NOT NULL, created_at TEXT);
+CREATE TABLE IF NOT EXISTS generation_runs(
+ id TEXT PRIMARY KEY, variant_id INTEGER NOT NULL, premise_id INTEGER NOT NULL,
+ fingerprint TEXT NOT NULL, status TEXT DEFAULT 'pending', text_id INTEGER, created_at TEXT);
+CREATE INDEX IF NOT EXISTS ix_generation_resume ON generation_runs(variant_id,premise_id,fingerprint,status);
+CREATE TABLE IF NOT EXISTS generation_steps(
+ run_id TEXT NOT NULL, stage TEXT NOT NULL, output TEXT NOT NULL,
+ calls INTEGER DEFAULT 0, tokens INTEGER DEFAULT 0, created_at TEXT,
+ PRIMARY KEY(run_id,stage));
 CREATE TABLE IF NOT EXISTS skips(
  id INTEGER PRIMARY KEY, participant_id TEXT NOT NULL, premise_id INTEGER,
  text_a INTEGER NOT NULL, text_b INTEGER NOT NULL, reason TEXT NOT NULL,
@@ -180,6 +188,7 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("variants", "workflow", "TEXT DEFAULT 'classic'"),
     ("issues", "batch_id", "INTEGER"),
     ("issues", "split", "TEXT DEFAULT ''"),
     ("judgments", "batch_id", "INTEGER"),

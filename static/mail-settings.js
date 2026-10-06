@@ -1,7 +1,7 @@
 // Shared by the token-based system settings and the account-based service settings.
 class MailSettingsEditor {
   constructor(host, request) {
-    this.host = host; this.request = request; host.dataset.mailEditor = '';
+    this.host = host; this.request = request; host.dataset.mailEditor = ''; host.dataset.unsaved = '';
     host.innerHTML = `<h2>邮件与验证</h2>
       <label class="f"><span>注册／登录要求验证邮箱</span><select name="EMAIL_VERIFICATION_REQUIRED"><option value="1">开启（默认）</option><option value="0">关闭，注册后直接登录</option></select></label>
       <p class="meta">关闭后不会发送注册验证码，也不会把邮箱标为已验证。重新开启后，尚未验证的读者需要验证才能继续访问。绑定邮箱和找回密码始终需要验证码；关闭此开关不取消邀请口令。</p>
@@ -26,7 +26,7 @@ class MailSettingsEditor {
         const action = button.dataset.mailAction;
         if(action === 'save') {
           const result = await request('/api/admin/settings', {method:'PUT', body:this.body()});
-          this.set(result); status.textContent = '邮件设置已保存。';
+          this.set(result); App.saved(host); status.textContent = '邮件设置已保存。';
         } else if(action === 'preview') {
           const r = await request('/api/admin/settings/mail-preview', {method:'POST', body:this.body()});
           host.querySelector('[data-mail-preview]').hidden = false;

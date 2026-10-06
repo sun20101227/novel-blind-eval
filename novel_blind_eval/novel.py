@@ -11,7 +11,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, db, llm, textutil
+from . import config, db, llm, textutil, logs
 
 CHAPTER_RE = re.compile(
     r"^\s*(第[0-9零一二三四五六七八九十百千万两]+[章节回][^\n]{0,40}|Chapter\s*\d+[^\n]{0,40})\s*$", re.M)
@@ -88,7 +88,7 @@ def import_book(path, n, genre="", seed=None, log=print, bible=True):
     return import_content(path.stem, path.read_bytes(), n, genre, seed, log, bible)
 
 
-def import_content(book, raw, n, genre="", seed=None, log=print, bible=True):
+def import_content(book, raw, n, genre="", seed=None, log=print, bible=True, report=None):
     """网页上传与云盘原文件直接在内存中导入。"""
     if not llm.enabled():
         raise SystemExit("导入续写情境需要大模型来概括每章剧情，请先在 .env 里配置 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL")
@@ -102,6 +102,8 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True):
     pool = [i for i in range(2, len(chs)) if f"{book}#{i}" not in done]   # 从第 3 章起，保证有前文
     random.Random(seed).shuffle(pool)
     pick = sorted(pool[:n])
+    if report is not None:
+        report.update(total=len(pick), done=0, failed=0)
     log(f"{book}：共 {len(chs)} 章，本次导入 {len(pick)} 章")
 
     def one(i):
@@ -129,7 +131,10 @@ def import_content(book, raw, n, genre="", seed=None, log=print, bible=True):
                 log(f"  ✓ {fut.result()}")
                 ok += 1
             except Exception as e:  # noqa: BLE001
+                logs.event('novel_import_chapter', error=e)
                 log(f"  ✗ {chs[i][0]}：{'被内容审核拦下' if isinstance(e, llm.Blocked) else e}")
+    if report is not None:
+        report.update(done=ok, failed=len(pick)-ok)
     return ok
 
 

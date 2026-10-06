@@ -238,7 +238,7 @@ class FlowTest(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertEqual(job["failed"], 1)
-        self.assertIn("审核", job["message"])
+        self.assertIn("模型未返回正文", job["message"])
 
     def test_7_continuation(self):
         """导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。"""
