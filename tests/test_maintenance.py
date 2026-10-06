@@ -1,5 +1,6 @@
 import threading
 import unittest
+import base64
 from unittest.mock import patch
 
 import test_auth
@@ -13,18 +14,38 @@ class MaintenanceAccess(unittest.TestCase):
         self.fx.attach()
         self.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        self.addCleanup(self.http.shutdown); self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.server_close); self.addCleanup(self.http.shutdown)
         self.client = test_auth.Client(f'http://127.0.0.1:{self.http.server_port}')
 
     def test_admin_account_enters_maintenance_when_drive_is_down(self):
         self.fx.store.error = 'Google Drive 暂时不可用'
-        self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
+        code, login = self.client.login('admin', 'test-token')
+        self.assertEqual(code, 200)
+        self.assertTrue(login['maintenance'])
+        self.assertEqual(self.client.call('GET', '/settings')[0], 200)
         status, result = self.client.call('GET', '/api/admin/system')
         self.assertEqual(status, 200)
         self.assertFalse(result['storage']['ready'])
         with patch.object(drive, 'Client', return_value=test_cloud.FakeDrive(self.fx.remote)):
             self.assertEqual(self.client.call('POST', '/api/admin/system/reconnect', {})[0], 200)
         self.assertTrue(self.fx.store.status()['ready'])
+        # Recovery sessions never become business sessions after reconnect.
+        self.assertEqual(self.client.call('POST', '/api/admin/system/books', {
+            'name': 'book.txt', 'data': base64.b64encode(b'book').decode()})[0], 403)
+        self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
+
+    def test_wrong_password_is_rejected_during_outage(self):
+        self.fx.store.error = 'Google Drive 暂时不可用'
+        self.assertEqual(self.client.login('admin', 'wrong-password')[0], 401)
+
+    def test_recovery_login_can_upload_backup_while_drive_store_is_unavailable(self):
+        backup = self.fx.remote.data
+        self.fx.store.error = 'Google Drive 暂时不可用'
+        self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
+        code, result = self.client.call('POST', '/api/admin/system/restore', {
+            'confirm': '恢复', 'data': base64.b64encode(backup).decode()})
+        self.assertEqual(code, 200, result)
+        self.assertTrue(self.fx.store.ready())
 
     def test_password_change_refreshes_recovery_verifier(self):
         self.assertEqual(self.client.login('admin', 'test-token')[0], 200)
