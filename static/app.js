@@ -60,6 +60,7 @@ function header(current){
     submit:'<path d="m5 16-1 4 4-1L20 7l-3-3ZM14 7l3 3"/>',
     admin:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 10h16M10 10v10"/>',
     settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
+    services:'<path d="M8 3v5M16 3v5M6 8h12v4a6 6 0 0 1-12 0ZM12 18v3"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>'
   };
   const links = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/admin", "内容管理", "admin"], ["/experiments", "实验批次", "admin"], ["/settings", "系统设置", "settings"], ["/about", "关于项目", "about"]];
@@ -68,8 +69,8 @@ function header(current){
   el.innerHTML = `<div class="in"><a class="brand" href="/">${icon("read")}<span id="siteName">novel-blind-eval</span></a>
     <div class="workspace-label">小说盲评工作室</div><button class="menu-toggle" aria-expanded="false" aria-controls="sidebarNav">菜单</button>
     <div class="sidebar-nav" id="sidebarNav">
-    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}</nav>
-    <nav class="account-nav" id="accountNav" aria-label="账户与管理"></nav></div>
+    <nav class="nav" id="mainNav" aria-label="主导航">${links.map(([h,l,i],n) => `${n===4?'<div class="nav-label">工作空间</div>':""}${h==='/settings'?`<a href="/integrations" data-admin-link hidden ${current==='/integrations'?'aria-current="page"':""}>${icon('services')}<span>邮件与服务</span></a>`:''}<a href="${h}" ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`).join("")}<div id="localNav" hidden></div></nav>
+    <nav class="account-nav" id="accountNav" aria-label="账户"></nav></div>
     <div class="sidebar-foot"><strong>让好故事，被认真看见。</strong><span>阅读 · 比较 · 慢慢改进</span><span class="meta" id="topMeta"></span></div></div>`;
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch)){
@@ -81,9 +82,17 @@ function header(current){
   const toggle=el.querySelector(".menu-toggle");
   toggle.addEventListener("click",()=>{const open=el.classList.toggle("menu-open");toggle.setAttribute("aria-expanded",String(open));});
   el.addEventListener("keydown",e=>{if(e.key==="Escape" && el.classList.contains("menu-open")){el.classList.remove("menu-open");toggle.setAttribute("aria-expanded","false");toggle.focus();}});
-  api("/api/config").then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
+  const configReady = api("/api/config");
+  configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   sessionReady.then(({user}) => {
-    $('#accountNav').innerHTML = user ? `${user.role === 'admin' ? '<a href="/admin">管理工作台</a><a href="/integrations">邮件与服务</a><a href="/operations">云端运维</a><a href="/update">版本更新</a>' : ''}<a href="/account">${esc(user.username)} · 账户</a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
+    el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = user?.role !== 'admin');
+    $('#accountNav').innerHTML = user ? `<a href="/account" ${current==='/account'?'aria-current="page"':''}><span class="account-name">${esc(user.username)}</span><span class="account-caption">账户设置</span></a><button class="link" id="logoutBtn">退出登录</button>` : '<a href="/login">登录 / 注册</a>';
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
+  }).catch(() => {});
+  Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
+    if(c.storage_backend === 'local' && user?.role === 'admin'){
+      $('#localNav').hidden = false;
+      $('#localNav').innerHTML = [['/operations','云端运维'],['/update','版本更新']].map(([h,l])=>`<a href="${h}" ${h===current?'aria-current="page"':''}>${icon('settings')}<span>${l}</span></a>`).join('');
+    }
   }).catch(() => {});
 }

@@ -31,6 +31,18 @@ INSTANCE_ID = uuid.uuid4().hex
 CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+def version_static_assets(data):
+    """Keep each page paired with its CSS/JS after a web update, including cached proxies."""
+    def replace(match):
+        asset = (config.STATIC_DIR / match[2]).resolve()
+        if not asset.is_relative_to(config.STATIC_DIR.resolve()) or not asset.is_file():
+            return match[0]
+        digest = hashlib.sha256(asset.read_bytes()).hexdigest()[:12]
+        return f'{match[1]}/static/{match[2]}?v={digest}{match[3]}'
+    return re.sub(r'((?:src|href)=["\'])/static/([^"\'?<>]+\.(?:js|css))(["\'])',
+                  replace, data.decode("utf-8")).encode("utf-8")
+
+
 class ApiError(Exception):
     def __init__(self, status, msg):
         super().__init__(msg)
@@ -286,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                         if name in ("admin.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
-                        return self.redirect("/settings")
+                        return self.redirect("/settings#" + ("updates" if name == "update.html" else "files"))
                     return self.static(name)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
@@ -438,13 +450,15 @@ class Handler(BaseHTTPRequestHandler):
         f = (config.STATIC_DIR / name).resolve()
         need(f.is_relative_to(config.STATIC_DIR.resolve()) and f.is_file(), "找不到这个页面", 404)
         data = f.read_bytes()
+        if f.suffix == ".html":
+            data = version_static_assets(data)
         ctype = mimetypes.guess_type(str(f))[0] or "application/octet-stream"
         if ctype.startswith("text/") or ctype in ("application/javascript",):
             ctype += "; charset=utf-8"
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store" if f.suffix == ".html" else "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
@@ -491,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
     # ------------------------------------------------------------ 公开接口
     def api_config(self, c, parts, q):
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
-                    llm=llm.enabled(), private=config.PRIVATE,
+                    llm=llm.enabled(), private=config.PRIVATE, storage_backend=config.STORAGE_BACKEND,
                     email_verification_required=config.EMAIL_VERIFICATION_REQUIRED,
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS)

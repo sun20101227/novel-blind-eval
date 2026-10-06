@@ -53,11 +53,18 @@
 <details><summary>从旧版数据库迁移</summary><p>选择已有 SQLite 数据库。文件会通过内存上传到云盘。旧服务器上的原文件不会由本操作删除。</p><input type="file" id="legacyDb" accept=".db,.sqlite,.sqlite3"><button class="ghost" id="restoreUpload">迁移这个数据库</button></details>
 </section>
 <section class="settings-section ready-only" data-panel="updates">
-<h2>私人 GitHub 仓库更新</h2><p>令牌只需指定仓库的 Contents 读取权限。首次安装的启动器负责重启；更新前会在云盘备份，新版本启动失败会自动恢复原版本和更新前的数据。</p>
-<div class="settings-grid"><label class="f"><span>仓库（owner/repository）</span><input type="text" id="githubRepo"></label><label class="f"><span>分支或标签</span><input type="text" id="githubRef" value="main"></label></div>
-<label class="f"><span>GitHub 令牌（留空表示不修改）</span><input type="password" id="githubToken" autocomplete="new-password"></label>
-<div class="actions"><button class="ghost" id="saveGithub">保存仓库配置</button><button class="solid" id="checkUpdate">检查更新</button><button class="ghost" id="installUpdate" disabled>安装此版本</button><button class="ghost" id="rollback">回滚代码版本</button></div>
-<p id="updateStatus" class="status" role="status"></p><p id="updateCandidate"></p>
+<div class="section-heading"><div><h2>项目更新</h2><p class="section-caption">从你的私人 GitHub 仓库获取新版本。</p></div></div>
+<div class="version-card">
+<div class="version-summary"><div><span class="small-label">当前运行版本</span><div class="version-line"><strong id="currentVersion">读取中…</strong><span class="mini-badge" id="versionChannel"></span></div><p class="version-commit" id="currentCommit"></p></div><button class="solid" id="checkUpdate">检查更新</button></div>
+<p id="updateStatus" class="status" role="status"></p>
+<details class="version-details" id="versionDetails" hidden><summary>完整提交信息</summary><code id="fullCommit"></code></details>
+</div>
+<div class="update-candidate" id="candidatePanel" hidden><p id="updateCandidate" class="status" role="status"></p><button class="solid" id="installUpdate" disabled>安装此版本</button></div>
+<h3>更新来源</h3>
+<div class="settings-grid repo-grid"><label class="f"><span>GitHub 仓库</span><input type="text" id="githubRepo" placeholder="所有者/仓库名" spellcheck="false"><small>格式：owner/repository</small></label><label class="f"><span>分支或标签</span><input type="text" id="githubRef" value="main" spellcheck="false"></label></div>
+<label class="f"><span>GitHub 令牌</span><input type="password" id="githubToken" autocomplete="new-password" placeholder="已保存时可留空"><small>仅需此仓库的 Contents 只读权限。留空保留已保存的令牌。</small></label>
+<button class="ghost" id="saveGithub">保存仓库配置</button>
+<div class="update-recovery"><div><h3>更新与恢复</h3><p>更新前会在云盘保存恢复点。新版本启动失败时，自动恢复原版本及更新前的数据。</p></div><button class="ghost" id="rollback">回滚代码版本</button></div>
 </section>
 <section class="settings-section" data-panel="security"><h2>管理口令</h2><p>持有管理口令的人可以管理云盘数据和安装代码，请只交给站点所有者。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></section>
 </div></div></main>
