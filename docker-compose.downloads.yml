@@ -14,7 +14,7 @@ services:
       COLLECTOR_ALLOWED_HOSTS: ${COLLECTOR_ALLOWED_HOSTS:?Set explicitly allowed source domains in .env}
     read_only: true
     tmpfs:
-      - /work:size=256m,uid=10002,gid=10002,mode=0700,nosuid
+      - /work:size=256m,uid=10002,gid=10002,mode=0700,nosuid,exec
       - /tmp:size=32m,uid=10002,gid=10002,mode=0700,nosuid
     mem_limit: 1g
     memswap_limit: 1g
