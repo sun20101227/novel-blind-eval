@@ -121,6 +121,30 @@ class UserUploads(unittest.TestCase):
         self.assertEqual(code, 200, listing)
         self.assertEqual(self.guest.call('GET', '/api/admin/system/books', headers=self.header)[0], 403)
 
+    def test_human_ai_shared_mode_is_source_blind_and_auditable(self):
+        uploaded = self.call(self.alice, 'POST', '/books', self.payload)[1]
+        ep = {'model': 'synthetic'}
+        prompt = '都市题材：门外的人在雨夜犹豫后作出决定。'
+        draft = ('门外的脚步声停了一下。她抬起手，终于敲响那扇门。' * 20)
+        with patch.multiple(server.llm, enabled=lambda: True, endpoint=lambda: ep,
+                            generate_human_ai=lambda text, ep=None: (prompt, draft, len(text))):
+            status, result = self.alice.call('POST', '/api/human-ai', {'mode': 'shared', 'seed': 123}, self.access)
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result['blind'])
+        self.assertNotIn('prompt', result)
+        self.assertIsNone(result['battle']['premise_id'])
+        encoded = json.dumps(result, ensure_ascii=False)
+        self.assertNotIn('alice', encoded)
+        self.assertNotIn(uploaded['id'], encoded)
+        with db.connect() as c:
+            p = c.execute("SELECT * FROM premises WHERE mode='human_ai' ORDER BY id DESC LIMIT 1").fetchone()
+            self.assertEqual(p['source'], 'public_library')
+            self.assertEqual(p['source_file_id'], uploaded['id'])
+            audit = json.loads(p['uploaded_by'])
+            self.assertEqual(audit['seed'], 123)
+            generation = json.loads(c.execute('SELECT generation FROM texts WHERE premise_id=? AND variant_id=(SELECT id FROM variants WHERE name=? AND internal=1)', (p['id'], '人工仿写 AI')).fetchone()['generation'])
+            self.assertEqual(generation['seed'], 123)
+
     def test_every_other_credential_and_admin_route_is_rejected(self):
         ak=admin_keys.regenerate()['key']; auto=automation.rotate_token()
         for header in ({'X-API-Key':ak},{'Authorization':'Bearer '+auto},{'X-Admin-Token':'test-token'}):

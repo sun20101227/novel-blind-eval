@@ -58,7 +58,12 @@ def handle(handler, method, path, q):
     if path == '/api/user/books' and method == 'GET':
         return cloud_books.listing(q.get('page', [''])[0], owner=user['participant_id'])
     if path == '/api/user/shared-books' and method == 'GET':
-        return cloud_books.listing(q.get('page', [''])[0], shared=True)
+        result = cloud_books.listing(q.get('page', [''])[0], shared=True)
+        # The arena needs only a file id and title. Attribution stays in the
+        # Drive audit record and is never exposed to a participant.
+        for book in result['books']:
+            book.pop('uploader', None)
+        return result
     if path == '/api/user/books/preview' and method == 'POST':
         return cloud_books.preview(str(handler.body().get('file_id') or ''), owner=user['participant_id'])
     if path in ('/api/user/books/chapters', '/api/user/books/fragment') and method == 'POST':

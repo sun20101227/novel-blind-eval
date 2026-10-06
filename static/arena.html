@@ -107,17 +107,11 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
       <p>每一场给你两篇小说片段，写的是<b>同一个情境、同一段剧情</b>。左右是随机的。</p>
     </div>
     <div id="humanIntro" hidden>
-      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="pasteSource" aria-pressed="true">直接粘贴</button><button type="button" class="chip" id="librarySourceBtn" aria-pressed="false">从公共书库选择</button></div>
+      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="pasteSource" aria-pressed="true">直接粘贴</button><button type="button" class="chip" id="librarySourceBtn" aria-pressed="false">公共书库盲测</button></div>
       <div id="pasteSourcePanel"><label class="f"><span>你的小说片段</span><textarea id="humanText" maxlength="12000" placeholder="粘贴一段你自己写的小说，模型会先提炼人物和事件，再生成内容相似的对照篇。"></textarea></label></div>
       <div id="librarySource" hidden>
-        <p class="meta">这里显示所有读者上传的 TXT。上传者由管理员审计，目录和预览不会调用模型；只会发送你确认的片段。<a href="/uploads">管理我的上传</a></p>
-        <label class="f"><span>公共书籍</span><select id="libraryBook"><option value="">选择公共书籍</option></select></label>
-        <div class="library-row"><button type="button" class="ghost" id="libraryRefresh">刷新书库</button><button type="button" class="ghost" id="moreBooks" hidden>更多书籍</button></div>
-        <div id="chapterList" role="group" aria-label="章节列表"></div><button type="button" class="ghost" id="moreChapters" hidden>更多章节</button>
-        <div class="library-row"><label class="f" style="flex:1"><span>从第几个字符开始（从 0 计）</span><input id="fragmentStart" type="number" min="0" step="1" value="0"></label><label class="f" style="flex:1"><span>最多读取多少字符（含空白）</span><input id="fragmentLength" type="number" min="200" step="1" value="2000"></label></div>
-        <button type="button" class="ghost" id="loadFragment">预览所选片段</button>
-        <p id="libraryStatus" class="meta" role="status"></p>
-        <label class="f"><span>将发送给模型的片段</span><textarea id="libraryPreview" readonly placeholder="选择章节和范围后，点击预览。"></textarea></label>
+        <p class="meta">服务端会从所有读者上传的 TXT 中随机抽取合规片段，再用独立提示词生成器制作 AI 对照篇。参赛者不会看到上传者、原文来源或隐藏提示词；管理员保留审计记录。<a href="/uploads">管理我的上传</a></p>
+        <p id="libraryStatus" class="meta" role="status">点击开始后，服务端会从公共书库随机抽取一段合规正文；你不会看到来源、上传者或隐藏提示词。</p>
       </div>
       <p class="meta" id="sourceSummary">已选择直接粘贴；开始前会先检查长度。</p>
       <p class="meta" id="humanHint">两侧展示完整片段。原文由你提供，结果仅作个人对照，不计入公开排行榜。</p>
@@ -227,7 +221,7 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
 header("/");
 let CFG = {good: [], bad: []}, MODE = null, cur = null, winner = null, guess = "", comment = "", hls = [], shownAt = 0, pop = null, revealed = false;
 let ready = false, isAdmin = false;
-let sourceMode = "paste", libraryBook = "", selectedChapter = null, libraryFragment = "";
+let sourceMode = "paste", libraryBook = "", selectedChapter = null, libraryFragment = "", blindSeed = null;
 let booksNext = "", chaptersNext = null, booksLoading = false, chaptersLoading = false, fragmentLoading = false;
 let selectionRevision = 0, bookRevision = 0, booksLoaded = false;
 let sending = false, loading = false;   // 正在提交 / 正在取下一场：这期间不能改选、不能重复提交
@@ -245,45 +239,8 @@ function sourceSummary(text){
     ? (libraryFragment ? `已读取书库片段（${n} 字）；生成前仍会再次检查长度。` : "请选择章节并读取片段；不会自动把整本书发送给模型。")
     : `已选择直接粘贴${n ? `（${n} 字）` : ""}；开始前会先检查长度。`;
 }
-async function loadLibraryBooks(){
-  const select = $("#libraryBook"), status = $("#libraryStatus");
-  status.textContent = "正在读取公共书库……";
-  try{
-    const r = await api("/api/user/shared-books");
-    select.innerHTML = '<option value="">选择公共书籍</option>' + (r.books || []).map(b => {
-      const u = b.uploader || {};
-      const by = u.username ? ` · 上传者：${esc(u.username)}` : "";
-      return `<option value="${esc(b.id)}">${esc(b.name)}${by}</option>`;
-    }).join("");
-    status.textContent = r.books?.length ? "请选择一本书，再选择章节。" : "还没有可用的公共书籍；也可以直接粘贴。";
-  }catch(e){ status.textContent = e.message || "书库暂时不可用；可以直接粘贴。"; }
-}
-async function loadLibraryChapters(){
-  const id = $("#libraryBook").value, list = $("#chapterList"), status = $("#libraryStatus");
-  libraryBook = id; selectedChapter = null; libraryFragment = ""; sourceSummary(libraryFragment);
-  list.textContent = ""; if(!id){ status.textContent = "请选择一本书。"; return; }
-  status.textContent = "正在读取章节目录……";
-  try{
-    const r = await api("/api/user/shared-books/chapters", {method:"POST", body:{file_id:id}});
-    list.innerHTML = (r.chapters || []).map(c => `<button type="button" data-chapter="${c.index}" aria-pressed="false">${esc(c.title)} <span class="meta">· ${c.length} 字</span></button>`).join("") || '<span class="meta">没有识别到章节。</span>';
-    status.textContent = "点击章节后读取片段。";
-  }catch(e){ status.textContent = e.message || "无法读取章节目录。"; }
-}
-async function loadLibraryFragment(){
-  if(!libraryBook || selectedChapter === null){ $("#libraryStatus").textContent = "请先选择书和章节。"; return; }
-  const start = Number($("#fragmentStart").value), length = Number($("#fragmentLength").value);
-  $("#libraryStatus").textContent = "正在读取所选片段……";
-  try{
-    const r = await api("/api/user/shared-books/fragment", {method:"POST", body:{file_id:libraryBook,chapter:selectedChapter,start,length}});
-    libraryFragment = r.content || ""; $("#libraryStatus").textContent = `已读取“${r.title}”，${r.chars} 字；不会发送其他章节。`; sourceSummary(libraryFragment);
-  }catch(e){ libraryFragment = ""; sourceSummary(""); $("#libraryStatus").textContent = e.message || "无法读取片段。"; }
-}
-on($("#pasteSource"), "click", () => { sourceMode="paste"; $("#pasteSource").setAttribute("aria-pressed","true"); $("#librarySourceBtn").setAttribute("aria-pressed","false"); $("#pasteSourcePanel").hidden=false; $("#librarySource").hidden=true; sourceSummary($("#humanText").value); });
-on($("#librarySourceBtn"), "click", () => { sourceMode="library"; $("#pasteSource").setAttribute("aria-pressed","false"); $("#librarySourceBtn").setAttribute("aria-pressed","true"); $("#pasteSourcePanel").hidden=true; $("#librarySource").hidden=false; loadLibraryBooks(); sourceSummary(libraryFragment); });
-on($("#libraryRefresh"), "click", loadLibraryBooks);
-on($("#libraryBook"), "change", () => loadLibraryChapters());
-on($("#chapterList"), "click", e => { const b=e.target.closest("[data-chapter]"); if(!b)return; selectedChapter=Number(b.dataset.chapter); document.querySelectorAll("#chapterList [data-chapter]").forEach(x=>x.setAttribute("aria-pressed",String(x===b))); $("#libraryStatus").textContent="已选择章节，请读取片段。"; });
-on($("#loadFragment"), "click", loadLibraryFragment);
+on($("#pasteSource"), "click", () => { sourceMode="paste"; blindSeed=null; $("#pasteSource").setAttribute("aria-pressed","true"); $("#librarySourceBtn").setAttribute("aria-pressed","false"); $("#pasteSourcePanel").hidden=false; $("#librarySource").hidden=true; sourceSummary($("#humanText").value); });
+on($("#librarySourceBtn"), "click", () => { sourceMode="library"; if(blindSeed===null) blindSeed=(Date.now()*1000+Math.floor(Math.random()*1000))%Number.MAX_SAFE_INTEGER; $("#pasteSource").setAttribute("aria-pressed","false"); $("#librarySourceBtn").setAttribute("aria-pressed","true"); $("#pasteSourcePanel").hidden=true; $("#librarySource").hidden=false; sourceSummary(""); });
 on($("#humanText"), "input", () => { if(sourceMode === "paste") sourceSummary($("#humanText").value); });
 // 底栏高度随屏宽和换行变化，正文底部留白跟着走，最后几行不会被挡住
 if(window.ResizeObserver){
@@ -528,7 +485,7 @@ $("#start").addEventListener("click", async () => {
   const content = (sourceMode === "library" ? libraryFragment : $("#humanText").value).trim();
   if(MODE === "human_ai"){
     const n = [...content.replace(/\s/g, "")].length;
-    if(n < 200 || n > CFG.human_ai_max_chars){ toast(`请提供 200–${CFG.human_ai_max_chars} 字的小说片段`); return; }
+    if(sourceMode !== "library" && (n < 200 || n > CFG.human_ai_max_chars)){ toast(`请提供 200–${CFG.human_ai_max_chars} 字的小说片段`); return; }
     if(!CFG.llm){ toast("还没有配置大模型，暂时不能生成 AI 对照篇"); return; }
   }
   const start = $("#start"); start.disabled = true; loading = true;
@@ -539,8 +496,8 @@ $("#start").addEventListener("click", async () => {
     if(MODE === "standard"){
       loading = false; await next(); $("#intro").hidden = true;
     }else{
-      const r = await api("/api/human-ai", {method: "POST", body: {content}});
-      show(r); $("#humanText").value = "";
+      const r = await api("/api/human-ai", {method: "POST", body: sourceMode === "library" ? {mode:"shared", seed:blindSeed} : {content}});
+      show(r); $("#humanText").value = ""; if(sourceMode === "library") blindSeed=null;
     }
     try{ localStorage.setItem("novel-blind-eval_arena_intro", "1"); }catch(e){}
   }catch(e){ setup(); toast(e.message); }

@@ -970,21 +970,36 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 擂台
     def api_human_ai(self, c, parts, q):
-        """Create one private, on-demand battle from a reader's own novel fragment."""
+        """Create a private battle or a source-blind public-library battle."""
         pid = self.participant(c)
         b = self.body()
-        need(isinstance(b.get("content"), str), "请提供小说片段文本")
-        source = b["content"].strip()
-        need(source, "请先粘贴一段小说片段")
-        need(200 <= textutil.nchars(source) <= llm.human_ai_max_chars(),
-             f"请提供 200–{llm.human_ai_max_chars()} 字的小说片段")
+        blind = b.get('mode') == 'shared'
+        if blind:
+            need(config.STORAGE_BACKEND == 'drive', '公共书库盲测需要云盘存储', 409)
+            try:
+                seed = int(b.get('seed')) if b.get('seed') is not None else random.SystemRandom().getrandbits(63)
+            except (TypeError, ValueError):
+                raise ApiError(400, '盲测种子不正确') from None
+            need(0 <= seed < 2**63, '盲测种子不正确')
+        else:
+            need(isinstance(b.get("content"), str), "请提供小说片段文本")
+            source = b["content"].strip()
+            need(source, "请先粘贴一段小说片段")
+            need(200 <= textutil.nchars(source) <= llm.human_ai_max_chars(),
+                 f"请提供 200–{llm.human_ai_max_chars()} 字的小说片段")
         need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
         need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
         ep = llm.endpoint()
 
         def generate():
+            source_info = None
+            source_text = source if not blind else None
             try:
-                prompt, full, target = llm.generate_human_ai(source, ep=ep)
+                if blind:
+                    from . import cloud_books
+                    source_info = cloud_books.random_shared_fragment(seed)
+                    source_text = source_info['content']
+                prompt, full, target = llm.generate_human_ai(source_text, ep=ep)
             except llm.Blocked as e:
                 raise ApiError(422, str(e) or "模型没有返回可展示的正文，请重试") from None
             except llm.LLMError as e:
@@ -998,23 +1013,36 @@ class Handler(BaseHTTPRequestHandler):
                     (prompt, "", "human_ai", "", target, 0, db.now())).lastrowid
                 human_id = target_db.execute(
                     "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (premise_id, human_vid, source, source, "人工仿写模式：读者提供", textutil.nchars(source), db.now())).lastrowid
+                    (premise_id, human_vid, source_text, source_text,
+                     "公共书库盲测：来源由服务端审计" if blind else "人工仿写模式：读者提供",
+                     textutil.nchars(source_text), db.now())).lastrowid
                 ai_id = target_db.execute(
                     "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,model,chars,short,generation,created_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (premise_id, ai_vid, full, full, "人工仿写模式：模型根据情境提示生成",
                      ep.get("model", ""), textutil.nchars(full), 0,
-                     json.dumps({"mode": "human_ai", "prompt": prompt, "preset": llm.HUMAN_AI_PRESET,
-                                 "target_chars": target}, ensure_ascii=False), db.now())).lastrowid
+                     json.dumps({"mode": "human_ai", "blind": blind, "prompt": prompt,
+                                 "preset": llm.HUMAN_AI_PRESET, "target_chars": target,
+                                 "seed": seed if blind else None,
+                                 "source_file_id": source_info.get('file_id', '') if source_info else ''}, ensure_ascii=False), db.now())).lastrowid
+                if blind:
+                    target_db.execute("UPDATE premises SET source='public_library',source_file_id=?,uploaded_by=? WHERE id=?",
+                                      (source_info['file_id'], json.dumps({'user_id': source_info.get('uploader_id', ''),
+                                       'username': source_info.get('uploader_name', ''), 'seed': seed}, ensure_ascii=False), premise_id))
                 x, y = (human_id, ai_id) if random.random() < 0.5 else (ai_id, human_id)
                 db.issue(target_db, pid, "battle", x, y)
                 played = target_db.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
                 content = {r["id"]: r["content"] for r in target_db.execute(
                     "SELECT id,content FROM texts WHERE id IN (?,?)", (x, y))}
-            return {"mode": "human_ai", "prompt": prompt,
-                    "battle": {"premise_id": premise_id, "intro": prompt, "continuation": False,
+            result = {"mode": "human_ai", "blind": blind,
+                    "battle": {"premise_id": None if blind else premise_id,
+                               "intro": "公共书库片段盲测；请只按两篇正文判断。" if blind else prompt,
+                               "continuation": False,
                                "a": {"id": x, "content": content[x]}, "b": {"id": y, "content": content[y]}},
                     "played": played}
+            if not blind:
+                result['prompt'] = prompt
+            return result
 
         return Deferred(generate)
 

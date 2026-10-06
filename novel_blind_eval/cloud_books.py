@@ -72,6 +72,41 @@ def shared_allowed(item):
         return not any(experiments.book_key(row['source']) in held for row in sources)
 
 
+def random_shared_fragment(seed, minimum=200, maximum=None):
+    """Choose a reproducible reader-uploaded chapter without exposing its source."""
+    # Import lazily: cloud_books is also used while the model module starts.
+    from . import human_ai_library, llm
+    maximum = maximum or llm.human_ai_max_chars()
+    cloud.store.begin_task()
+    try:
+        client = cloud.store.client
+        page, items = '', []
+        for _ in range(200):
+            result = client.books_page(page, shared=True)
+            items.extend(item for item in result.get('files', []) if shared_allowed(item))
+            page = result.get('nextPageToken', '')
+            if not page:
+                break
+        if not items:
+            raise auth.AuthError('公共书库暂时没有可盲测的小说片段', 409)
+        import random
+        rng = random.Random(int(seed))
+        rng.shuffle(items)
+        for item in items:
+            raw = client.read_file(item['id'], ('raw',))
+            for title, content in human_ai_library.chapters(novel.decode(raw)):
+                text = content.strip()
+                n = len(''.join(text.split()))
+                if minimum <= n <= maximum:
+                    props = item.get('appProperties', {})
+                    return dict(content=text, file_id=item['id'], name=item.get('name', ''),
+                                uploader_id=props.get('uploader_user_id', ''),
+                                uploader_name=props.get('uploader_name', ''), seed=int(seed))
+        raise auth.AuthError('公共书库暂无符合长度要求的片段', 409)
+    finally:
+        cloud.store.end_task()
+
+
 def read(file_id, *, owner=None, shared=False):
     if owner is not None and shared:
         raise auth.AuthError('书库筛选条件不正确', 400)
@@ -115,10 +150,7 @@ def listing(page='', *, owner=None, shared=False):
         for item in result.get('files', []):
             if shared and not shared_allowed(item):
                 continue
-            book = describe(item)
-            if shared:
-                book.pop('uploader', None)  # Attribution is available to owners and administrators.
-            books.append(book)
+            books.append(describe(item))
         return dict(books=books, next_page=result.get('nextPageToken', ''))
     finally:
         cloud.store.end_task()
