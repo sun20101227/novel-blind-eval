@@ -20,6 +20,7 @@ import time
 from urllib.parse import urlsplit
 
 LIMIT = 2 * 1024 * 1024
+READ_PATHS = {'/api/health', '/api/config', '/api/admin/jobs', '/api/admin/system', '/login', '/about'}
 
 
 def summary(values):
@@ -136,8 +137,8 @@ async def main():
             or not 1 <= args.requests <= 100 or not .1 <= args.timeout <= 60):
         parser.error('bounded probe: 1-1000 clients, 1-100 requests, .1-60 second deadline')
     if (parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost')
-            or any(not p.startswith('/') or any(c.isspace() for c in p) for p in paths)):
-        parser.error('local HTTP paths only; production load needs a separate reviewed run')
+            or any(p not in READ_PATHS for p in paths)):
+        parser.error('local HTTP and allowlisted status/page paths only; question-issuing GETs are excluded')
     child = None
     with tempfile.TemporaryDirectory(prefix='nbe-load-') as temp:
         host, port, pid, token = parsed.hostname, parsed.port or 80, args.pid, ''
