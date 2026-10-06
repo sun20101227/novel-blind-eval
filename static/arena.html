@@ -107,11 +107,11 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
       <p>每一场给你两篇小说片段，写的是<b>同一个情境、同一段剧情</b>。左右是随机的。</p>
     </div>
     <div id="humanIntro" hidden>
-      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="pasteSource" aria-pressed="true">直接粘贴</button><button type="button" class="chip" id="librarySourceBtn" aria-pressed="false">从我的书库选择</button></div>
+      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="pasteSource" aria-pressed="true">直接粘贴</button><button type="button" class="chip" id="librarySourceBtn" aria-pressed="false">从公共书库选择</button></div>
       <div id="pasteSourcePanel"><label class="f"><span>你的小说片段</span><textarea id="humanText" maxlength="12000" placeholder="粘贴一段你自己写的小说，模型会先提炼人物和事件，再生成内容相似的对照篇。"></textarea></label></div>
       <div id="librarySource" hidden>
-        <p class="meta">只显示当前登录账号上传的 TXT。目录和预览不会调用模型；只会发送你确认的片段。<a href="/uploads">管理我的上传</a></p>
-        <label class="f"><span>我的书籍</span><select id="libraryBook"><option value="">选择我的书</option></select></label>
+        <p class="meta">这里显示所有读者上传的 TXT。上传者由管理员审计，目录和预览不会调用模型；只会发送你确认的片段。<a href="/uploads">管理我的上传</a></p>
+        <label class="f"><span>公共书籍</span><select id="libraryBook"><option value="">选择公共书籍</option></select></label>
         <div class="library-row"><button type="button" class="ghost" id="libraryRefresh">刷新书库</button><button type="button" class="ghost" id="moreBooks" hidden>更多书籍</button></div>
         <div id="chapterList" role="group" aria-label="章节列表"></div><button type="button" class="ghost" id="moreChapters" hidden>更多章节</button>
         <div class="library-row"><label class="f" style="flex:1"><span>从第几个字符开始（从 0 计）</span><input id="fragmentStart" type="number" min="0" step="1" value="0"></label><label class="f" style="flex:1"><span>最多读取多少字符（含空白）</span><input id="fragmentLength" type="number" min="200" step="1" value="2000"></label></div>
@@ -247,11 +247,15 @@ function sourceSummary(text){
 }
 async function loadLibraryBooks(){
   const select = $("#libraryBook"), status = $("#libraryStatus");
-  status.textContent = "正在读取我的书库……";
+  status.textContent = "正在读取公共书库……";
   try{
-    const r = await api("/api/user/books");
-    select.innerHTML = '<option value="">选择我的书</option>' + (r.books || []).map(b => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
-    status.textContent = r.books?.length ? "请选择一本书，再选择章节。" : "还没有可用的个人上传书籍；也可以直接粘贴。";
+    const r = await api("/api/user/shared-books");
+    select.innerHTML = '<option value="">选择公共书籍</option>' + (r.books || []).map(b => {
+      const u = b.uploader || {};
+      const by = u.username ? ` · 上传者：${esc(u.username)}` : "";
+      return `<option value="${esc(b.id)}">${esc(b.name)}${by}</option>`;
+    }).join("");
+    status.textContent = r.books?.length ? "请选择一本书，再选择章节。" : "还没有可用的公共书籍；也可以直接粘贴。";
   }catch(e){ status.textContent = e.message || "书库暂时不可用；可以直接粘贴。"; }
 }
 async function loadLibraryChapters(){
@@ -260,7 +264,7 @@ async function loadLibraryChapters(){
   list.textContent = ""; if(!id){ status.textContent = "请选择一本书。"; return; }
   status.textContent = "正在读取章节目录……";
   try{
-    const r = await api("/api/user/books/chapters", {method:"POST", body:{file_id:id}});
+    const r = await api("/api/user/shared-books/chapters", {method:"POST", body:{file_id:id}});
     list.innerHTML = (r.chapters || []).map(c => `<button type="button" data-chapter="${c.index}" aria-pressed="false">${esc(c.title)} <span class="meta">· ${c.length} 字</span></button>`).join("") || '<span class="meta">没有识别到章节。</span>';
     status.textContent = "点击章节后读取片段。";
   }catch(e){ status.textContent = e.message || "无法读取章节目录。"; }
@@ -270,7 +274,7 @@ async function loadLibraryFragment(){
   const start = Number($("#fragmentStart").value), length = Number($("#fragmentLength").value);
   $("#libraryStatus").textContent = "正在读取所选片段……";
   try{
-    const r = await api("/api/user/books/fragment", {method:"POST", body:{file_id:libraryBook,chapter:selectedChapter,start,length}});
+    const r = await api("/api/user/shared-books/fragment", {method:"POST", body:{file_id:libraryBook,chapter:selectedChapter,start,length}});
     libraryFragment = r.content || ""; $("#libraryStatus").textContent = `已读取“${r.title}”，${r.chars} 字；不会发送其他章节。`; sourceSummary(libraryFragment);
   }catch(e){ libraryFragment = ""; sourceSummary(""); $("#libraryStatus").textContent = e.message || "无法读取片段。"; }
 }
@@ -561,3 +565,4 @@ $("#start").addEventListener("click", async () => {
 });</script>
 </body>
 </html>
+

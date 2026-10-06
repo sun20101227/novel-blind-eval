@@ -101,6 +101,26 @@ class UserUploads(unittest.TestCase):
         with db.connect() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0], 0)
 
+    def test_shared_library_lists_reader_uploads_but_never_admin_or_legacy_files(self):
+        own = self.call(self.alice, 'POST', '/books', self.payload)[1]
+        other = self.call(self.bob, 'POST', '/texts', {'name': 'other.txt', 'text': self.raw.decode()},)[1]
+        admin = self.f.store.client.create('admin.txt', self.raw, 'raw',
+                                           properties=cloud_books.actor(source='admin_token'))
+        legacy = self.f.store.client.create('legacy.txt', self.raw, 'raw')
+        code, listing = self.call(self.alice, 'GET', '/shared-books')
+        self.assertEqual(code, 200, listing)
+        self.assertEqual({book['id'] for book in listing['books']}, {own['id'], other['id']})
+        self.assertNotIn(admin['id'], {book['id'] for book in listing['books']})
+        self.assertNotIn(legacy['id'], {book['id'] for book in listing['books']})
+        self.assertEqual(self.call(self.alice, 'POST', '/shared-books/chapters', {'file_id': own['id']})[0], 200)
+        self.assertEqual(self.call(self.alice, 'POST', '/shared-books/chapters', {'file_id': admin['id']})[0], 404)
+        self.assertEqual(self.call(self.alice, 'POST', '/shared-books/chapters', {'file_id': legacy['id']})[0], 404)
+
+    def test_shared_library_is_available_to_personal_key_but_does_not_expand_admin_permissions(self):
+        code, listing = self.guest.call('GET', ROOT + '/shared-books', headers=self.header)
+        self.assertEqual(code, 200, listing)
+        self.assertEqual(self.guest.call('GET', '/api/admin/system/books', headers=self.header)[0], 403)
+
     def test_every_other_credential_and_admin_route_is_rejected(self):
         ak=admin_keys.regenerate()['key']; auto=automation.rotate_token()
         for header in ({'X-API-Key':ak},{'Authorization':'Bearer '+auto},{'X-Admin-Token':'test-token'}):

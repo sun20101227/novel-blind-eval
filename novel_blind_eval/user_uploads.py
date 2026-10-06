@@ -57,11 +57,16 @@ def handle(handler, method, path, q):
     need(config.STORAGE_BACKEND == 'drive', '小说上传需要已连接的 Drive 存储', 409)
     if path == '/api/user/books' and method == 'GET':
         return cloud_books.listing(q.get('page', [''])[0], owner=user['participant_id'])
+    if path == '/api/user/shared-books' and method == 'GET':
+        return cloud_books.listing(q.get('page', [''])[0], shared=True)
     if path == '/api/user/books/preview' and method == 'POST':
         return cloud_books.preview(str(handler.body().get('file_id') or ''), owner=user['participant_id'])
     if path in ('/api/user/books/chapters', '/api/user/books/fragment') and method == 'POST':
         from . import human_ai_library
         return human_ai_library.select(path.rsplit('/', 1)[-1], handler.body(), user['participant_id'])
+    if path in ('/api/user/shared-books/chapters', '/api/user/shared-books/fragment') and method == 'POST':
+        from . import human_ai_library
+        return human_ai_library.select(path.rsplit('/', 1)[-1], handler.body(), shared=True)
     if path in UPLOAD_PATHS and method == 'POST':
         b = handler.body()
         allowed = {'name', 'data'} if path.endswith('/books') else {'name', 'text'}

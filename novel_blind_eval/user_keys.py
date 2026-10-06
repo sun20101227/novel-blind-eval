@@ -12,6 +12,8 @@ PREFIX = 'nbe_user_'
 ALLOWED = {('GET', '/api/user/books'), ('POST', '/api/user/books'),
            ('POST', '/api/user/books/preview'), ('POST', '/api/user/texts'),
            ('POST', '/api/user/books/chapters'), ('POST', '/api/user/books/fragment'),
+           ('GET', '/api/user/shared-books'),
+           ('POST', '/api/user/shared-books/chapters'), ('POST', '/api/user/shared-books/fragment'),
            ('GET', '/api/user/variants'), ('POST', '/api/user/variants')}
 
 

@@ -64,8 +64,10 @@ class FakeDrive:
     def raw_by_hash(self, digest):
         return [x for x in self.files('raw') if x['appProperties'].get('sha256') == digest]
 
-    def books_page(self, page='', *, owner=None):
-        books = [x for x in self.files('raw') if owner is None or x['appProperties'].get('uploader_id') == owner]
+    def books_page(self, page='', *, owner=None, shared=False):
+        books = [x for x in self.files('raw') if (owner is None or x['appProperties'].get('uploader_id') == owner)
+                 and (not shared or (x['appProperties'].get('uploader_user_id') and
+                                     x['appProperties'].get('upload_source') in ('user_web', 'user_api')))]
         start = int(page or 0)
         return dict(files=books[start:start+50], nextPageToken=str(start+50) if start+50 < len(books) else '')
 

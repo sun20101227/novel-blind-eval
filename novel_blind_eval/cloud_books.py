@@ -54,13 +54,36 @@ def upload(name, raw, *, uploader=None, authorize=None):
         cloud.store.end_task()
 
 
-def read(file_id, *, owner=None):
+def _is_shared(item):
+    props = item.get('appProperties', {})
+    return bool(props.get('uploader_user_id')) and props.get('upload_source') in ('user_web', 'user_api')
+
+
+def shared_allowed(item):
+    """Fail closed for private material and books reserved for an experiment."""
+    if not _is_shared(item):
+        return False
+    from . import experiments
+    with db.read() as c:
+        held = experiments.heldout_books(c)
+        if experiments.book_key(Path(item['name']).stem) in held:
+            return False
+        sources = c.execute('SELECT source,source_file_id FROM premises WHERE source_file_id=?', (item['id'],))
+        return not any(experiments.book_key(row['source']) in held for row in sources)
+
+
+def read(file_id, *, owner=None, shared=False):
+    if owner is not None and shared:
+        raise auth.AuthError('书库筛选条件不正确', 400)
     cloud.store.begin_task()
     try:
         client = cloud.store.client
         item = client.file_info(file_id, ('raw',))
         if owner is not None and item.get('appProperties', {}).get('uploader_id') != owner:
             raise auth.AuthError('没有这个上传文件', 404)
+        if shared and not shared_allowed(item):
+            # Do not disclose whether a private/admin file exists.
+            raise auth.AuthError('没有这个公共书库文件', 404)
         if int(item.get('size') or 0) > MAX_BYTES:
             raise ValueError('云盘 TXT 超过 16 MiB 上限')
         raw = client.read_file(file_id, ('raw',))
@@ -74,18 +97,28 @@ def read(file_id, *, owner=None):
         cloud.store.end_task()
 
 
-def preview(file_id, *, owner=None):
-    name, raw = read(file_id, owner=owner)
+def preview(file_id, *, owner=None, shared=False):
+    name, raw = read(file_id, owner=owner, shared=shared)
     chapters = novel.chapters(novel.decode(raw))
     return dict(name=name, bytes=len(raw), chapters=len(chapters), preview=novel.decode(raw)[:3000])
 
 
-def listing(page='', *, owner=None):
+def listing(page='', *, owner=None, shared=False):
     if len(page) > 2000:
         raise ValueError('分页标识太长')
+    if owner is not None and shared:
+        raise auth.AuthError('书库筛选条件不正确', 400)
     cloud.store.begin_task()
     try:
-        result = cloud.store.client.books_page(page, owner=owner) if owner is not None else cloud.store.client.books_page(page)
-        return dict(books=[describe(item) for item in result.get('files', [])], next_page=result.get('nextPageToken', ''))
+        result = cloud.store.client.books_page(page, shared=True) if shared else cloud.store.client.books_page(page, owner=owner)
+        books = []
+        for item in result.get('files', []):
+            if shared and not shared_allowed(item):
+                continue
+            book = describe(item)
+            if shared:
+                book.pop('uploader', None)  # Attribution is available to owners and administrators.
+            books.append(book)
+        return dict(books=books, next_page=result.get('nextPageToken', ''))
     finally:
         cloud.store.end_task()
