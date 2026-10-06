@@ -159,7 +159,10 @@ class EncryptedFanqieTest(unittest.TestCase):
         self.assertTrue(text.startswith('书名：合成测试书\n作者：测试作者\n'))
         self.assertNotIn('<p>', text)
         self.assertLess(text.index('第1章'), text.index('第6章'))
-        from novel_blind_eval import novel
+        # A standalone collector test must not initialize host credentials when
+        # importing the platform's parser (the CI repository is read-only).
+        with patch.dict(os.environ, STORAGE_BACKEND='local', ADMIN_TOKEN='synthetic-collector-test'):
+            from novel_blind_eval import novel
         self.assertEqual(len(novel.chapters(text)), 6)
         self.assertEqual(len(self.calls), 5)
 
