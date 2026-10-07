@@ -330,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
                         provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
                         need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
-                    user = self._user or maintenance.session(token)
+                    user = self._user or maintenance.session(token, identity=c)
                     info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
                     out = dict(user=info, csrf=user['csrf'] if user else '',
                                storage_ready=cloud.store.ready())
@@ -338,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(method == 'POST', '没有这个接口', 404)
                     # Old recovery cookies are allowed to log out but cannot mutate accounts.
                     if action == 'logout' and not self._user:
-                        self._user = maintenance.session(token)
+                        self._user = maintenance.session(token, identity=c)
                         self.validate_write(method, path)
                     out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
                     if action == 'logout':
