@@ -49,4 +49,6 @@
 - `node --test tests/*.test.cjs`：含三类卡片、错误/未知语义、单飞、离页响应和重试。
 - `NODE_PATH=<Playwright 所在目录> node tests/workspace_inventory_ui.cjs`：两页面 320/390/768/1440px、站内切换、编辑保留、错误/空状态、真实页面文件及所有新增入口；截图在忽略目录 `outputs/workspace-inventory/`。
 
+验证结果：新增 Python 9/9，工作台/人工 AI/库存/长篇相关回归共 51/51（80.839 秒）；Node 全量 99/99；上述浏览器检查通过。功能提交为 `7d1139c`。
+
 已实现和本地验收；待总控合并、发布、部署和真实站点验收。未修改版本元数据，未新增发布说明、标签或 Release。

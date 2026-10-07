@@ -89,6 +89,8 @@
 
 | codex/global-resource-governance | 收尾交接：419e24c 统一模型调用/token 持久预算、公平队列、取消与未知结果保护、网页预算管理；612d1db 长篇独立验收。同步 origin/main；未实施 Drive 自动恢复；完整待办见 docs/RESOURCE_GOVERNANCE_CONTRACT.md；当前不可标为可合并 | 固定 58734c1：Python 全量 621 项，614 通过、5 失败、1 错误、1 跳过（重试/调用状态、槽位测试兼容、Drive 保存次数）；Node 93/93。arena 84bfca4 独立 3/4，实现方未固定树 4/4 仅交接，待新 SHA 复验。未改版本/标签/Release；main 仅追加本协调行 | Codex |
 
+| codex/workspace-inventory | 7d1139c：工作台与任务页分列普通 AI 文章/配对、人工 AI 未领取准备库存、长篇实验组/版本/累计章节；新增只读快照统计与会话个人范围，未知/待来源核验不报零；新增人工 vs AI 库存计划入口 /human-ai-inventory#inventoryForm（全站单例，普通管理员只读/主管理员配置）。基于 main 5ebe419 并包含 arena 6ffef3d 依赖；建议先合 arena，再挑取本功能提交；详见 docs/WORKSPACE_INVENTORY.md | Python 相关回归 51/51（含新增 9）；Node 99/99；工作台及任务页 320/390/768/1440px、SPA、未保存表单保留、错误/空数据、库存管理及长篇/普通擂台入口浏览器通过；只读临时库/模拟服务，无付费或生产写入。未改版本/标签/Release，待总控发布及线上验收；仅功能分支登记 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
