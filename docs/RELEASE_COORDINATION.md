@@ -76,6 +76,8 @@
 
 | codex/integration-security-audit | b766cdc 原样固定提交安全复验：原三项演进阻断全部关闭，新增两项未回滚正常功能对照；脚本 b6c4990，详细证据见 docs/CONTINUOUS_EVOLUTION_SECURITY_REVIEW.md；未合入或重复应用依赖父提交 | 独立三项复现＋两项正常对照 5/5；相关演进/反馈/撤销/预算回归 23/23；回滚后 0 新调用、重启用 HTTP 403、留出不进入提议，正常写法 HTTP 200 且生成和排队演进成功；仅审查脚本/文档，未改集成目录/版本/main | Codex |
 
+| codex/automatic-tasks-acceptance | 自动任务精简独立验收：两任务共享预算、未知调用隔离、暂停发送边界；新具名任务及库存可移植验收脚本；仅测试/文档，f15e063 ci-storage-fixtures 继续待合入 | 旧自动化新增3项2过1失败：等待模型名额期间暂停仍发1次；复用高风险6/6；实现方提交前隔离快照长篇4/4、库存2/2，非最终提交通过；待writing修停止边界及固定候选复验，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md；未改业务/版本/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
