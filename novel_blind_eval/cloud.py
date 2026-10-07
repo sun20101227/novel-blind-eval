@@ -454,11 +454,17 @@ class Settings:
                 if type(value) is not bool:
                     raise ValueError("开关设置必须为布尔值")
             elif typ in (int, float):
+                if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                    raise ValueError("数字设置格式不正确")
+                if typ is int and isinstance(value, float) and not value.is_integer():
+                    raise ValueError("整数设置不能包含小数")
                 value = typ(value)
                 if not 0 <= value <= 100000:
                     raise ValueError("数字设置超出范围")
             else:
-                value = str(value).strip()
+                if not isinstance(value, str):
+                    raise ValueError("文字设置必须为字符串")
+                value = value.strip()
                 if len(value) > 2000:
                     raise ValueError("设置内容太长")
             clean[key] = value
