@@ -10,11 +10,17 @@ import time
 from contextlib import nullcontext
 
 from . import config, db, llm, textutil
+from .generation_control import Paused
 
 MAX_CASES = 50
 MAX_CALLS = 100
 MAX_CONCURRENCY = 2
 MIN_APPROVAL_CASES = 1
+
+
+class Revoked(Paused):
+    """A revoked baseline needs a new approved configuration, not auto retry."""
+    pass
 
 
 def _clip(value, limit):
@@ -215,6 +221,18 @@ def candidate(c, candidate_id):
 
 def _active_run(c):
     return c.execute("SELECT id FROM evolution_runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
+
+
+def revoked_variant(c, variant_id):
+    return bool(c.execute("SELECT 1 FROM evolution_releases WHERE variant_id=? AND status='rolled_back'", (variant_id,)).fetchone())
+
+
+def require_live_candidate(c, candidate_id, baseline_id):
+    candidate_row = c.execute('SELECT status FROM evolution_candidates WHERE id=?', (candidate_id,)).fetchone()
+    baseline = c.execute('SELECT status FROM variants WHERE id=?', (baseline_id,)).fetchone()
+    if (not candidate_row or candidate_row['status'] == 'rolled_back' or not baseline
+            or baseline['status'] != 'approved' or revoked_variant(c, baseline_id)):
+        raise Revoked('候选或基础写法已停用/回滚，禁止继续模型调用')
 
 
 def frozen_variant(value):

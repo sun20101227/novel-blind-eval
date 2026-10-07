@@ -401,6 +401,8 @@ def ensure_schemes(c, variant_ids, profile_ids):
     for vid in variant_ids:
         v = c.execute("SELECT * FROM variants WHERE id=? AND kind='prompt' AND status='approved'", (vid,)).fetchone()
         require(v, "只能选择已审核的写法")
+        from . import evolution
+        require(not evolution.revoked_variant(c, vid), '不能从已回滚写法创建生成方案')
         attach_strategy(c, vid, v["parent_id"])
         v = dict(c.execute("SELECT * FROM variants WHERE id=?", (vid,)).fetchone())
         for pid in profile_ids:
