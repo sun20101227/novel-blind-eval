@@ -101,6 +101,7 @@
 | codex/global-resource-governance | 按总控固定 resource 58734c1 + writing 8ea834a + arena 6ffef3d，再建原样组合（树 5877212）；与此前组合的业务/页面/测试无差异，未适配 callback。引用实现方桌面/390×844 投票和库存 JSON，记录文件 SHA256、预制正文/合成模型/临时本地库边界，未重跑浏览器 | 接入 17/17、零跳过，23.787 秒；保留既有后端和页面证据，不使用临时 42/42 放行。resource 原全量 5 失败/1 错误仍未关闭；统一 Drive 自动恢复无实现/固定提交。仅文档、未改版本/标签/Release/main | Codex |
 | codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/long-arena-supply | 80fb083 长篇阶段/诊断/安全重试/管理员正文；385ab77 库存配置与冻结说明；7457c08 独立人工 AI 多计划：两模型选择、原子迁移、修订并发保护、独立启停预算、冲突归属、归档留账及未知取消不换身份。契约与边界见 HUMAN_AI_MULTI_PLANS.md | 长篇 Python20/20、Node13/13；多计划11/11（最终强化未知取消/重启/并发另1/1）、已有人工AI/任务/用户链34/34、库存7/7、治理适配与远端守卫5/5、库存页面9/9。合成模型；完整浏览器及全站资源组合待验，未称可发布；本次未改版本/标签/Release；按总控最新要求仅在功能分支登记、未推main | Codex |
 | codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
 
 | codex/global-resource-governance | bcdbfbb：关闭指定三项旧资源失败，仅将slot替身改真实队列并精确验证模型测试必要的Drive预算/结果写；8965b25：真实schema工作台独立验收。固定resource bcdbfbb + writing 8ea834a + arena 7457c08 + workspace 1b8bdd3，树d5febe7，详见 RESOURCE_BLOCKERS_REVIEW.md | 原样指定3项2失败1错误；修复后三相关模块36/36，工作台真实Drive快照/HTTP独立3/3，单页5/5，零跳过。默认计划子集/去重/状态/权限/路由与故障不伪零通过；另3项auto_generation归writing待纳入，完整浏览器和最终全量仍待总控。未改业务保护/版本/标签/Release；main仅追加本行 | Codex |
@@ -117,6 +118,8 @@
 | codex/auto-generation-governance-repair | 指定 resource71fde45 + writing8ea834a + arena7457c08 原样复现并关闭三项 auto_generation 阻塞；经授权最小修缺 usage 保存、最后一次预留重复拒绝、校验拒绝缓存及发送前错误误记 unknown；真实主管理员 HTTP 全站确认、原预算/结果保留。浏览器独立补丁仍为 2764c79，见 docs/AUTO_GENERATION_GOVERNANCE_REPAIR.md | 定向 47 个不同测试分批最终通过、零跳过：44项首轮42通过/2旧文案失败；固定基底同样复现后修测试兼容，两项+Drive三项5/5。原三项和正常对照通过；未跑全量、无生产模型/Drive；未改 schema/路由/前端/版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 真实隔离浏览器验收后补齐已有独立演进计划入口、新票等待原因、独立启停和主管理员明确批准/启用；旧连续研究列表排除计划运行；提交幂等及单飞保护。保留旧固定提交，详见 docs/EVOLUTION_USER_ACCEPTANCE.md | Python 连续演进 11/11；Node 定向 12/12；浏览器创建甲乙、甲暂停恢复、甲 3/3 新票批准但未启用、乙仍 0/3、普通管理员只读通过，console error 为空；合成模型/临时库，未验生产；语法及 diff-check 通过，未改 schema/路由/版本/标签/Release/main | Codex |
 
+| codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
@@ -132,6 +135,7 @@
 
 | 版本 | 提交 | 包含分支 | 日期 |
 |------|------|----------|------|
+| 2.6.9 | 70a4e4a | 总控合并资源治理/Drive恢复（bcdbfbb及71fde45）、自进化真人闭环（8ea834a及2764c79）、擂台/人工AI多计划（7457c08）、工作台统计（1b8bdd3）和自动供稿阻塞修复（8b8ba2e）。Linux流水线37597169203成功：Python718/718、Node122/122、归档与无凭据启动校验通过；总控固定ab071e2隔离浏览器验收与3次合成调用审计见HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md。Release安装包SHA256：604419a653382aa1dd9a12b1c0b5ac55153c05863360a789458a4103a8c4dbba。未执行生产升级，下载扩展另批。 | 2026-10-07 |
 | 2.6.8 | 92c88d0 | codex/human-ai-ready-pool、codex/named-automatic-tasks、codex/automatic-task-ui、codex/automatic-tasks-acceptance，另合入 f15e063 测试夹具：长篇自动题材与多任务管理、人工 AI 后台预热、暂停发送边界。Linux 流水线 37575800545 成功，Python 602、Node 90 全通过，归档与无凭据启动校验通过，Release 与两个附件已发布；安装包 SHA256：58d2f68fd3617f5e3470b7a62b1624c9ca86bd002e53a735c3b940aab4f4d394。Windows 首轮连接/时限失败，同候选复跑 601 通过、1 跳过；未执行生产升级。 | 2026-10-07 |
 | 2.6.2 | 9041cb8 | 总控紧急修复：管理员故障维护登录（f278ef4 + 99821d5）；云端完整回归、页面测试、打包及启动校验通过 | 2026-10-06 |
 | 2.6.3 | d6c89e2 | 总控发布：云盘上传期间只读响应、并发队列与恢复边界；人工 AI 擂台及私有样本隔离；包含 2.6.2 管理员维护能力 | 2026-10-06 |
