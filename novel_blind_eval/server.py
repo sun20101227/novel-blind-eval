@@ -559,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
                 (path in PAGES and path not in ("/account", "/login", "/settings")) or path in {
                     "/api/batches", "/api/results", "/api/results/catalog", "/api/arena",
                     "/api/admin/human-ai/inventory", "/api/admin/jobs", "/api/admin/generation-schedules",
-                    "/api/admin/workspace", "/api/admin/overview", "/api/admin/texts",
+                    "/api/admin/workspace", "/api/admin/workspace/inventory", "/api/admin/overview", "/api/admin/texts",
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
@@ -1219,7 +1219,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, RuntimeError) as e:
                 raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
-            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
+            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {}, reader=self._user)
         from . import model_diagnostics
         if parts == ['settings', 'model-test'] and method == 'GET':
             return model_diagnostics.get(q.get('task_id', [''])[0])
