@@ -10,10 +10,6 @@ import uuid
 
 from . import db
 
-RUNS = 'self_evolution_runs'
-CANDIDATES = 'self_evolution_candidates'
-EVENTS = 'self_evolution_events'
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS self_evolution_runs(
  id TEXT PRIMARY KEY, base_variant_id INTEGER NOT NULL, base_strategy_version TEXT NOT NULL,
@@ -40,35 +36,41 @@ DIMENSIONS = ("causality", "motivation", "foreshadowing", "timeline")
 MAX_CANDIDATES = 30
 
 
-def migrate_legacy(c):
-    """Rename the pre-integration offline tables without touching production rows."""
-    signatures = {
-        'evolution_runs': ({'base_variant_id', 'approved_candidate_id', 'reserved_tokens'}, {'candidate_id', 'dataset_id'}),
-        'evolution_candidates': ({'run_id', 'composite_score', 'feedback_snapshot'}, {'dataset_id', 'strategy_json'}),
-        'evolution_events': ({'run_id', 'candidate_id', 'actor', 'detail'}, set()),
+def migrate_legacy_tables(c):
+    """Separate the old offline ledger from the production evolution schema.
+
+    Early branches used the same table names for incompatible workflows. Only
+    rename tables whose columns identify the offline ledger; never reinterpret
+    production release records or silently discard either copy.
+    """
+    required = {
+        'evolution_runs': set('id base_variant_id base_strategy_version prompt_version context_strategy model_snapshot request max_calls max_tokens reserved_calls reserved_tokens approved_candidate_id status created_at updated_at error'.split()),
+        'evolution_candidates': set('id run_id parent_candidate_id version name fingerprint strategy feedback_snapshot plot_logic_snapshot human_score logic_score composite_score estimated_calls estimated_tokens status created_at approved_at rolled_back_at'.split()),
+        'evolution_events': set('id run_id candidate_id action actor detail created_at'.split()),
     }
-    moves = []
-    for source, (offline, production) in signatures.items():
-        columns = {r['name'] for r in c.execute(f'PRAGMA table_info({source})')}
-        if not columns:
-            continue
-        if offline <= columns and not production & columns:
-            target = 'self_' + source
-            if c.execute('SELECT 1 FROM sqlite_master WHERE name=?', (target,)).fetchone():
-                raise RuntimeError('离线演进账本迁移冲突，请核对恢复点：' + target)
-            moves.append((source, target))
-        elif not production or not production <= columns:
-            raise RuntimeError('无法识别演进账本，请核对恢复点：' + source)
-    # Check every destination before changing anything; no drop/copy fallback.
-    c.execute('SAVEPOINT migrate_self_evolution')
-    try:
-        for source, target in moves:
-            c.execute(f'ALTER TABLE {source} RENAME TO {target}')
-        c.execute('RELEASE migrate_self_evolution')
-    except Exception:
-        c.execute('ROLLBACK TO migrate_self_evolution')
-        c.execute('RELEASE migrate_self_evolution')
-        raise
+    existing = {table: {r['name'] for r in c.execute(f'PRAGMA table_info({table})')}
+                for table in required}
+    offline = ('base_variant_id' in existing['evolution_runs'] or
+               'run_id' in existing['evolution_candidates'])
+    if not offline:
+        # A failed mixed-schema init could leave an empty events table beside
+        # the production tables. Keep it intact, but never ignore actual data.
+        if existing['evolution_events'] and c.execute('SELECT 1 FROM evolution_events LIMIT 1').fetchone():
+            raise RuntimeError('离线演进账本结构不完整，请先核对云盘恢复点')
+        return
+    if any(not columns <= existing[table] for table, columns in required.items()):
+        raise RuntimeError('离线演进账本结构不完整，请先核对云盘恢复点')
+    moves = [(old, 'self_' + old) for old in required]
+    for _, new in moves:
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name=?", (new,)).fetchone():
+            raise RuntimeError('两份离线演进账本同时存在，请先核对云盘恢复点')
+    with db.tx(c):
+        # sqlite3 does not begin a transaction for DDL automatically.
+        # The savepoint makes all three renames roll back together on failure.
+        c.execute('SAVEPOINT split_self_evolution')
+        for old, new in moves:
+            c.execute(f'ALTER TABLE {old} RENAME TO {new}')
+        c.execute('RELEASE SAVEPOINT split_self_evolution')
 
 
 def _text(value, limit, label):
