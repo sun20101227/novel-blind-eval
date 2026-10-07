@@ -10,7 +10,7 @@ globalThis.AutomaticTasks = (()=>{
     return `<label class="f" data-task-field="${esc(field.key)}"><span>${esc(field.label)}</span>${input}${field.help?`<small>${esc(field.help)}</small>`:''}</label>`;
   }
   function rowHTML(item){
-    return `<article class="job-row" data-motion-key="named-${esc(item.id)}"><div class="job-title"><h3>${esc(item.name)}</h3><span class="pill">${esc(item.state)}</span></div><dl class="task-facts">${item.facts.map(([key,value])=>`<div><dt>${esc(key)}</dt><dd>${esc(value??'尚未记录')}</dd></div>`).join('')}</dl>${item.error?`<p class="status note warn" role="status">${esc(item.error)}</p>`:''}<div class="studio-actions"><button class="ghost" data-task-edit="${esc(item.id)}" ${item.active?'disabled':''}>编辑</button><button class="ghost" data-task-toggle="${esc(item.id)}">${item.enabled?'停用后续轮次':'启用任务'}</button></div>${item.active?'<p class="meta">本轮仍在运行。停用后等待已发送步骤结束，再编辑配置；已发送请求可能计费。</p>':''}</article>`;
+    return `<article class="job-row" data-motion-key="named-${esc(item.id)}"><div class="job-title"><h3>${esc(item.name)}</h3><span class="pill">${esc(item.state)}</span></div><dl class="task-facts">${item.facts.map(([key,value])=>`<div><dt>${esc(key)}</dt><dd>${esc(value??'尚未记录')}</dd></div>`).join('')}</dl>${item.error?`<p class="status note warn" role="status">${esc(item.error)}</p>`:''}<div class="studio-actions"><button class="ghost" data-task-edit="${esc(item.id)}" ${item.active?'disabled':''}>编辑</button><button class="ghost" data-task-toggle="${esc(item.id)}">${item.enabled?'停用后续轮次':'启用任务'}</button>${item.canRetry?`<button class="ghost" data-task-retry="${esc(item.id)}">核对后重试</button>`:''}${item.readHref?`<a class="ghost" href="${esc(item.readHref)}">阅读已生成章节</a>`:''}</div>${item.active?'<p class="meta">本轮尚未结束。已确认章节保留；如需修改冻结配置，请另建任务。停用会阻止后续发送。</p>':''}</article>`;
   }
   function mount(ctx,adapter){
     const {$,api,document,on,poll,signal}=ctx, root=$(adapter.selector);
@@ -20,6 +20,13 @@ globalThis.AutomaticTasks = (()=>{
     const list=root.querySelector('[data-task-list]'), status=root.querySelector('[data-task-status]');
     const dialog=document.createElement('dialog');dialog.className='auto-dialog';dialog.setAttribute('aria-labelledby','namedTaskTitle');root.append(dialog);
     const alive=()=>!signal?.aborted;
+    function confirmTask(message){
+      // Keep paid/unknown-call confirmation in the page, including embedded browsers.
+      const box=document.createElement('dialog');box.className='auto-dialog';box.setAttribute('aria-label','确认任务操作');
+      box.innerHTML=`<h2>确认任务操作</h2><p>${esc(message)}</p><form method="dialog" class="studio-actions"><button class="ghost" value="cancel">取消</button><button class="solid" value="confirm">确认继续</button></form>`;
+      root.append(box);
+      return new Promise(resolve=>{on(box,'close',()=>{const accepted=box.returnValue==='confirm';box.remove();resolve(accepted&&alive());});App.motion.openDialog(box);});
+    }
     async function refresh(){
       if(!alive()||busy||loading||dialog.open)return;loading=true;
       try{const result=await adapter.load(api);if(!alive()||busy||dialog.open)return;records=result;
@@ -38,7 +45,7 @@ globalThis.AutomaticTasks = (()=>{
         on(form,'submit',async e=>{
           e.preventDefault();if(busy||!alive())return;
           const enabled=e.submitter?.value==='enable';
-          if(enabled&&!confirm(adapter.enableWarning))return;
+          if(enabled&&!await confirmTask(adapter.enableWarning))return;
           const values={};for(const field of fields){const el=form.elements.namedItem(field.key);if(!el.disabled)values[field.key]=field.type==='number'?Number(el.value):el.value;}
           const version=editorVersion;busy=true;form.querySelectorAll('button,input,select,textarea').forEach(el=>el.disabled=true);
           const error=form.querySelector('[data-task-error]');error.textContent='正在保存…';
@@ -54,11 +61,19 @@ globalThis.AutomaticTasks = (()=>{
     on(root,'click',async e=>{
       const button=e.target.closest('button');if(!button||button.disabled||busy)return;
       if(button.hasAttribute('data-task-new'))return open(null);
-      const id=button.dataset.taskEdit||button.dataset.taskToggle;if(!id)return;
+      const id=button.dataset.taskEdit||button.dataset.taskToggle||button.dataset.taskRetry;if(!id)return;
       const record=records.find(x=>String(adapter.present(x).id)===id);if(!record)return;
       const item=adapter.present(record);
       if(button.dataset.taskEdit)return open(record);
-      if(!item.enabled&&!confirm(adapter.enableWarning))return;
+      if(button.dataset.taskRetry){
+        if(!adapter.retry||!await confirmTask(item.requiresAcknowledgement?'上次模型调用结果未知。请先核对服务商记录；是否明确接受再次调用可能重复计费并重试？':'已检查所示原因，是否从已确认章节继续重试？'))return;
+        busy=true;button.disabled=true;
+        try{await adapter.retry(api,record,item.requiresAcknowledgement);}
+        catch(err){if(alive())status.textContent=err.message;return;}
+        finally{busy=false;if(alive())button.disabled=false;}
+        await refresh();return;
+      }
+      if(!item.enabled&&!await confirmTask(adapter.enableWarning))return;
       busy=true;button.disabled=true;
       try{await adapter.toggle(api,record,!item.enabled);}
       catch(err){if(alive())status.textContent=err.message;return;}

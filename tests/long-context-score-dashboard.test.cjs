@@ -17,7 +17,7 @@ test('administrator refresh shows chapter and overall new evidence separately',a
   const nodes={},calls=[];
   const $=id=>nodes[id]??={innerHTML:'',textContent:'',events:{},addEventListener(k,f){this.events[k]=f;}};
   let fresh=0;
-  vm.runInNewContext(script,{LongTasks:{setup(){}},App:{mount:f=>f({$,header(){},toast:assert.fail,
+  vm.runInNewContext(script,{URLSearchParams,location:{search:''},LongTasks:{setup(){}},App:{mount:f=>f({$,header(){},toast:assert.fail,
     document:{addEventListener(){}},sessionReady:Promise.resolve(),
     api:async path=>{calls.push(path);return path.endsWith('/reviews')?{reviews:[{
       review_id:'fresh-review',axis:'strategy',status:'awaiting_reviews',minimum_readers:1,split:'training',
@@ -34,4 +34,20 @@ test('administrator refresh shows chapter and overall new evidence separately',a
   assert.match($('#reviewSupply').innerHTML,/逐章配对差 1\.00 · 整体配对差 -1\.00/);
   assert.match($('#reviewSupply').innerHTML,/新开发反馈已满足读者门槛/);
   assert.equal(calls.filter(x=>x.endsWith('/reviews')).length,2);
+});
+
+test('explicit administrator reading route renders saved chapters as text',async()=>{
+  const assert=require('node:assert/strict'),vm=require('node:vm');
+  const nodes={},calls=[],polls=[],$=id=>nodes[id]??={hidden:true,innerHTML:'',addEventListener(){}};
+  const script=html.match(/<script>(App\.mount[\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(script,{URLSearchParams,location:{search:'?task=task-1'},LongTasks:{setup(){}},App:{mount:f=>f({$,header(){},toast:assert.fail,document:{addEventListener(){}},sessionReady:Promise.resolve(),
+    poll:f=>{polls.push(f);return f();},api:async p=>{calls.push(p);return p.endsWith('/content')?{name:'<name>',progress:{completed_turns:1,turns:3},stories:[{label:'故事 1',chapters:[{chapter:1,content:'<script>not executable</script>正文'}]}]}:p.endsWith('/reviews')?{reviews:[]}:{strategies:[],runs:[]};}
+  })}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal($('#task-content').hidden,false);
+  assert.match($('#taskContent').innerHTML,/已完成 1\/3 章/);
+  assert.match($('#taskContent').innerHTML,/&lt;script&gt;/);
+  assert.doesNotMatch($('#taskContent').innerHTML,/<script>/);
+  assert.ok(calls.includes('/api/admin/long-context/tasks/task-1/content'));
+  assert.equal(polls.length,1);
 });

@@ -13,6 +13,7 @@
 <p class="meta"><a href="/admin">返回内容管理</a> · 比较摘录与模型记忆等上下文策略的剧情逻辑、前后文一致性和失败恢复。</p>
 <p class="lc-note"><b>脱敏研究视图：</b>此仪表盘显示指标和轮次编号。普通读者可前往 <a href="/long-arena">长篇分阶段盲评</a> 阅读已送评的匿名对照。出现重试时会显示恢复告警，未恢复的运行需要人工核对。</p>
 <section class="lc-card" id="long-tasks" data-long-tasks></section>
+<section class="lc-card" id="task-content" hidden><h2>已生成章节</h2><p>仅显示已确认保存的正文，生成进度会自动刷新。</p><div id="taskContent" aria-live="polite"></div></section>
 <section class="lc-card"><h2>新对照待评池</h2><p>逐章与整体新票分别统计；达到读者门槛不代表质量已获证明。<a href="/human-ai-inventory">管理人工 AI 自动库存</a></p><div id="reviewSupply" aria-live="polite"></div></section><section class="lc-card"><h2>手动创建同源策略比较</h2><form id="createComparison"><label>用途 <select name="split"><option value="training">开发实验（反馈可用于改进）</option><option value="evaluation">留出评测（不得用于调优）</option></select></label><label>实验名称 <input name="name" maxlength="100" value="长篇策略比较" required></label><p><label>起始前文 <textarea name="source" rows="5" maxlength="20000" required></textarea></label></p><p><label>续写任务 <input name="task" maxlength="2000" value="接着前文写下一章，保持人物、因果、伏笔和时间线一致。" required></label></p><div class="lc-score"><label>章节数<input name="turns" type="number" min="1" max="8" value="3" required></label><label>实验分配种子<input name="seed" type="number" min="0" max="2147483647" value="17" required></label><label>每章输出 token 上限<input name="output_tokens" type="number" min="100" max="8000" value="3000" required></label><label>每种策略 token 总预算<input name="max_tokens" type="number" min="100" max="2000000" value="500000" required></label></div><p>使用当前默认生成模型及其冻结参数。七种策略共享前文、任务、章节数和输出预算；完整上下文容量为 60000 字，其余策略为 8000 字；超出完整容量时明确失败。默认七种对照使用摘录规则；自动任务可选模型记忆，提炼会额外计费并验证原文引用。实验 seed 不控制模型采样，真实生成不保证确定性。</p><button class="solid">创建并后台生成七种对照</button><p id="createStatus" role="status"></p></form></section>
 <section class="lc-card"><div class="lc-actions"><h2>策略对比</h2><span class="grow"></span><button class="ghost" id="refresh">刷新</button></div><div id="strategies" class="lc-grid" aria-live="polite"><p class="lc-muted">正在读取……</p></div></section>
 <section class="lc-card"><h2>运行与失败恢复</h2><div id="runs" class="lc-muted">正在读取……</div></section>
@@ -24,6 +25,14 @@
 const { $, api, header, sessionReady, toast, document }=ctx;
 LongTasks.setup(ctx);
 header('/long-context');
+const readingTask=new URLSearchParams(location.search).get('task');
+if(readingTask){
+  $('#task-content').hidden=false;
+  const readChapters=async()=>{try{const data=await api('/api/admin/long-context/tasks/'+encodeURIComponent(readingTask)+'/content');
+    $('#taskContent').innerHTML=`<h3>${esc(data.name)}</h3><p>已完成 ${data.progress.completed_turns}/${data.progress.turns} 章</p>`+data.stories.map(s=>`<h3>${esc(s.label)}</h3>${s.chapters.map(ch=>`<article><h4>第 ${ch.chapter} 章</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(ch.content)}</p></article>`).join('')}`).join('');
+  }catch(e){$('#taskContent').textContent=e.message;}};
+  sessionReady.then(()=>ctx.poll(readChapters,{interval:5000}));
+}
 const dims=[['causality','因果性'],['motivation','人物动机'],['foreshadowing','伏笔回收'],['timeline','时间线 / 设定']];
 const labels={full:'完整上下文（full）',tail:'保留末段（tail）',rolling_summary:'摘录式滚动摘要（rolling_summary）',hierarchical:'分层压缩（hierarchical）',character_memory:'人物记忆（character_memory）',event_memory:'事件记忆（event_memory）',retrieval:'相关片段检索（retrieval）',model_summary:'模型摘要（计费）',model_character_memory:'模型人物记忆（计费）',model_event_memory:'模型事件记忆（计费）'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

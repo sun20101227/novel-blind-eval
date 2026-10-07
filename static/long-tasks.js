@@ -8,15 +8,21 @@ globalThis.LongTasks = (()=>{
   const date=value=>value?new Date(typeof value==='number'?value*1000:value).toLocaleString():'尚无';
   strategies.push(['model_summary','模型摘要（计费）'],['model_character_memory','模型人物记忆（计费）'],['model_event_memory','模型事件记忆（计费）']);
   function present(row){
-    const s=row.spec||{},p=row.progress||{},schedule=s.schedule;
+    const s=row.spec||{},p=row.progress||{},schedule=s.schedule,e=row.execution;
     const active=row.status==='running'||Boolean(p.run_id&&p.completed_turns<p.turns);
-    return {id:row.id,name:row.name,enabled:row.enabled,active,state:statuses[row.status]||row.status||'尚未运行',error:row.error,
+    const stateLabels={queued:'排队中',running:'运行中',waiting:'等待条件',paused:'已暂停',budget_wait:'等待预算',failed:'失败待处理',completed:'已完成'};
+    const phases={source:'选择来源',topic:'生成题材与开篇',chapter:`续写第 ${e?.current_chapter||1} 章`,memory:'整理本章模型记忆',storage:'确认保存模型结果与章节',completed:'正文已保存'};
+    return {id:row.id,name:row.name,enabled:row.enabled,active,state:e?stateLabels[e.state]||e.state:statuses[row.status]||row.status||'尚未运行',error:e?`${e.reason}。${e.action}`:row.error,
+      canRetry:e?.can_retry,requiresAcknowledgement:e?.requires_acknowledgement,
+      readHref:p.completed_turns>0?'/long-context?task='+encodeURIComponent(row.id)+'#task-content':null,
       facts:[['来源',sources[s.source_mode]||s.source_mode],['模型',row.model_label||s.model_snapshot?.model||s.profile_id||'任务创建时冻结的默认生成模型'],
+        ['当前阶段',e?(phases[e.phase]||e.phase)+(e.model_wait_includes_response?' · 等待模型名额或回复':''):'旧服务端尚未提供阶段，请更新服务端'],
+        ['诊断代码',row.error_code||e?.reason_code||'无'],
         ['计划',schedule?`${schedule.start}–${schedule.end} · UTC${schedule.utc_offset>=0?'+':''}${schedule.utc_offset/60} · 周 ${(schedule.weekdays||[]).map(x=>['一','二','三','四','五','六','日'][x]).join('、')}`:`间隔 ${s.interval_seconds} 秒`],
         ['进度',`已启动 ${p.runs||0}/${s.max_runs} 轮 · 本轮 ${p.completed_turns||0}/${p.turns||s.turns} 章`],
         ['预算',`每轮 ${s.max_calls} 次 / ${s.max_tokens} token；每日 ${s.daily_calls} 次 / ${s.daily_tokens} token`],
         ['累计消耗',`${p.calls||0} 次调用 · 预留 ${p.reserved_tokens||0} token`],
-        ['下次检查',row.enabled?(row.next_due?date(row.next_due):'下次调度检查'):'停用'],['最近成功',row.last_success_at===undefined?'服务端尚未提供记录':date(row.last_success_at)]]};
+        ['下次检查',row.status==='completed'?'授权轮数已完成':row.enabled?(row.next_due?date(row.next_due):'下次调度检查'):'停用'],['最近成功',row.last_success_at===undefined?'服务端尚未提供记录':date(row.last_success_at)]]};
   }
   function fields(row,profiles){
     const s={...defaults,...row?.spec},window=s.schedule;
@@ -25,7 +31,7 @@ globalThis.LongTasks = (()=>{
     const values={...s,name:row?.name||'新的长篇自动任务',schedule_type:window?'window':'interval',start:window?.start||'22:00',end:window?.end||'06:00',utc_offset:(window?.utc_offset??480)/60,weekdays:(window?.weekdays||[0,1,2,3,4,5,6]).join(',')};
     const definitions=[
       {key:'name',label:'任务名称',required:true,maxLength:80},
-      {key:'source_mode',label:'题材与前文来源',type:'select',options:Object.entries(sources)},
+      {key:'source_mode',label:'题材与前文来源',type:'select',options:Object.entries(sources),help:'书库模式需要合格的共享小说片段；没有来源会明确停止，不会自动改为模型选题。'},
       {key:'topic',label:'选题方向（可留空）',maxLength:1000,help:'模型模式可留空，由模型选择题材并生成开篇；另计一次调用。'},
       {key:'source',label:'手动前文',type:'textarea',required:true,maxLength:20000},
       {key:'task',label:'续写要求',type:'textarea',required:true,maxLength:2000},
@@ -36,7 +42,7 @@ globalThis.LongTasks = (()=>{
       {key:'max_runs',label:'授权总轮数',type:'number',min:1,required:true,help:'达到上限即停止；这不是无限自动生成。'},
       {key:'output_tokens',label:'每章输出 token 上限',type:'number',min:100,max:8000,required:true},
       {key:'context_limit',label:'上下文字符上限',type:'number',min:200,max:60000,required:true,help:'完整上下文最多 60000 字；其余策略最多 8000 字。'},
-      {key:'max_calls',label:'每轮调用上限（含选题）',type:'number',min:1,max:32,required:true},
+      {key:'max_calls',label:'每轮调用上限（含选题）',type:'number',min:1,max:32,required:true,help:'普通续写至少每章一次；模型选题另加一次，模型记忆和双臂对照还需额外调用。'},
       {key:'max_tokens',label:'每轮 token 上限',type:'number',min:100,max:2000000,required:true},
       {key:'daily_calls',label:'本任务每日调用上限',type:'number',min:1,max:10000,required:true},
       {key:'daily_tokens',label:'本任务每日 token 上限',type:'number',min:1000,max:10000000,required:true},
@@ -88,7 +94,8 @@ globalThis.LongTasks = (()=>{
         const signature=JSON.stringify(body);if(signature!==keyBody){key=crypto.randomUUID();keyBody=signature;}
         return api(root,{method:'POST',body:{...body,request_key:key}});
       },
-      toggle:(api,row,enabled)=>api(root+'/'+encodeURIComponent(row.id),{method:'PUT',body:{enabled}})
+      toggle:(api,row,enabled)=>api(root+'/'+encodeURIComponent(row.id),{method:'PUT',body:{enabled}}),
+      retry:(api,row,acknowledge)=>api(root+'/'+encodeURIComponent(row.id)+'/retry',{method:'POST',body:{acknowledge_uncertain:Boolean(acknowledge)}})
     };
     const originalPresent=adapter.present;
     adapter.present=row=>{const item=originalPresent(row);if(limits)item.facts.push(['共享每日上限',`${limits.daily_calls??'—'} 次 / ${limits.daily_tokens??'—'} token（UTC）`]);return item;};

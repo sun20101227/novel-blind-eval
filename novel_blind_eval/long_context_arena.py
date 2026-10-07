@@ -243,6 +243,8 @@ def create_comparison(c, data):
 
 
 def model_call(run_id, turn, req, prompt, ep, *, structured=False):
+    from .long_context_tasks import mark_phase
+    mark_phase(run_id, 'memory' if structured else 'topic' if turn == -1 else 'chapter')
     output_tokens = req.get('output_tokens', 5000)
     reserve = len(prompt.encode('utf-8')) + output_tokens
     generation_control.guard()
@@ -280,6 +282,7 @@ def model_call(run_id, turn, req, prompt, ep, *, structured=False):
                 c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
             raise
         result = raw.strip() if structured else textutil.clean(raw)
+        mark_phase(run_id, 'storage')
         elapsed_ms = (time.monotonic() - started) * 1000
         meta = getattr(llm._usage, 'last_result', {}) or {}
         valid = bool(result) and len(result) <= req['output_limit']
@@ -356,7 +359,7 @@ def _run(run_id, step_limit=None):
                   'budget_exhausted' if isinstance(exc, ValueError) and '预算' in str(exc) else
                   'uncertain_call' if '未确认' in str(exc) else 'model_or_storage_failure')
         with db.write(), db.connect() as c:
-            c.execute("UPDATE long_context_runs SET status=?,error=?,updated_at=? WHERE id=?", ('paused' if isinstance(exc, generation_control.Paused) else 'failed', reason, db.now(), run_id))
+            c.execute("UPDATE long_context_runs SET status=?,error=?,updated_at=? WHERE id=?", ('queued' if isinstance(exc, runtime.Busy) else 'paused' if isinstance(exc, generation_control.Paused) else 'failed', 'capacity_wait' if isinstance(exc, runtime.Busy) else reason, db.now(), run_id))
         raise
     return get(run_id)
 
