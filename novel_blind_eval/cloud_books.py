@@ -1,5 +1,7 @@
 """TXT originals live only in Drive; uploads/readback stay in memory."""
 import hashlib
+import json
+import re
 import threading
 from pathlib import Path
 
@@ -72,20 +74,48 @@ def upload(name, raw, *, uploader=None, authorize=None):
 
 def _is_shared(item):
     props = item.get('appProperties', {})
-    return bool(props.get('uploader_user_id')) and props.get('upload_source') in ('user_web', 'user_api')
+    try:
+        if item.get('size') is not None and not 0 < int(item['size']) <= MAX_BYTES:
+            return False
+    except (TypeError, ValueError):
+        return False
+    # Upload provenance is audit data, not a sharing permission. The same
+    # raw-TXT contract applies to readers, admins, downloads and older uploads.
+    return (props.get('kind') == 'raw' and str(item.get('name', '')).lower().endswith('.txt')
+            and not item.get('trashed') and props.get('visibility', 'public') == 'public'
+            and props.get('source_kind', 'human') == 'human')
+
+
+def shared_book_keys(c, item):
+    from . import experiments
+    sources = [Path(item.get('name', '')).stem, item.get('appProperties', {}).get('source_id', '')]
+    sources.extend(row[0] for row in c.execute('SELECT source FROM premises WHERE source_file_id=?', (item['id'],)))
+    sources.extend(row[0] for row in c.execute('SELECT source_id FROM automation_inputs WHERE file_id=?', (item['id'],)))
+    return {experiments.book_key(source) for source in sources if source}
+
+
+def _shared_allowed(c, item):
+    from . import experiments
+    if not _is_shared(item) or shared_book_keys(c, item) & experiments.heldout_books(c):
+        return False
+    # Historical automated uploads did not copy source_kind to Drive. Do not
+    # mislabel known AI text (or incomplete automation uploads) as human prose.
+    if item.get('appProperties', {}).get('upload_source') == 'automation':
+        rows = c.execute('SELECT options FROM automation_inputs WHERE file_id=?', (item['id'],)).fetchall()
+        if not rows:
+            return False
+        try:
+            if any(json.loads(row[0]).get('source_kind') != 'human' for row in rows):
+                return False
+        except (ValueError, TypeError, AttributeError):
+            return False
+    return True
 
 
 def shared_allowed(item):
     """Return whether a Drive raw book is eligible for public blind tests."""
-    if not _is_shared(item):
-        return False
-    from . import experiments
     with db.read() as c:
-        held = experiments.heldout_books(c)
-        if experiments.book_key(Path(item.get('name', '')).stem) in held:
-            return False
-        sources = c.execute('SELECT source FROM premises WHERE source_file_id=?', (item.get('id', ''),))
-        return not any(experiments.book_key(row['source']) in held for row in sources)
+        return _shared_allowed(c, item)
 
 
 def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
@@ -128,7 +158,7 @@ def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
                     sample = dict(content=text, file_id=item['id'], name=name,
                                 source_hash=hashlib.sha256(raw).hexdigest(),
                                 uploader_id=props.get('uploader_user_id', ''),
-                                uploader_name=props.get('uploader_name', ''), seed=int(seed))
+                                uploader_name=props.get('uploader_name', ''), seed=int(seed), item=item)
                     if eligible is None or eligible(sample):
                         return sample
         raise auth.AuthError('公共书库暂无符合长度要求的片段', 409)
@@ -155,6 +185,29 @@ def read(file_id, *, owner=None, shared=False):
         digest = item.get('appProperties', {}).get('sha256')
         if digest and hashlib.sha256(raw).hexdigest() != digest:
             raise drive.DriveError('小说原文件已变化，请重新上传为新的云盘原文件')
+        if shared:
+            text = novel.decode(raw)
+            if (not raw or not text.strip() or '\x00' in text or
+                    re.match(r'\s*<(?:!doctype\s+html|html|head|body)\b', text, re.I)):
+                raise ValueError('公共书库只接受有效的小说纯文本')
+            # A renamed byte-identical book cannot bypass a held-out file's
+            # identity. Network reads stay outside the business DB lock.
+            aliases = client.raw_by_hash(hashlib.sha256(raw).hexdigest())
+            from . import automation, human_ai_library
+            from .server import ApiError
+            with db.write(), db.connect() as c:
+                if not _shared_allowed(c, item) or any(not _shared_allowed(c, other) for other in aliases):
+                    raise auth.AuthError('没有这个公共书库文件', 404)
+                try:
+                    automation.source_allowed(c, Path(item['name']).stem, '',
+                                              [content for _, content in human_ai_library.chapters(text)])
+                except ApiError:
+                    raise auth.AuthError('没有这个公共书库文件', 404) from None
+                keys = set().union(*(shared_book_keys(c, other) for other in [item, *aliases]))
+                # Public reads are exposure: a later experiment must not claim
+                # that this book is still an unseen holdout.
+                c.executemany('INSERT OR IGNORE INTO book_usage VALUES(?,?,?)',
+                              ((key, 'public-library', db.now()) for key in keys))
         return item['name'], raw
     finally:
         cloud.store.end_task()
