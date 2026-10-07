@@ -93,6 +93,8 @@
 
 | codex/global-resource-governance | 独立固定复验：resource 58734c1 + writing 1c273e5 + arena 最终 6ffef3d；原整书隔离问题关闭，真实槽位/回调/双层未知确认通过，保留 request_external 锁外读取及全部 schema/路由；679e954 页面解析失败已由 6ffef3d 修复，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 原脚本 4/4；原样后端组合 28/28、独立 2/2；最终新增 HTTP 后台流程 2/2、页面 3/3 及内联初始化/记忆引用探针通过。未重复无关全量；resource 原全量 5 失败/1 错误仍未修，统一 Drive 自动恢复尚未交付，不能宣布整体可发布；仅脚本/文档、未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 按总控固定 resource 58734c1 + writing 8ea834a + arena 6ffef3d，再建原样组合（树 5877212）；与此前组合的业务/页面/测试无差异，未适配 callback。引用实现方桌面/390×844 投票和库存 JSON，记录文件 SHA256、预制正文/合成模型/临时本地库边界，未重跑浏览器 | 接入 17/17、零跳过，23.787 秒；保留既有后端和页面证据，不使用临时 42/42 放行。resource 原全量 5 失败/1 错误仍未关闭；统一 Drive 自动恢复无实现/固定提交。仅文档、未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
