@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 import sys
 import threading
+import time
 import unittest
 from collections import defaultdict
-from contextlib import contextmanager
 from unittest.mock import patch
 
 import test_auth
@@ -93,17 +93,49 @@ class EvolutionRevocationSafety(unittest.TestCase):
             worker.configure(c, self.user, {'base_variant_id': release['variant_id']})
             db.set_meta(c, 'evolution_loop_state', '{}')
             rid = worker.enqueue(c)
-        @contextmanager
-        def slot():
-            with db.connect() as c:
-                evolution.rollback(c, self.user, release['id'], 'revoked during queue wait')
-            yield
-        with patch.object(models, 'slot', slot), patch.object(llm, '_legacy_chat', side_effect=AssertionError('revoked transport')) as transport:
-            worker.tick()
-        transport.assert_not_called()
-        self.assertIsNone(getattr(generation_control.local, 'evolution_request', None))
+        errors, contexts = [], []
+        def tick():
+            try:
+                worker.tick()
+                contexts.append(getattr(generation_control.local, 'evolution_request', None))
+            except Exception as exc:
+                errors.append(exc)
+        thread=threading.Thread(target=tick)
+        with patch.object(config,'LLM_CONCURRENCY',1), patch.object(llm, '_legacy_chat') as transport:
+            try:
+                with models.slot(priority='interactive'):
+                    thread.start()
+                    deadline=time.monotonic()+4
+                    waiting=False
+                    while time.monotonic()<deadline:
+                        with models._slots:waiting=bool(models._waiting)
+                        if waiting:break
+                        time.sleep(.01)
+                    self.assertTrue(waiting, 'evolution never entered the real model queue')
+                    with db.read() as c:
+                        self.assertEqual(c.execute("SELECT status FROM model_calls WHERE run_id=?", ('evolution:' + str(rid),)).fetchone()[0], 'sending')
+                        self.assertEqual(c.execute('SELECT COUNT(*) FROM site_model_calls').fetchone()[0],0)
+                    with db.connect() as c:
+                        evolution.rollback(c, self.user, release['id'], 'revoked during queue wait')
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive(), 'revoked request retained the slot ticket')
+                    transport.assert_not_called()
+            finally:
+                if thread.ident is not None:thread.join(5)
+            self.assertEqual(errors,[])
+            self.assertEqual(contexts,[None])
+            self.assertEqual(models._inflight,0)
+            self.assertEqual(len(models._waiting),0)
+            # A healthy request still works after the revoked waiter is removed.
+            transport.return_value='healthy synthetic response'
+            self.assertEqual(llm.chat([{'role':'user','content':'healthy'}],max_tokens=100),'healthy synthetic response')
+            transport.assert_called_once()
         with db.read() as c:
             self.assertEqual(c.execute("SELECT status FROM model_calls WHERE run_id=?", ('evolution:' + str(rid),)).fetchone()[0], 'failed')
+            self.assertFalse(c.execute("SELECT 1 FROM model_calls WHERE run_id=? AND status IN ('sending','uncertain')", ('evolution:' + str(rid),)).fetchone())
+            self.assertEqual(c.execute('SELECT status FROM site_model_calls').fetchone()[0],'succeeded')
+            _,state=evolution_runtime.load(c,rid)
+            self.assertEqual(state['failure'],'revoked')
 
     def test_previously_queued_proposal_is_rechecked_against_new_holdout(self):
         with db.connect() as c:

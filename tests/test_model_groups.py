@@ -1,12 +1,12 @@
 """Grouped credentials, catalogues and Drive transactions; all credentials are synthetic."""
 import json
 import threading
+import time
 import unittest
-from contextlib import contextmanager
 from unittest.mock import patch
 
 import test_cloud
-from novel_blind_eval import cloud, credentials, db, llm, models, model_transport, schedules, updater
+from novel_blind_eval import cloud, config, credentials, db, llm, models, model_transport, schedules, updater
 
 
 class Groups(unittest.TestCase):
@@ -211,13 +211,37 @@ class Groups(unittest.TestCase):
 
     def test_waiting_call_and_retry_revalidate_removed_group(self):
         self.attach();gid=self.group();self.discovered(gid);snap=self.bind(gid)
-        @contextmanager
-        def waiting_slot():
-            self.removal('group',gid)
-            yield
-        with patch.object(models,'slot',waiting_slot),patch.object(model_transport,'complete') as network:
-            with self.assertRaisesRegex(ValueError,'删除'):llm.chat([],ep=models.resolve({'model_snapshot':snap}))
+        endpoint=models.resolve({'model_snapshot':snap})
+        errors=[]
+        def generate():
+            try:llm.chat([],ep=endpoint)
+            except Exception as exc:errors.append(exc)
+        thread=threading.Thread(target=generate)
+        with patch.object(config,'LLM_CONCURRENCY',1),patch.object(model_transport,'complete') as network:
+            try:
+                # Retain the production priority/check contract and real queue.
+                with models.slot(priority='interactive'):
+                    thread.start()
+                    deadline=time.monotonic()+4
+                    waiting=False
+                    while time.monotonic()<deadline:
+                        with models._slots:waiting=bool(models._waiting)
+                        if waiting:break
+                        time.sleep(.01)
+                    self.assertTrue(waiting)
+                    self.removal('group',gid)
+                thread.join(3)
+                self.assertFalse(thread.is_alive())
+            finally:
+                if thread.ident is not None:thread.join(5)
+            self.assertEqual(len(errors),1)
+            self.assertIsInstance(errors[0],ValueError)
+            self.assertIn('删除',str(errors[0]))
             network.assert_not_called()
+            self.assertEqual(models._inflight,0)
+            self.assertEqual(len(models._waiting),0)
+            with db.read() as c:
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM site_model_calls').fetchone()[0],0)
         gid=self.group('retry');self.discovered(gid);snap=self.bind(gid)
         def first_attempt(*args):
             self.removal('group',gid)
@@ -225,6 +249,12 @@ class Groups(unittest.TestCase):
         with patch.object(model_transport,'complete',side_effect=first_attempt) as network,patch.object(llm.time,'sleep'):
             with self.assertRaisesRegex(ValueError,'删除'):llm.chat([],ep=models.resolve({'model_snapshot':snap}))
             self.assertEqual(network.call_count,1)
+        gid=self.group('healthy');self.discovered(gid);snap=self.bind(gid)
+        with patch.object(model_transport,'complete',return_value=model_transport.Result('healthy','shared',{},'stop')) as network:
+            self.assertEqual(llm.chat([],ep=models.resolve({'model_snapshot':snap})),'healthy')
+            network.assert_called_once()
+        with db.read() as c:
+            self.assertEqual([r[0] for r in c.execute('SELECT status FROM site_model_calls ORDER BY rowid')],['failed','succeeded'])
 
 
 if __name__ == '__main__':

@@ -85,8 +85,15 @@
 
 | codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 基于 b1c489c 并同步 92c88d0 的下一批横向治理：统一模型调用/token 持久预留、步骤/账号范围与未知结果保护、3:1 有界队列、取消 Future 释放容量、主管理员网页预算与确认；公共契约 docs/RESOURCE_GOVERNANCE_CONTRACT.md；不属于 2.6.8 | 阶段治理/自动化/时段/救援 33/33，协议及 HTTP 12/12（有重叠），嵌套范围专项通过，Node 8/8；全量及 arena 独立验收待后续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
+
+| codex/global-resource-governance | 固定 arena 84bfca4 独立验收：新 run/票证据绑定、evaluation 不训练、撤销来源、HTTP 权限/CSRF/主管理员确认通过；发现同一本公共书不同片段跨 evaluation/training 未拦截，交 arena 修复，详见 docs/LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立 4 项 3 过 1 失败；正常无关书训练对照通过；只增加验收脚本/文档，不改 arena/总控目录；不属于 2.6.8 | Codex |
+
 | codex/global-resource-governance | 收尾交接：419e24c 统一模型调用/token 持久预算、公平队列、取消与未知结果保护、网页预算管理；612d1db 长篇独立验收。同步 origin/main；未实施 Drive 自动恢复；完整待办见 docs/RESOURCE_GOVERNANCE_CONTRACT.md；当前不可标为可合并 | 固定 58734c1：Python 全量 621 项，614 通过、5 失败、1 错误、1 跳过（重试/调用状态、槽位测试兼容、Drive 保存次数）；Node 93/93。arena 84bfca4 独立 3/4，实现方未固定树 4/4 仅交接，待新 SHA 复验。未改版本/标签/Release；main 仅追加本协调行 | Codex |
 
+| codex/global-resource-governance | 独立固定复验：resource 58734c1 + writing 1c273e5 + arena 最终 6ffef3d；原整书隔离问题关闭，真实槽位/回调/双层未知确认通过，保留 request_external 锁外读取及全部 schema/路由；679e954 页面解析失败已由 6ffef3d 修复，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 原脚本 4/4；原样后端组合 28/28、独立 2/2；最终新增 HTTP 后台流程 2/2、页面 3/3 及内联初始化/记忆引用探针通过。未重复无关全量；resource 原全量 5 失败/1 错误仍未修，统一 Drive 自动恢复尚未交付，不能宣布整体可发布；仅脚本/文档、未改版本/标签/Release/main | Codex |
+
+| codex/global-resource-governance | 按总控固定 resource 58734c1 + writing 8ea834a + arena 6ffef3d，再建原样组合（树 5877212）；与此前组合的业务/页面/测试无差异，未适配 callback。引用实现方桌面/390×844 投票和库存 JSON，记录文件 SHA256、预制正文/合成模型/临时本地库边界，未重跑浏览器 | 接入 17/17、零跳过，23.787 秒；保留既有后端和页面证据，不使用临时 42/42 放行。resource 原全量 5 失败/1 错误仍未关闭；统一 Drive 自动恢复无实现/固定提交。仅文档、未改版本/标签/Release/main | Codex |
 | codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
 
 | codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
