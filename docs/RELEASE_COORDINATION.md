@@ -4,8 +4,9 @@
 
 ## 当前版本
 
-- 数字最大远端标签：`server-v2.6.6`（09d77bb）。当前发布版本为 `2.6.6`。`server-v2.6.5` 标签保留但未生成 Release。
-- GitHub 当前 Latest 发布包：[`server-v2.6.6`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.6)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37502335382](https://github.com/sun20101227/novel-blind-eval/actions/runs/37502335382) 全部通过。
+- 数字最大远端标签：`server-v2.6.7`，发布提交 `fe52425d59b7d3a078fe59e85184c4bf8906bbd1`。当前发布版本为 `2.6.7`。`server-v2.6.5` 标签保留但未生成 Release。
+- GitHub 当前 Latest 发布包：[`server-v2.6.7`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.7)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37567021841](https://github.com/sun20101227/novel-blind-eval/actions/runs/37567021841) 全部通过。首次运行因测试默认存储环境失败；工作流修复后重新检出并验证原标签，没有移动标签。
+- 2.6.7 固定功能候选 `f22f931`：Python 569 项（568 通过、1 项 Windows 跳过）、Node 81/81、演进门禁、归档与无凭据启动通过；正式发布 Linux 全量、页面、归档与启动校验通过。番茄仅榜单元数据发现，无正文自动下载；新候选真人长篇复测自动关联尚未完成，详见发布说明。
 - 2.6.5 发布前本地验证：Python 377 项通过、1 项 Windows 符号链接用例跳过；Node 60 项通过；语法检查和 diff-check 通过。
 - `server-v2.6.1` 的发布任务失败，未生成 Release；保留原标签，不移动、不删除。
 - 注意：`server-v2.5.003` 是在 2.6.0 之后误编的号，已被 2.6.1 包含。不要再以 2.5.x 为基准计算版本。
@@ -85,6 +86,7 @@
 | 2.6.4 | a000185 | codex/web-loading-performance、codex/novel-blind-eval-cloud-ui、codex/high-load-runtime、codex/recovery-diagnostics；跨页登录、故障账户、加载优化、有界运行时、救援与恢复日志 | 2026-10-06 |
 | 2.6.5 | 4de587e | 已推送标签但 Linux 发布流水线两次因自动生成清理竞态失败，未生成 GitHub Release；标签保留不移动 | 2026-10-07 |
 | 2.6.6 | 7aaa873 | 自动生成清理竞态修复；等待 Drive 与后台池全部释放后再重连；Linux 归档、无凭据启动校验、校验文件和 GitHub Release 全部通过 | 2026-10-07 |
+| 2.6.7 | fe52425 | 总控合并 codex/release-2.6.7：账号稳定身份与邀请设置、公共书库与盲测、七策略长篇逐章盲评、持续演进与三项安全修复、自动恢复、发现运维与番茄仅榜单、HTTP 早拒绝连接修复；原标签经修复后的工作流完整验证并发布，服务器包 SHA256 为 4b269a9c90ea9b32ed8b24e7a23f195f77d699896cf7319c69880e833c93e3a8 | 2026-10-07 |
 
 
 ## 2.6.4 功能交付记录
