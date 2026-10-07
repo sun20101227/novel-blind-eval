@@ -100,7 +100,10 @@ def connection_error(exc):
         else:
             hint = '模型响应格式无效，请确认此地址提供 OpenAI 兼容接口'
     number = logs.event('model_connection', error=exc)
-    return LLMError(f'{hint}（错误编号 {number}）')
+    error = LLMError(f'{hint}（错误编号 {number}）')
+    # A dropped legacy response may already have consumed model tokens.
+    error.uncertain = code is None and isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))
+    return error
 
 
 def _response_text(response, deadline):
@@ -385,6 +388,9 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
     if not v or v["kind"] != "prompt" or v["status"] != "approved" or v.get("internal"):
         raise ValueError("只有已通过的提示词写法才能生成")
+    from . import evolution
+    if evolution.revoked_variant(c, variant_id):
+        raise ValueError('已回滚写法不能生成')
     profile = generation_record(v, {"text": ""})
     profile.pop("premise")
     changed = False

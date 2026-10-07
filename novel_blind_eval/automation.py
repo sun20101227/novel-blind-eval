@@ -46,7 +46,9 @@ CREATE TABLE IF NOT EXISTS automation_outputs(
 """
 _submit_lock = threading.Lock()
 _worker_lock = threading.Lock()
+_tick_lock = threading.Lock()
 _wake = threading.Event()
+_stop = threading.Event()
 _worker = None
 _feedback_cursor = ''
 
@@ -58,6 +60,10 @@ class Error(ValueError):
 
 
 class Budget(Error):
+    pass
+
+
+class Uncertain(Error):
     pass
 
 
@@ -277,31 +283,60 @@ def call(item, stage, messages, validator=lambda value: value, temperature=None)
     from .generation_control import guard
     guard()
     sid, rnd = item['id'], item['round']
-    with db.write(), db.connect() as c:
-        _check(c, item)
-        old = c.execute('SELECT output FROM automation_steps WHERE input_id=? AND round=? AND stage=?', (sid, rnd, stage)).fetchone()
-        if old:
-            return validator(old[0])
-        cfg = settings(c)
-        used = c.execute('SELECT COUNT(*) FROM automation_calls WHERE created_at>=?', (db.now()[:10],)).fetchone()[0]
-        if used >= cfg['daily_calls']:
-            raise Budget('今日自动化模型调用预算已用完，UTC 次日自动继续', 409)
-        # Reserve before the network request: even unknown outcomes consume budget.
-        cid = c.execute('INSERT INTO automation_calls(input_id,round,stage,created_at) VALUES(?,?,?,?)', (sid, rnd, stage, db.now())).lastrowid
-        c.execute('UPDATE automation_inputs SET message=?,updated_at=? WHERE id=?', ('正在处理：' + stage, db.now(), sid))
-    llm._usage.calls = llm._usage.tokens = 0
     ep = dict(base_url=item['profile']['base_url'], model=item['profile']['model'], key=config.LLM_API_KEY)
     if item['profile'].get('model_snapshot'):
         from . import models
         field = 'analysis_snapshot' if stage.startswith('analyze-') else 'improvement_snapshot' if stage in ('improve','distill') else 'model_snapshot'
         ep = models.resolve({'model_snapshot': item['profile'][field]})
-    raw = llm.chat(messages, ep=ep, temperature=item['profile']['temperature'] if temperature is None else temperature,
-                   stream=item['profile']['stream'], attempts=1, max_tokens=min(16000, 2 * item['profile']['max_chars'] + 1000))
-    result = validator(raw)
+    digest = hashlib.sha256(dump([item['profile'], stage, messages, temperature]).encode()).hexdigest()
+    raw = None
+    with db.write(), db.connect() as c:
+        _check(c, item)
+        old = c.execute('SELECT output FROM automation_steps WHERE input_id=? AND round=? AND stage=?', (sid, rnd, stage)).fetchone()
+        if old:
+            return validator(old[0])
+        pending = c.execute("SELECT 1 FROM automation_calls WHERE input_id=? AND round=? AND stage=? AND status IN ('reserved','uncertain')", (sid, rnd, stage)).fetchone()
+        if pending:
+            raise Uncertain('上次模型结果未确认，需明确确认可能重复计费后续跑', 409)
+        saved = c.execute("SELECT id,result FROM automation_calls WHERE input_id=? AND round=? AND stage=? AND request_hash=? AND status='completed' ORDER BY id DESC LIMIT 1", (sid, rnd, stage, digest)).fetchone()
+        if saved:
+            cid, raw = saved
+        cfg = settings(c)
+        used = c.execute('SELECT COUNT(*) FROM automation_calls WHERE created_at>=?', (db.now()[:10],)).fetchone()[0]
+        if raw is None and used >= cfg['daily_calls']:
+            raise Budget('今日自动化模型调用预算已用完，UTC 次日自动继续', 409)
+        # Reserve before the network request: even unknown outcomes consume budget.
+        if raw is None:
+            cid = c.execute('INSERT INTO automation_calls(input_id,round,stage,request_hash,created_at) VALUES(?,?,?,?,?)', (sid, rnd, stage, digest, db.now())).lastrowid
+            c.execute('UPDATE automation_inputs SET message=?,updated_at=? WHERE id=?', ('正在处理：' + stage, db.now(), sid))
+    if raw is None:
+        llm._usage.calls = llm._usage.tokens = 0
+        try:
+            raw = llm.chat(messages, ep=ep, temperature=item['profile']['temperature'] if temperature is None else temperature,
+                           stream=item['profile']['stream'], attempts=1, max_tokens=min(16000, 2 * item['profile']['max_chars'] + 1000))
+        except Exception as exc:
+            # No proof of a rejected request means a retry may charge again.
+            from .generation_control import Paused
+            from .runtime import Busy
+            unknown = getattr(exc, 'uncertain', not isinstance(exc, (llm.LLMError, llm.Blocked, Paused, Busy)))
+            with db.write(), db.connect() as c:
+                c.execute('UPDATE automation_calls SET status=? WHERE id=?', ('uncertain' if unknown else 'failed', cid))
+            if unknown:
+                raise Uncertain('模型结果未确认，需明确确认可能重复计费后续跑', 409) from None
+            raise
+        # Preserve paid output even when the user paused while the request ran.
+        # Publication still requires _check below; an ambiguous save is reconciled on reconnect.
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE automation_calls SET tokens=?,status='completed',result=? WHERE id=?", (llm._usage.tokens, raw, cid))
+    try:
+        result = validator(raw)
+    except (ValueError, TypeError, KeyError):
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE automation_calls SET status='rejected' WHERE id=?", (cid,))
+        raise
     with db.write(), db.connect() as c:
         _check(c, item)
         c.execute('INSERT INTO automation_steps VALUES(?,?,?,?,?)', (sid, rnd, stage, raw, db.now()))
-        c.execute("UPDATE automation_calls SET tokens=?,status='completed' WHERE id=?", (llm._usage.tokens, cid))
     return result
 
 
@@ -499,7 +534,7 @@ def advance(sid):
     _wake.set()
 
 
-def action(sid, name):
+def action(sid, name, *, confirm_retry=False):
     if name == 'improve':
         advance(sid)
     else:
@@ -507,8 +542,12 @@ def action(sid, name):
         with db.write(), db.connect() as c:
             item = get(c, sid)
             if name == 'retry':
-                require(item['status'] in ('failed', 'paused', 'interrupted', 'budget_wait'), '只有失败、暂停、中断或等待预算的任务可以续跑', 409)
+                require(item['status'] in ('failed', 'paused', 'interrupted', 'budget_wait', 'uncertain'), '只有失败、暂停、中断或等待预算的任务可以续跑', 409)
                 validate_profile(c, item['profile'])
+                unknown = c.execute("SELECT 1 FROM automation_calls WHERE input_id=? AND status IN ('reserved','uncertain')", (sid,)).fetchone()
+                require(not unknown or confirm_retry is True, '模型结果未确认；请确认可能重复计费后再续跑', 409)
+                if unknown:
+                    c.execute("UPDATE automation_calls SET status='acknowledged' WHERE input_id=? AND status IN ('reserved','uncertain')", (sid,))
             c.execute('UPDATE automation_inputs SET status=?,message=?,updated_at=? WHERE id=?',
                       ('queued' if name == 'retry' else 'paused', '等待续跑' if name == 'retry' else '已暂停，进行中的模型请求可能仍计费', db.now(), sid))
         _wake.set()
@@ -524,7 +563,10 @@ def filter_ids(c, allowed, sid, rnd):
 
 def recover():
     with db.write(), db.connect() as c:
-        c.execute("UPDATE automation_inputs SET status='interrupted',message='服务重启或重新连接，请确认后续跑' WHERE status='running'")
+        c.execute("UPDATE automation_calls SET status='uncertain' WHERE status='reserved'")
+        c.execute("UPDATE automation_inputs SET status='uncertain',message='模型结果未确认，请明确确认后续跑' WHERE status IN ('running','interrupted','queued','budget_wait') AND id IN (SELECT input_id FROM automation_calls WHERE status='uncertain')")
+        c.execute("UPDATE automation_inputs SET status='queued',message='已核对检查点，等待自动续跑' WHERE status IN ('running','interrupted')")
+    _wake.set()
 
 
 from .runtime import periodic
@@ -536,8 +578,13 @@ def tick():
     from .updater import draining, state
     if draining.is_set() or state().get('pending'):
         return False
-    with task():
-        return _tick()
+    if not _tick_lock.acquire(blocking=False):
+        return False
+    try:
+        with task():
+            return _tick()
+    finally:
+        _tick_lock.release()
 
 
 def _tick():
@@ -563,7 +610,7 @@ def _tick():
             message = str(exc) if isinstance(exc, Error) else '模型或云盘操作失败；已完成阶段保留'
             try:
                 with db.write(), db.connect() as c:
-                    c.execute("UPDATE automation_inputs SET status=?,message=?,updated_at=? WHERE id=? AND status='running'", ('budget_wait' if isinstance(exc, Budget) else 'failed', message + '（编号 ' + number + '）', db.now(), sid))
+                    c.execute("UPDATE automation_inputs SET status=?,message=?,updated_at=? WHERE id=? AND status='running'", ('budget_wait' if isinstance(exc, Budget) else 'uncertain' if isinstance(exc, Uncertain) else 'failed', message + '（编号 ' + number + '）', db.now(), sid))
             except Exception:
                 pass  # Store remains paused; reconnect restores the authoritative checkpoint.
         return True
@@ -588,8 +635,9 @@ def start_worker():
     with _worker_lock:
         if _worker and _worker.is_alive():
             return
+        _stop.clear()
         def loop():
-            while True:
+            while not _stop.is_set():
                 _wake.clear()
                 try:
                     worked = cloud.store.ready() and tick()
@@ -600,6 +648,14 @@ def start_worker():
                     _wake.wait(15)
         _worker = threading.Thread(target=loop, daemon=True, name='text-automation')
         _worker.start()
+
+
+def stop_worker(timeout=5):
+    """Stop between units; never abandon an in-flight checkpoint."""
+    _stop.set()
+    _wake.set()
+    if _worker:
+        _worker.join(timeout)
 
 
 def handle(handler, method, path, external=False):
@@ -630,6 +686,6 @@ def handle(handler, method, path, external=False):
             return result
         if method == 'POST' and len(parts) == 3:
             require(not external or parts[2] in ('retry', 'pause'), '自动化令牌不能主动发起提示词优化', 403)
-            action(sid, parts[2])
+            action(sid, parts[2], confirm_retry=body.get('confirm_retry', False))
             return {'ok': True, 'id': sid}
     raise Error('没有此自动化接口', 404)

@@ -327,6 +327,8 @@ MIGRATIONS = [
     ("download_scheduler", "alert_threshold", "INTEGER NOT NULL DEFAULT 3"),
     ("download_scheduler", "alert_active", "INTEGER NOT NULL DEFAULT 0"),
     ("download_scheduler", "alert_acknowledged_at", "REAL NOT NULL DEFAULT 0"),
+    ("automation_calls", "request_hash", "TEXT DEFAULT ''"),
+    ("automation_calls", "result", "TEXT DEFAULT ''"),
     ("premises", "source_file_id", "TEXT DEFAULT ''"),
     ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),
@@ -380,6 +382,9 @@ MIGRATIONS = [
     ("plot_logic_runs", "context_version", "TEXT DEFAULT ''"),
     ("plot_logic_runs", "source_hash", "TEXT DEFAULT ''"),
     ("long_context_runs", "retry_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("blind_cases", "source_file_id", "TEXT DEFAULT ''"),
+    ("blind_cases", "source_uploader", "TEXT DEFAULT '{}'"),
+    ("blind_cases", "target", "TEXT DEFAULT ''"),
 ]
 
 _write_lock = threading.RLock()
@@ -438,6 +443,8 @@ def init():
         c.executescript(AUTOMATION_SCHEMA)
         from .long_context_arena import SCHEMA as LONG_CONTEXT_SCHEMA
         c.executescript(LONG_CONTEXT_SCHEMA)
+        from .long_context_review import SCHEMA as LONG_CONTEXT_REVIEW_SCHEMA
+        c.executescript(LONG_CONTEXT_REVIEW_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
         from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA

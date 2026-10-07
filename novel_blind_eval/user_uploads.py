@@ -55,9 +55,9 @@ def handle(handler, method, path, q):
     need(config.STORAGE_BACKEND == 'drive', '小说上传需要已连接的 Drive 存储', 409)
     if path == '/api/user/books' and method == 'GET':
         # Shared reading grants no mutation rights or access to audit metadata.
-        return cloud_books.listing(q.get('page', [''])[0], public=True)
+        return cloud_books.listing(q.get('page', [''])[0], public=True, shared=True)
     if path == '/api/user/books/preview' and method == 'POST':
-        return cloud_books.preview(str(handler.body().get('file_id') or ''))
+        return cloud_books.preview(str(handler.body().get('file_id') or ''), shared=True)
     if path in ('/api/user/books/chapters', '/api/user/books/fragment') and method == 'POST':
         from . import human_ai_library
         return human_ai_library.select(path.rsplit('/', 1)[-1], handler.body())

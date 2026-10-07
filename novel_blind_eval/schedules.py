@@ -220,6 +220,10 @@ def tick(now=None):
     if not _tick_lock.acquire(blocking=False):
         return
     try:
+        from .generation_control import recover, resume_interrupted
+        if recover() is False:
+            return
+        resume_interrupted()
         with db.connect() as c:
             saved = [dict(r) for r in c.execute("SELECT * FROM generation_schedules WHERE enabled=1")]
         for schedule in saved:

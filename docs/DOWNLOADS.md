@@ -2,9 +2,11 @@
 
 入口：**系统设置 → 批量下载**（`/settings#downloads`），仅管理员、仅 Drive 模式。
 
+热门来源的一次配置流程、固定上游源码证据、健康状态和抢救路径见 [热门来源配置与运维](DOWNLOAD-DISCOVERY.md)。`/discover` 保留外部授权 JSON 模式；另新增 [番茄公开榜单（仅发现）](FANQIE-PUBLIC-RANK.md)，尚无番茄正文下载后端。
+
 这一版支持“多本链接 → 排队下载 → 校验 TXT → 保存云盘 → 预览 → 设置参数导入盲评”，也支持书单 dry-run、管理员停用/启用和进程内限速。
 不是只监听本地文件夹：下载任务在平台创建、查看、取消排队和重试。
-下载本身不调用大模型，不自动发布原文，也不自动开启提示词学习迭代。
+下载本身不调用模型，也不自动开启提示词学习迭代。保存后的合格 TXT 进入公共原文书库，供获准访问的登录用户阅读及人工 AI 擂台随机抽样；来源和上传者身份仅管理员可见。共享不授予普通用户删除、修改或管理员接口权限，留出、明确私有/AI 来源及不合格文件仍被排除。
 导入前需确认作品为适合真人对照的内容；AI 作品请使用原有自动导入页明确标记来源。
 
 ## 首次部署
@@ -16,11 +18,16 @@
    ```dotenv
    NOVEL_COLLECTOR_TOKEN=replace-with-at-least-24-random-ascii-characters
    COLLECTOR_ALLOWED_HOSTS=your-authorized-source.example
+   # 可选：外部授权 JSON 榜单服务；番茄仅发现模式另见 FANQIE-PUBLIC-RANK.md
+   COLLECTOR_DISCOVERY_URL=https://ranking.example/api/books
+   COLLECTOR_DISCOVERY_TOKEN=replace-with-at-least-24-random-ascii-characters
+   COLLECTOR_DISCOVERY_ALLOWED_HOSTS=ranking.example
    ```
 
    `COLLECTOR_ALLOWED_HOSTS` 填你已确认有权访问、且 So Novel `main.json` 支持的**精确域名**，逗号分隔。
    示例域名只是占位符，不是可用书源。不支持通配符；重定向、章节域名和封面 CDN 若不同，需逐一审核添加。
    书源支持列表以固定版本 `/opt/sonovel/rules/main.json` 为准。
+   `COLLECTOR_DISCOVERY_URL` 必须是部署者已经获得授权的最终 JSON 接口地址；令牌至少 24 位，仅保存于部署环境。`COLLECTOR_DISCOVERY_ALLOWED_HOSTS` 只允许该接口的精确域名，不能写通配符。榜单接口和书源可以是不同域名。
 
 2. 在仓库根目录启动：
 
@@ -56,7 +63,7 @@
 ## 队列行为与限制
 
 - 每批最多 20 本，最多 100 个待处理任务；服务逐本下载，单本最长 600 秒；平台请求超时 660 秒。
-- 相同规范化 URL 返回已有任务，不重复下载；失败、中断、取消的任务需点击“重新下载”。已存云盘任务不自动追更。dry-run 只校验、去重并返回预计变化，不入队、不调用采集器。停用下载会阻止新提交、重试和后台取队列，已运行的单本任务会完成。
+- 相同规范化 URL 返回已有任务，不重复下载；失败、中断、取消的任务需点击“重新下载”。手工书单不会自动追更；外部授权发现来源启用“定期检查同一链接的更新章节”后，仅已保存任务可再次排队，番茄仅发现模式不下载或追更。dry-run 只校验、去重并返回预计变化，不入队、不调用采集器。停用下载会阻止新提交、重试和后台取队列，已运行的单本任务会完成。
 - 每个入队任务记录授权确认时间；授权只表示操作者已确认自己有权保存和使用作品，平台不会替操作者判断转载、训练或公开评测许可。
 - 页面展示最近 100 条记录和所有状态的数量，5 秒刷新一次；后台进程不依赖页面是否打开。
 - 管理员可在批量下载页设置自动检查间隔（0 表示每次后台唤醒都检查）并暂停/恢复定时任务；设置存入主数据库，重启后继续生效。队列停用与定时暂停是两层开关，恢复不会绕过来源白名单或授权确认。自动检查间隔只控制是否领取下一本，`NOVEL_DOWNLOAD_INTERVAL_SECONDS` 仍是采集请求之间的限速。
@@ -71,13 +78,13 @@
 - 16 MiB 单本上限；内存目录用满、章节报错、没有生成唯一成品 TXT、空文本、错误编码、验证码 HTML 都不会报告正常入库。
 - 完整性判断依赖上游错误日志和输出检查，并不能证明每一章与源站完全一致；保存后仍需预览抽查。
 - 有效章节计数沿用平台规则：章标题格式且正文至少 800 字。短篇/非标准章标题可能显示 0；“续写情境”导入通常要求至少 5 章。下载入库不等于符合盲评导入条件。
-- 这一版按链接下载，不提供自动搜书、排行榜抓取、付费解锁、验证码绕过或跨站自动找替代源。
+- 正文下载仅接受当前规则支持的书籍链接；榜单发现使用下述明确配置的适配器，不提供任意搜书、付费解锁、验证码绕过或跨站自动找替代源。
 
 ## 授权热门来源适配器
 
-系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。管理员必须先填写已审核来源的榜单/类别、授权范围、发现间隔和每次限额，再启用来源。当前适配器协议名为 `collector-discover-v1`：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；没有实现 `/discover` 的采集器会明确显示协议不兼容，不会伪造热门结果。
+系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。外部授权来源使用 `collector-discover-v1`，需先配置榜单接口及当前下载规则支持的书源，再填写类别、授权范围、间隔和限额。番茄使用独立的 `fanqie-public-rank-v1`，只返回公开书单，不排队、不下载、不入库，配置见 [番茄公开榜单](FANQIE-PUBLIC-RANK.md)。以下描述外部 JSON 协议：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。采集器会通过受控代理访问榜单，禁止重定向，限制响应为 512 KiB，并再次按 `COLLECTOR_ALLOWED_HOSTS` 校验每本书的 URL。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；未配置或没有实现 `/discover` 的采集器会明确返回不可用/协议不兼容，不会伪造热门结果。
 
-发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。公共云端小说库仍需管理员在预览后明确选择章节和题材导入，导入完成后才进入盲评抽取池；发现和下载不会自动调用模型或把未核验文本发给读者。当前仓库提供合成来源端到端测试，真实番茄榜单、授权和 `/discover` 服务仍需部署者单独配置并验收。
+外部来源的下载任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。合格 TXT 与普通用户、管理员上传共用公共原文池，保存后即可供人工 AI 擂台随机抽取，无需先导入情境；常规续写对战仍需管理员选择章节和题材导入。发现、下载和保存不会自动调用模型，人工 AI 擂台由用户显式开始。所有入口保留留出集隔离与原文校验，普通用户只读且看不到上传者身份，管理员保留来源审计。番茄原生适配器固定访问官网公开榜单接口，返回 `discovery_only` 且不建立下载任务；不绕过登录/验证码、字体混淆或付费解锁。正文后端仍需独立接入与验收，不能以榜单响应替代全文下载验收。
 
 ## API
 
@@ -101,11 +108,11 @@
 | `GET /api/admin/system/downloads/ops` | 返回工作线程、队列计数、事件保留量和失败告警摘要，不返回 URL、租约或正文 |
 | `POST /api/admin/system/downloads/ops/ack-alert` | 确认当前失败告警；不会重试或恢复任务 |
 | `GET /api/admin/system/downloads/discovery` | 返回来源适配器的启用状态、类别、频率、限额和最近运行结果；不返回授权正文 |
-| `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
+| `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1 或 fanqie-public-rank-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
 | `POST /api/admin/system/downloads/discovery/run` | 立即运行一个到期且已启用的来源；未配置或协议不兼容时返回明确状态/错误类别 |
 
-采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
-协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。
+采集器协议：认证的 `GET /health` 返回 protocol=1 及 `discovery.configured/ready`；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`；已配置榜单时 `POST /discover` 接收 `{ "category": "...", "limit": 20 }`，成功返回仅含 `items` 的 JSON，每项必须是 `item_id`、`title`、`url`。三个接口都使用采集器 Bearer 令牌，均禁止重定向。
+协议可用于替换采集后端；保存阶段不调用模型，用户开始人工 AI 盲测或管理员另行导入时才发送必要片段。
 
 ## 上游和许可证
 

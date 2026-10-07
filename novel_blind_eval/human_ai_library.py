@@ -42,7 +42,7 @@ def select(action, body):
         start = integer(body.get('start', 0), '起始位置')
         length = integer(body.get('length', min(2000, llm.human_ai_max_chars())),
                          '片段长度', 1, llm.human_ai_max_chars())
-    name, raw = cloud_books.read(file_id)
+    name, raw = cloud_books.read(file_id, shared=True)
     items = chapters(novel.decode(raw))
     if action == 'chapters':
         if offset >= len(items) and offset != 0:

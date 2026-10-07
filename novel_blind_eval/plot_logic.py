@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS plot_logic_scores(
  motivation INTEGER NOT NULL, foreshadowing INTEGER NOT NULL, timeline INTEGER NOT NULL,
  total REAL NOT NULL, notes TEXT DEFAULT '', scorer TEXT DEFAULT '', created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_plot_logic_scores_total ON plot_logic_scores(total);
+CREATE TABLE IF NOT EXISTS plot_logic_blind_runs(case_id TEXT PRIMARY KEY,run_id INTEGER NOT NULL UNIQUE);
 """
 
 
@@ -67,6 +68,8 @@ def _request(data, *, context=None):
         if text:
             text = _text(text, MAX_CANDIDATE, '候选正文')
         out.append(dict(key=key, name=cname, text=text))
+    if len({x['key'] for x in out}) != len(out):
+        raise ValueError('候选编号不能重复')
     return dict(name=name, context=context, prompt_version=prompt_version,
                 context_strategy=strategy, model_snapshot=snapshot, candidates=out,
                 protocol=str(data.get('protocol') or 'public-blind-v1'),
@@ -75,8 +78,10 @@ def _request(data, *, context=None):
                 dimensions=list(DIMENSIONS), score_scale='0-5', style_excluded=True)
 
 
-def create(c, data, *, context=None, source_hash=''):
+def create(c, data, *, context=None, source_hash='', case_id=''):
     req = _request(data, context=context)
+    if case_id:
+        req['case_id'] = case_id
     if source_hash:
         req['source_hash'] = source_hash
     with db.tx(c):
@@ -84,6 +89,8 @@ def create(c, data, *, context=None, source_hash=''):
                         (req['name'], 'queued', json.dumps(req, ensure_ascii=False), req['prompt_version'], req['context_strategy'],
                          json.dumps(req['model_snapshot'], ensure_ascii=False), req['protocol'], req['context_version'],
                          req['source_hash'], db.now(), db.now())).lastrowid
+        if case_id:
+            c.execute('INSERT INTO plot_logic_blind_runs VALUES(?,?)', (case_id, rid))
         for item in req['candidates']:
             prompt = '' if item['text'] else _generation_prompt(req, item['name'])
             c.execute("INSERT INTO plot_logic_samples(run_id,candidate_key,candidate_name,context_snapshot,prompt,generated_text,status,created_at) VALUES(?,?,?,?,?,?,?,?)",
@@ -102,7 +109,22 @@ def create_public(c, data, case):
     payload = dict(data or {})
     payload['protocol'] = 'public-blind-v1'
     payload['context_version'] = case.get('context_version') or 'random-fragment-2000-v1'
-    return create(c, payload, context=case['fragment'], source_hash=case.get('source_hash', ''))
+    return create(c, payload, context=case['fragment'], source_hash=case.get('source_hash', ''), case_id=case['id'])
+
+
+def public_request(owner, request_key, data, target):
+    from . import blind_protocol
+    with blind_protocol.exclusive('human:' + owner):
+        case = blind_protocol.select_case(owner, 'plot:' + request_key, target)
+        frozen = json.loads(case.get('target') or case['generator'])
+        with db.write(), db.connect() as c:
+            existing = c.execute('SELECT run_id FROM plot_logic_blind_runs WHERE case_id=?', (case['id'],)).fetchone()
+            created = {'id': existing[0]} if existing else create_public(c, dict(data, model_snapshot=frozen), case)
+        result = run(created['id'])
+        with db.write(), db.connect() as c:
+            c.execute('INSERT OR IGNORE INTO blind_exposures VALUES(?,?,?,?,?)',
+                      (owner, case['source_id'], case['source_hash'], case['id'], db.now()))
+        return result
 
 
 def _generation_prompt(req, name):
@@ -117,6 +139,8 @@ def run(run_id):
     if not run_row:
         raise ValueError('评测任务不存在')
     req = json.loads(run_row['request'])
+    if run_row['status'] == 'ready' and all(s['generated_text'] for s in samples):
+        return get(run_id)
     try:
         with db.write(), db.connect() as c:
             c.execute("UPDATE plot_logic_runs SET status='running',error='',updated_at=? WHERE id=?", (db.now(), run_id))
@@ -127,7 +151,20 @@ def run(run_id):
         for sample in samples:
             if sample['generated_text']:
                 continue
-            text = textutil.clean(llm.chat([{'role': 'user', 'content': sample['prompt']}], ep=ep, max_tokens=5000, attempts=1))
+            if req.get('case_id'):
+                with db.read() as c:
+                    case = dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (req['case_id'],)).fetchone())
+                hidden = blind_protocol.extract(case, max_calls=32)
+                prompt = blind_protocol.GENERATION.format(n=textutil.nchars(case['fragment']), prompt=hidden)
+                prompt += '\n【候选写作方向】\n' + sample['candidate_name']
+                text = blind_protocol.call(case['id'], 'plot:' + sample['candidate_key'], req['model_snapshot'],
+                    [{'role': 'user', 'content': prompt}], 5000,
+                    lambda raw: _text(textutil.clean(raw), MAX_CANDIDATE, '候选正文'), max_calls=32)
+                with db.write(), db.connect() as c:
+                    c.execute('UPDATE plot_logic_samples SET prompt=? WHERE id=?', (prompt, sample['id']))
+            else:
+                llm._usage.last_result = {}
+                text = textutil.clean(llm.chat([{'role': 'user', 'content': sample['prompt']}], ep=ep, max_tokens=5000, attempts=1))
             if not text or textutil.nchars(text) > MAX_CANDIDATE:
                 raise ValueError('模型生成的评测样本无效')
             meta = getattr(llm._usage, 'last_result', {})
@@ -137,7 +174,7 @@ def run(run_id):
             c.execute("UPDATE plot_logic_runs SET status='ready',updated_at=? WHERE id=?", (db.now(), run_id))
     except Exception as exc:
         with db.write(), db.connect() as c:
-            c.execute("UPDATE plot_logic_runs SET status='failed',error=?,updated_at=? WHERE id=?", (str(exc)[:400], db.now(), run_id))
+            c.execute("UPDATE plot_logic_runs SET status='failed',error=?,updated_at=? WHERE id=?", ('评测未完成，请核对模型状态与调用记录', db.now(), run_id))
         raise
     return get(run_id)
 
@@ -173,6 +210,7 @@ def get(run_id, *, expose_context=False):
         # receives the sampled public-book fragment, extraction prompt, hash or
         # model call metadata that could identify its source.
         out.pop('source_hash', None)
+        out['request'].pop('case_id', None)
         out['request'].pop('context', None)
         out['request'].pop('source_hash', None)
         for sample in out['samples']:
