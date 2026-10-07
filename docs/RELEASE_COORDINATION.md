@@ -91,6 +91,8 @@
 
 | codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/long-arena-supply | 80fb083 长篇阶段/诊断/安全重试/管理员正文；385ab77 库存配置与冻结说明；7457c08 独立人工 AI 多计划：两模型选择、原子迁移、修订并发保护、独立启停预算、冲突归属、归档留账及未知取消不换身份。契约与边界见 HUMAN_AI_MULTI_PLANS.md | 长篇 Python20/20、Node13/13；多计划11/11（最终强化未知取消/重启/并发另1/1）、已有人工AI/任务/用户链34/34、库存7/7、治理适配与远端守卫5/5、库存页面9/9。合成模型；完整浏览器及全站资源组合待验，未称可发布；本次未改版本/标签/Release；按总控最新要求仅在功能分支登记、未推main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
