@@ -165,9 +165,9 @@ class AutomationTest(unittest.TestCase):
         with patch.object(llm, 'chat', side_effect=ambiguous): auto.tick()
         self.assertFalse(self.fx.store.ready())
         self.fx.remote.ambiguous = False; self.fx.attach()
-        self.assertEqual(auto.status(sid)['status'], 'interrupted')
-        auto.action(sid, 'retry')
+        self.assertEqual(auto.status(sid)['status'], 'queued')
         self.finish(sid)
+        self.assertEqual(len(self.prompts), 4)  # Reconciled paid analysis is not sent twice.
         with db.connect() as c:
             pid = auto.status(sid)['items'][0]['premise_id']
             c.execute("UPDATE premises SET text='changed',beats='changed' WHERE id=?", (pid,))
@@ -240,6 +240,7 @@ class AutomationTest(unittest.TestCase):
                 self.assertTrue(entered.wait(2))
                 started=time.monotonic()
                 self.assertEqual(auto.status(sid)['status'], 'running')
+                self.assertFalse(auto.tick())  # Concurrent ticks cannot claim another unit.
                 auto.action(sid, 'pause')
                 self.assertLess(time.monotonic()-started, 1)
             finally:
@@ -248,6 +249,9 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(auto.status(sid)['status'], 'paused')
         self.assertFalse(auto.status(sid)['outputs'])
         self.assertEqual(self.fx.store.active_tasks, 0)
+        auto.action(sid, 'retry')
+        self.finish(sid)
+        self.assertEqual(len(self.prompts), 4)  # Output saved during pause is reused.
 
     def test_restore_recovers_running_task_and_token_preserves_legacy_credentials(self):
         sid = self.submit()
@@ -256,8 +260,71 @@ class AutomationTest(unittest.TestCase):
         token = auto.rotate_token()
         self.assertEqual(credentials.read(), old)
         self.fx.store.restore(self.fx.remote.data)
-        self.assertEqual(auto.status(sid)['status'], 'interrupted')
+        self.assertEqual(auto.status(sid)['status'], 'queued')
         self.assertTrue(auto.authorized('Bearer ' + token))
+
+    def test_unknown_model_outcome_never_replays_without_acknowledgement(self):
+        sid = self.submit()
+        error = llm.connection_error(ConnectionError('synthetic response lost'))
+        with patch.object(llm, 'chat', side_effect=error) as called:
+            auto.tick()
+            self.assertEqual(called.call_count, 1)
+        self.fx.attach()
+        self.assertEqual(auto.status(sid)['status'], 'uncertain')
+        with patch.object(llm, 'chat') as called:
+            self.assertFalse(auto.tick())
+            with self.assertRaisesRegex(auto.Error, '未确认'):
+                auto.action(sid, 'retry')
+            called.assert_not_called()
+        auto.action(sid, 'retry', confirm_retry=True)
+        self.finish(sid)
+
+    def test_restart_with_reserved_call_or_changed_profile_does_not_generate(self):
+        sid = self.submit()
+        with db.connect() as c:
+            c.execute("UPDATE automation_inputs SET status='running' WHERE id=?", (sid,))
+            c.execute("INSERT INTO automation_calls(input_id,round,stage,status,created_at) VALUES(?,1,'analyze-0','reserved',?)", (sid, db.now()))
+        self.fx.attach()
+        with patch.object(llm, 'chat') as called:
+            auto.tick()
+            called.assert_not_called()
+        self.assertEqual(auto.status(sid)['status'], 'uncertain')
+        auto.action(sid, 'retry', confirm_retry=True)
+        with patch.object(config, 'LLM_MODEL', 'changed'), patch.object(llm, 'chat') as called:
+            auto.tick()
+            called.assert_not_called()
+        self.assertEqual(auto.status(sid)['status'], 'failed')
+
+    def test_worker_automatically_resumes_and_publishes_two_feedback_rounds(self):
+        sid = self.submit()
+        with db.connect() as c:
+            c.execute("UPDATE automation_inputs SET status='running' WHERE id=?", (sid,))
+        self.fx.attach()
+
+        def wait_round(number):
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline:
+                result = auto.status(sid)
+                if result['status'] == 'waiting' and result['round'] == number:
+                    return result
+                time.sleep(.01)
+            self.fail('Worker did not publish the expected round: ' + str(result['status']))
+
+        with patch.object(llm, 'chat', side_effect=self.model) as called:
+            auto.start_worker()
+            try:
+                first = wait_round(1)
+                self.votes(sid)
+                auto._wake.set()
+                second = wait_round(2)
+                self.assertEqual(called.call_count, 6)
+                self.assertEqual(second['rounds'][1]['variant']['parent_id'], first['rounds'][0]['variant_id'])
+            finally:
+                auto.stop_worker()
+        self.assertFalse(auto._worker.is_alive())
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM automation_outputs WHERE input_id=?', (sid,)).fetchone()[0], 2)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE active=1 AND id IN (SELECT text_id FROM automation_outputs WHERE input_id=?)', (sid,)).fetchone()[0], 2)
 
     def test_http_auth_csrf_token_rotation_and_async_acceptance(self):
         http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)

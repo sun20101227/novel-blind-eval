@@ -206,6 +206,8 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("automation_calls", "request_hash", "TEXT DEFAULT ''"),
+    ("automation_calls", "result", "TEXT DEFAULT ''"),
     ("premises", "source_file_id", "TEXT DEFAULT ''"),
     ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),
