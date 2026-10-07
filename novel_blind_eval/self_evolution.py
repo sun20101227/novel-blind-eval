@@ -10,30 +10,65 @@ import uuid
 
 from . import db
 
+RUNS = 'self_evolution_runs'
+CANDIDATES = 'self_evolution_candidates'
+EVENTS = 'self_evolution_events'
+
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS evolution_runs(
+CREATE TABLE IF NOT EXISTS self_evolution_runs(
  id TEXT PRIMARY KEY, base_variant_id INTEGER NOT NULL, base_strategy_version TEXT NOT NULL,
  prompt_version TEXT NOT NULL, context_strategy TEXT NOT NULL, model_snapshot TEXT NOT NULL,
  request TEXT NOT NULL, max_calls INTEGER NOT NULL, max_tokens INTEGER NOT NULL,
  reserved_calls INTEGER NOT NULL DEFAULT 0, reserved_tokens INTEGER NOT NULL DEFAULT 0,
  approved_candidate_id TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'evaluated',
  created_at TEXT, updated_at TEXT, error TEXT DEFAULT '');
-CREATE TABLE IF NOT EXISTS evolution_candidates(
+CREATE TABLE IF NOT EXISTS self_evolution_candidates(
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, parent_candidate_id TEXT DEFAULT '', version INTEGER NOT NULL,
  name TEXT NOT NULL, fingerprint TEXT NOT NULL, strategy TEXT NOT NULL,
  feedback_snapshot TEXT NOT NULL, plot_logic_snapshot TEXT NOT NULL,
  human_score REAL NOT NULL, logic_score REAL NOT NULL, composite_score REAL NOT NULL,
  estimated_calls INTEGER NOT NULL, estimated_tokens INTEGER NOT NULL,
  status TEXT NOT NULL DEFAULT 'pending', created_at TEXT, approved_at TEXT, rolled_back_at TEXT);
-CREATE TABLE IF NOT EXISTS evolution_events(
+CREATE TABLE IF NOT EXISTS self_evolution_events(
  id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, candidate_id TEXT DEFAULT '', action TEXT NOT NULL,
  actor TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT);
-CREATE INDEX IF NOT EXISTS ix_evolution_candidates_run ON evolution_candidates(run_id,composite_score DESC);
-CREATE INDEX IF NOT EXISTS ix_evolution_events_run ON evolution_events(run_id,created_at);
+CREATE INDEX IF NOT EXISTS ix_self_evolution_candidates_run ON self_evolution_candidates(run_id,composite_score DESC);
+CREATE INDEX IF NOT EXISTS ix_self_evolution_events_run ON self_evolution_events(run_id,created_at);
 """
 
 DIMENSIONS = ("causality", "motivation", "foreshadowing", "timeline")
 MAX_CANDIDATES = 30
+
+
+def migrate_legacy(c):
+    """Rename the pre-integration offline tables without touching production rows."""
+    signatures = {
+        'evolution_runs': ({'base_variant_id', 'approved_candidate_id', 'reserved_tokens'}, {'candidate_id', 'dataset_id'}),
+        'evolution_candidates': ({'run_id', 'composite_score', 'feedback_snapshot'}, {'dataset_id', 'strategy_json'}),
+        'evolution_events': ({'run_id', 'candidate_id', 'actor', 'detail'}, set()),
+    }
+    moves = []
+    for source, (offline, production) in signatures.items():
+        columns = {r['name'] for r in c.execute(f'PRAGMA table_info({source})')}
+        if not columns:
+            continue
+        if offline <= columns and not production & columns:
+            target = 'self_' + source
+            if c.execute('SELECT 1 FROM sqlite_master WHERE name=?', (target,)).fetchone():
+                raise RuntimeError('离线演进账本迁移冲突，请核对恢复点：' + target)
+            moves.append((source, target))
+        elif not production or not production <= columns:
+            raise RuntimeError('无法识别演进账本，请核对恢复点：' + source)
+    # Check every destination before changing anything; no drop/copy fallback.
+    c.execute('SAVEPOINT migrate_self_evolution')
+    try:
+        for source, target in moves:
+            c.execute(f'ALTER TABLE {source} RENAME TO {target}')
+        c.execute('RELEASE migrate_self_evolution')
+    except Exception:
+        c.execute('ROLLBACK TO migrate_self_evolution')
+        c.execute('RELEASE migrate_self_evolution')
+        raise
 
 
 def _text(value, limit, label):
@@ -158,17 +193,17 @@ def create(c, data, actor="admin"):
     rid = uuid.uuid4().hex
     now = db.now()
     with db.tx(c):
-        c.execute("INSERT INTO evolution_runs(id,base_variant_id,base_strategy_version,prompt_version,context_strategy,model_snapshot,request,max_calls,max_tokens,reserved_calls,reserved_tokens,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        c.execute("INSERT INTO self_evolution_runs(id,base_variant_id,base_strategy_version,prompt_version,context_strategy,model_snapshot,request,max_calls,max_tokens,reserved_calls,reserved_tokens,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (rid, base_id, base["strategy_version_id"], prompt_version, context_strategy, json.dumps(snapshot, ensure_ascii=False),
                    json.dumps(data, ensure_ascii=False), max_calls, max_tokens, calls, tokens, "evaluated", now, now))
         for item in candidates:
             cid = uuid.uuid4().hex
             item["id"] = cid
-            c.execute("INSERT INTO evolution_candidates(id,run_id,parent_candidate_id,version,name,fingerprint,strategy,feedback_snapshot,plot_logic_snapshot,human_score,logic_score,composite_score,estimated_calls,estimated_tokens,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO self_evolution_candidates(id,run_id,parent_candidate_id,version,name,fingerprint,strategy,feedback_snapshot,plot_logic_snapshot,human_score,logic_score,composite_score,estimated_calls,estimated_tokens,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (cid, rid, "", item["version"], item["name"], item["fingerprint"], json.dumps(item["strategy"], ensure_ascii=False),
                        json.dumps(item["feedback_snapshot"], ensure_ascii=False), json.dumps(item["plot_logic_snapshot"], ensure_ascii=False),
                        item["human_score"], item["logic_score"], item["composite_score"], item["estimated_calls"], item["estimated_tokens"], "pending", now))
-        c.execute("INSERT INTO evolution_events(run_id,action,actor,detail,created_at) VALUES(?,?,?,?,?)",
+        c.execute("INSERT INTO self_evolution_events(run_id,action,actor,detail,created_at) VALUES(?,?,?,?,?)",
                   (rid, "evaluated", actor, json.dumps({"candidates": len(candidates), "offline": True}, ensure_ascii=False), now))
     return get(c, rid, detail=True)
 
@@ -182,23 +217,23 @@ def _decode(row):
 
 
 def get(c, run_id, detail=False):
-    run = c.execute("SELECT * FROM evolution_runs WHERE id=?", (run_id,)).fetchone()
+    run = c.execute("SELECT * FROM self_evolution_runs WHERE id=?", (run_id,)).fetchone()
     if not run:
         raise ValueError("离线评测不存在")
     out = _decode(run)
-    out["candidates"] = [_decode(r) for r in c.execute("SELECT * FROM evolution_candidates WHERE run_id=? ORDER BY composite_score DESC,version", (run_id,))]
+    out["candidates"] = [_decode(r) for r in c.execute("SELECT * FROM self_evolution_candidates WHERE run_id=? ORDER BY composite_score DESC,version", (run_id,))]
     if detail:
-        out["events"] = [dict(r) for r in c.execute("SELECT * FROM evolution_events WHERE run_id=? ORDER BY id", (run_id,))]
+        out["events"] = [dict(r) for r in c.execute("SELECT * FROM self_evolution_events WHERE run_id=? ORDER BY id", (run_id,))]
     return out
 
 
 def list_runs(c):
-    return {"runs": [dict(r) for r in c.execute("SELECT id,base_variant_id,prompt_version,context_strategy,max_calls,max_tokens,reserved_calls,reserved_tokens,approved_candidate_id,status,created_at,updated_at FROM evolution_runs ORDER BY created_at DESC")],
+    return {"runs": [dict(r) for r in c.execute("SELECT id,base_variant_id,prompt_version,context_strategy,max_calls,max_tokens,reserved_calls,reserved_tokens,approved_candidate_id,status,created_at,updated_at FROM self_evolution_runs ORDER BY created_at DESC")],
             "production_auto_apply": False}
 
 
 def transition(c, run_id, candidate_id, action, actor="admin"):
-    row = c.execute("SELECT * FROM evolution_candidates WHERE id=? AND run_id=?", (candidate_id, run_id)).fetchone()
+    row = c.execute("SELECT * FROM self_evolution_candidates WHERE id=? AND run_id=?", (candidate_id, run_id)).fetchone()
     if not row:
         raise ValueError("候选策略不存在")
     now = db.now()
@@ -206,16 +241,16 @@ def transition(c, run_id, candidate_id, action, actor="admin"):
         if action == "approve":
             if row["status"] == "rolled_back":
                 raise ValueError("已回滚的候选不能重新批准")
-            c.execute("UPDATE evolution_candidates SET status='superseded' WHERE run_id=? AND status='approved'", (run_id,))
-            c.execute("UPDATE evolution_candidates SET status='approved',approved_at=?,rolled_back_at='' WHERE id=?", (now, candidate_id))
-            c.execute("UPDATE evolution_runs SET approved_candidate_id=?,status='approved',updated_at=? WHERE id=?", (candidate_id, now, run_id))
+            c.execute("UPDATE self_evolution_candidates SET status='superseded' WHERE run_id=? AND status='approved'", (run_id,))
+            c.execute("UPDATE self_evolution_candidates SET status='approved',approved_at=?,rolled_back_at='' WHERE id=?", (now, candidate_id))
+            c.execute("UPDATE self_evolution_runs SET approved_candidate_id=?,status='approved',updated_at=? WHERE id=?", (candidate_id, now, run_id))
         elif action == "rollback":
             if row["status"] != "approved":
                 raise ValueError("只有已批准候选可以回滚")
-            c.execute("UPDATE evolution_candidates SET status='rolled_back',rolled_back_at=? WHERE id=?", (now, candidate_id))
-            c.execute("UPDATE evolution_runs SET approved_candidate_id='',status='rolled_back',updated_at=? WHERE id=?", (now, run_id))
+            c.execute("UPDATE self_evolution_candidates SET status='rolled_back',rolled_back_at=? WHERE id=?", (now, candidate_id))
+            c.execute("UPDATE self_evolution_runs SET approved_candidate_id='',status='rolled_back',updated_at=? WHERE id=?", (now, run_id))
         else:
             raise ValueError("不支持的候选操作")
-        c.execute("INSERT INTO evolution_events(run_id,candidate_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)",
+        c.execute("INSERT INTO self_evolution_events(run_id,candidate_id,action,actor,detail,created_at) VALUES(?,?,?,?,?,?)",
                   (run_id, candidate_id, action, actor, json.dumps({"production_auto_apply": False}, ensure_ascii=False), now))
     return get(c, run_id, detail=True)

@@ -1,3 +1,4 @@
+import itertools
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,7 +30,7 @@ class LongContextCalibrationTest(unittest.TestCase):
         with patch.multiple(config, STORAGE_BACKEND='local', DB_PATH=Path(tmp.name) / 'snapshots.db'):
             db.init()
             with db.connect() as c:
-                for strategy, snapshot in zip(long_context_arena.STRATEGIES, long_context_calibration.MODEL_SNAPSHOTS):
+                for strategy, snapshot in itertools.product(long_context_arena.STRATEGIES, long_context_calibration.MODEL_SNAPSHOTS):
                     result = long_context_arena.create(c, {'source': '前文', 'turns': 1, 'strategy': strategy,
                                                            'model_snapshot': snapshot})
                     self.assertEqual(result['strategy'], strategy)
