@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/continuous-evolution | 默认关闭的有界连续候选调度、持久调用预算与断点复用；接入冻结 training 长篇逐章读者反馈，evaluation 与旧无 split 只留独立证据；显式映射标准/公共人工 AI 开发反馈；classic 配置实际执行、分层模型比较、复用主管理员正式发布与回滚停用。依赖账号 schema 02bdd51（已在分支），长篇来源契约 989f4c1/662dac3（由集成合入）；不修改其 schema 或通用路由 | Python 定向 101/101：连续 11、反馈契约 3、正式发布 2、HTTP 权限 9、迁移 6、自动导入 17、自动生成 23、Drive 30；Node 76/76；语法与 diff-check 通过。慢模拟模型期间 3 客户端/24 HTTP 请求 p95 27.07ms。无真实模型调用；完整门禁、打包和合并后全量交集成验证；候选真人长篇复测仍待建立关联。未改版本/标签/Release，未推 main | Codex |
 | codex/auto-resume-scheduler | 重启后自动检查并续跑已授权写作与自动导入任务；复用已确认模型输出和步骤，未知结果需明确确认；worker 单飞、保留取消和配置变更保护、避免恢复与请求接纳锁反转；不包含 evolution schema/路由改动 | 自动导入 17/17（真实 worker 两轮链路，模拟模型/Drive）、自动生成 23/23、云端 30/30；Node 64/64；Python/JS 语法与 diff-check 通过；无真实模型调用，未验证生产吞吐；未改版本、标签或 Release | Codex |
 | codex/auto-writing-performance | 集成自动写作编排链（auto-writing-orchestration、self-running-integration、auto-writing-observability、observability-load-tests、auto-writing-observability-docs）：有界上下文与 token 预算、持久检查点/模型提示词版本、后台队列与取消恢复、脱敏事件与失败原因；另修复慢认证登录等待、任务页任务与计划独立渲染；兼容旧 generation 指纹并让最新事件可见 | Python 定向 49/49（自动生成、自动学习、编排、任务诊断、重启/运行时、并发压力）；Node 全量 64/64；合成 HTTP 压测 8 客户端业务 p95 369.17ms、健康 p99 32.03ms，107/31 请求均 200；py_compile、JS 语法与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-orchestration | 有界续写上下文与设定卡、后台 token 预算守门、断点快照中的模型/提示词版本记录；保留现有并发队列、暂停恢复和重复任务保护 | Python 自动生成 18 项 + 编排边界 2 项通过；py_compile 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |

@@ -63,13 +63,14 @@ def get(c, batch_id):
 
 
 def heldout_books(c):
-    return {r[0] for r in c.execute("SELECT book FROM batch_premises WHERE split='holdout'")}
+    return {r[0] for r in c.execute("SELECT book FROM batch_premises WHERE split='holdout' UNION SELECT book FROM book_usage WHERE purpose='holdout'")}
 
 
 def excluded_premises(c, purpose="feedback"):
     # Whole books, including other chapters imported before/after batch creation.
     query = "SELECT DISTINCT book FROM batch_premises" if purpose == "issue" else "SELECT DISTINCT book FROM batch_premises WHERE split='holdout'"
     books = {r[0] for r in c.execute(query)}
+    books |= {r[0] for r in c.execute("SELECT book FROM book_usage WHERE purpose='holdout'")}
     return {r["id"] for r in c.execute("SELECT id,source FROM premises") if book_key(r["source"]) in books}
 
 

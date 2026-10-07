@@ -1824,6 +1824,8 @@ def serve():
     schedules.start()
     from . import automation
     automation.start_worker()
+    from . import evolution_worker
+    evolution_worker.start()
     from . import downloads
     downloads.start_worker()
     from .runtime import Monitor

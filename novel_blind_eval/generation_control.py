@@ -230,8 +230,8 @@ def recover():
             marks = ','.join('?' for _ in live) or 'NULL'
             c.execute(f"UPDATE jobs SET status='interrupted',message='服务重启，等待自动检查已保存步骤' WHERE status='running' AND id NOT IN ({marks})" if live else
                       "UPDATE jobs SET status='interrupted',message='服务重启，等待自动检查已保存步骤' WHERE status='running'", live)
-            c.execute(f"UPDATE model_calls SET status='uncertain' WHERE status='sending' AND (job_id IS NULL OR job_id NOT IN ({marks}))" if live else
-                      "UPDATE model_calls SET status='uncertain' WHERE status='sending'", live)
+            c.execute(f"UPDATE model_calls SET status='uncertain' WHERE status='sending' AND run_id NOT LIKE 'evolution:%' AND (job_id IS NULL OR job_id NOT IN ({marks}))" if live else
+                      "UPDATE model_calls SET status='uncertain' WHERE status='sending' AND run_id NOT LIKE 'evolution:%'", live)
             c.execute("UPDATE generation_runs SET status='uncertain',error='上游结果未确认，请在任务页明确重试' WHERE id IN (SELECT run_id FROM model_calls WHERE status='uncertain') AND status!='finished' AND status!='uncertain'")
     finally:
         llm._jobs_lock.release()
