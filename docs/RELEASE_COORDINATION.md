@@ -94,6 +94,8 @@
 
 | codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/evolution-human-loop | 真实隔离浏览器验收后补齐已有独立演进计划入口、新票等待原因、独立启停和主管理员明确批准/启用；旧连续研究列表排除计划运行；提交幂等及单飞保护。保留旧固定提交，详见 docs/EVOLUTION_USER_ACCEPTANCE.md | Python 连续演进 11/11；Node 定向 12/12；浏览器创建甲乙、甲暂停恢复、甲 3/3 新票批准但未启用、乙仍 0/3、普通管理员只读通过，console error 为空；合成模型/临时库，未验生产；语法及 diff-check 通过，未改 schema/路由/版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
