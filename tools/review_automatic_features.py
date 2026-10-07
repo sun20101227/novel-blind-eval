@@ -17,7 +17,7 @@ sys.dont_write_bytecode = True
 sys.path[:0] = [str(root), str(root / 'tests')]
 import test_long_context_http
 import test_human_ai
-from novel_blind_eval import auth, db, llm, models
+from novel_blind_eval import auth, config, db, llm, models
 
 
 class NamedTaskAcceptance(unittest.TestCase):
@@ -146,11 +146,56 @@ class BlindInventoryAcceptance(unittest.TestCase):
         with db.connect() as c:
             c.execute("INSERT OR IGNORE INTO book_usage(book,purpose,created_at) VALUES('public-book','holdout',?)", (db.now(),))
         with patch.object(llm, 'chat') as model:
-            with self.assertRaises(auth.AuthError):
-                tasks.request(self.client.pid, target, 'independent-inventory')
+            result = tasks.request(self.client.pid, target, 'independent-inventory')
+            self.assertNotIn('battle', result)
+            self.assertEqual(result['task']['status'], 'failed')
             model.assert_not_called()
         with db.read() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM issues').fetchone()[0], 0)
+
+    def test_concurrent_owners_share_one_reservation_and_restart_keeps_limit(self):
+        from novel_blind_eval import human_ai_tasks as tasks, blind_protocol
+        target = blind_protocol.snapshot(test_human_ai.ENDPOINT)
+        other = self.reader()
+        ids = [tasks.request(owner, target, 'daily-cap')['task']['id'] for owner in (self.client.pid, other.pid)]
+        with patch.object(tasks, 'DAILY_CALLS', 1), patch.object(llm, 'chat', return_value=test_human_ai.PROMPT) as model:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(tasks.process, ids))
+            self.assertEqual(model.call_count, 1)
+            db.init()
+            tasks.tick()
+            self.assertEqual(model.call_count, 1)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 1)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_battles').fetchone()[0], 0)
+
+    def test_unknown_ack_requires_primary_session_and_csrf_and_keeps_ledger(self):
+        from novel_blind_eval import human_ai_tasks as tasks, blind_protocol
+        target = blind_protocol.snapshot(test_human_ai.ENDPOINT)
+        tid = tasks.request(self.client.pid, target, 'unknown-ack')['task']['id']
+        with patch.object(llm, 'chat', side_effect=TimeoutError('private provider marker')):
+            tasks.process(tid)
+        path = '/api/admin/human-ai/tasks/' + tid + '/retry'
+        confirm = {'acknowledge_uncertain': True}
+        self.assertEqual(self.client.call('POST', path, confirm)[0], 403)
+        with db.connect() as c:
+            uid = c.execute('SELECT id FROM users WHERE participant_id=?', (self.client.pid,)).fetchone()[0]
+            db.set_meta(c, 'primary_admin_identity', json.dumps([uid, self.client.pid]))
+        with patch.object(llm, 'chat') as model:
+            for headers in ({'X-CSRF-Token': ''}, {'X-Admin-Token': config.ADMIN_TOKEN}):
+                self.assertEqual(self.client.call('POST', path, confirm, headers)[0], 403)
+            self.assertEqual(self.client.call('POST', path, {})[0], 400)
+            db.init()
+            tasks.tick()
+            model.assert_not_called()
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT status FROM blind_calls').fetchone()[0], 'uncertain')
+            public = tasks.status(c, self.client.pid, tid)
+            self.assertNotIn('private provider marker', json.dumps(public))
+        self.assertEqual(self.client.call('POST', path, confirm)[0], 200)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT status FROM blind_calls').fetchone()[0], 'acknowledged')
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 1)
 
 
 suite = unittest.defaultTestLoader.loadTestsFromTestCase(NamedTaskAcceptance if args.area == 'long' else BlindInventoryAcceptance)

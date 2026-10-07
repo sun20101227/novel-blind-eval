@@ -47,7 +47,34 @@ python -B tools/review_automatic_features.py --area pool --checkout '固定库�
 ## 待合入与限制
 
 - **`codex/ci-storage-fixtures` 的 `f15e063` 仍待合入**：隔离原有 local fixture 的存储默认值。没有复制其改动；本轮命令显式指定 `STORAGE_BACKEND=local`，不得据此宣称该提交已合并。
-- 停止边界失败需修复后原样复跑。具名任务、库存最终提交尚未固定；需在固定提交上重跑上述小集合。
+- 旧自动化停止边界失败需修复后原样复跑。具名任务最终提交仍待复验；人工 AI 库存已完成下述固定提交验收。
 - 共享预算测试验证两个长篇任务间及旧自动化内部的共享计数，不证明所有不同后台子系统共用一个全站总预算。当前库存与长篇分别保留预算入口；最终契约如要求全站统一，应另验跨子系统总额。
 - 两次 `db.init()`、Drive 重连与 durable unknown 记录覆盖持久恢复边界；不等于杀进程、真实 Drive 冲突、浏览器视觉验收或生产并发吞吐测试。
 - 本轮按额度约束未重跑作者整套检查、全量 Node、发布门禁、真实模型或真实云盘。
+
+## 人工 AI 库存固定提交验收：22f161d
+
+候选：`22f161da374bb6b63809b20ce4d5d77b72353707`（`origin/codex/human-ai-ready-pool`）。原样导出到本工作区 ignored `outputs/human-pool-22f161d`，没有修改实现方或集成工作区。
+
+结论：**本次人工 AI 库存任务审查范围内可合并，无新增实质阻塞。** 独立测试 **4/4 通过，7.434 秒**，日志为 `outputs/human-pool-22f161d-independent.log`；这不替代最终集成候选的发布验收。
+
+| 独立场景 | 验证结果 |
+|---|---|
+| 两账号并发预算与重启 | 每日上限为 1 时只有 1 次模拟模型请求、1 条持久调用记录；重新初始化并调度不重置额度，不产生盲测对战 |
+| ready 后新增留出限制 | 领取返回可见 failed 状态，无对战、无发放记录、零新模型调用 |
+| 库存账号隔离、脱敏与领取幂等 | 其他账号不能读取状态；公开状态无隐藏提示、来源、模型、owner 或内部目标标识；初始化后重复领取同一对战，零新模型调用 |
+| 未知调用确认边界 | 非主管理员、缺 CSRF、Admin-Token 方式或缺明确确认均拒绝；重新初始化不自动重发，错误脱敏；主管理员合法会话及 CSRF 加明确确认后成功，原账本转为 acknowledged 且仍只有 1 条 |
+
+只读核对 `human_ai_tasks`、服务端路由、`blind_protocol` 和 `generation_control`：预算与预留在同一写事务内，调用前持久化；等待模型名额后复查任务及来源资格；未知结果重启后不自动重放；领取前重新检查来源和库存，公开状态使用字段白名单。
+
+相较提交前快照，留出拒绝现在返回 failed 状态而非抛出异常，脚本仅调整对应接口预期，保留无对战、无发放及零模型调用的断言。
+
+复跑命令：
+
+```powershell
+$env:STORAGE_BACKEND='local'
+$env:PYTHONIOENCODING='utf-8'
+python -B tools/review_automatic_features.py --area pool --checkout outputs/human-pool-22f161d
+```
+
+全部使用临时库、模拟 Drive 和模型，不访问生产。没有重复作者 14 项任务、37 项相关覆盖及 10 项页面测试；不声称已完成真实 Drive、真实付费模型、性能或全站统一预算验收。上文旧 `automation.call` 停止边界问题仍交写作负责人处理，不属于此提交新增问题；`codex/ci-storage-fixtures` 的 `f15e063` 继续待合入。

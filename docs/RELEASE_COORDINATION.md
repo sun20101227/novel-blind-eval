@@ -78,6 +78,8 @@
 
 | codex/automatic-tasks-acceptance | 自动任务精简独立验收：两任务共享预算、未知调用隔离、暂停发送边界；新具名任务及库存可移植验收脚本；仅测试/文档，f15e063 ci-storage-fixtures 继续待合入 | 旧自动化新增3项2过1失败：等待模型名额期间暂停仍发1次；复用高风险6/6；实现方提交前隔离快照长篇4/4、库存2/2，非最终提交通过；待writing修停止边界及固定候选复验，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md；未改业务/版本/main | Codex |
 
+| codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
