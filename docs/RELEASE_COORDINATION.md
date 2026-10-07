@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/named-automatic-tasks | 329c214 后续阻塞修复：旧自动化等待模型槽位时暂停仍发送；在队列等待及发送前复查持久任务身份/全局启停，恢复线程上下文；已发且确认的结果保留并复用，预算账本不清零。具名任务 API 不变 | 原始独立验收 1f84a25 3/3 + 自动化 19/19 = 22/22；原始具名长篇独立脚本 4/4；编译与 diff-check 通过。legacy/OpenAI、单任务/全局暂停零发送且健康任务继续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
 | codex/named-automatic-tasks | 具名长篇自动任务持久 CRUD、独立启停/时段/模型/来源/预算/进度；手填/合格公共书库/模型自动题材；真实后台按章公平推进、共享预算、重启检查点复用、未知结果需确认；兼容旧数据库与短文计划，候选真人复评 stash 保留。前端契约见 docs/NAMED_AUTOMATIC_TASKS.md | Python 定向 64/64；整书留出及发送前复核补充后具名任务 14/14；编译及 diff-check 通过。模拟模型/Drive，无真实付费调用或生产吞吐验证；未改版本/标签/Release，未推 main | Codex |
 | codex/release-2.6.7 | 集成候选：公共人工 AI 与隐藏提炼、七策略多章比较与普通读者逐章盲评、training/evaluation 用途冻结、连续演进及三项 P0 修复、账号权限与共享书库、下载恢复与番茄仅元数据发现；修复早拒绝请求晚到正文导致 Win10053。详情见 INTEGRATION_ACCEPTANCE.md | 代码已冻结，最终 Python/Node/门禁/归档与启动校验运行中；各分支和旧 SHA 专项不替代本候选全量。无真实付费模型质量或生产吞吐结论；未改版本/标签/Release，未推 main | Codex 集成 |
 | codex/evolution-safety-fixes | 49dbdaa 后续三 P0：全局留出与长篇 training 来源交叉排除、提议发送前重查；回滚核验覆盖模型并发槽位等待；通用状态/编辑/复制及生成方案不可重新启用已回滚写法；公共盲测 target 优先归因。仅 cherry-pick 安全提交，不重复合依赖基线 d9c9498（49dbdaa + 29fd821）；不含未完成候选真人复测关联 | 原样运行安全负责人 2bbbbf1 脚本 3/3：HTTP 403、回滚后模型调用 0、留出训练记录/提议泄漏 0；定向回归与精确命令见 docs/CONTINUOUS_EVOLUTION_SECURITY_FIX.md；无真实模型/Drive；未改版本/标签/Release，未推 main | Codex |
