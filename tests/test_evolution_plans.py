@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+import importlib.util
 from contextlib import contextmanager
 from unittest.mock import patch
 
@@ -12,6 +13,8 @@ from novel_blind_eval import long_context_tasks as tasks, long_context_review as
 from novel_blind_eval import generation_control as control, runtime
 
 
+@unittest.skipUnless(callable(getattr(supply, 'evolution_adapter', None)),
+                     'requires arena production evolution_adapter integration; no test callback injection')
 class HumanEvolution(unittest.TestCase):
     feedback = fixture.ContinuousEvolution.feedback
 
@@ -25,23 +28,33 @@ class HumanEvolution(unittest.TestCase):
             evolution.approve_dataset(c,self.user,self.reader_did)
         self.proposals=0
         self.prompts=[]
-        # Contract harness only: arena's owner installs these callbacks in production.
-        original_check, original_reserve = supply.check_request, supply.reserve_check
-        def guarded_check(c, run_id):
-            original_check(c, run_id)
-            owner = supply.owner(c, run_id)
-            if owner:
-                reader.check_request(c, owner['id'])
-        def guarded_reserve(c, run_id, tokens):
-            original_reserve(c, run_id, tokens)
-            owner = supply.owner(c, run_id)
-            if owner:
-                reader.reserve_check(c, owner['id'], tokens)
-        for hook in (patch.object(supply, 'evolution_adapter', lambda c, row: reader, create=True),
-                     patch.object(supply, 'check_request', guarded_check),
-                     patch.object(supply, 'reserve_check', guarded_reserve)):
-            hook.start()
-            self.addCleanup(hook.stop)
+
+    def waiting_slot(self, before_acquire):
+        """Simulate a wait, then delegate acquisition and all guards to the real slot."""
+        real_slot = models.slot
+        @contextmanager
+        def slot(*, priority='background', check=None):
+            self.assertEqual(priority, 'background')
+            if hasattr(control, 'request_scope'):
+                self.assertTrue(callable(check), 'governed llm.chat must supply its pause check')
+            control.guard(confirmed=True)
+            if check is not None:
+                check()
+            before_acquire()
+            if hasattr(control, 'request_scope'):
+                with real_slot(priority=priority, check=check):
+                    yield
+            else:
+                with real_slot():
+                    yield
+        return slot
+
+    def pause_plan(self, pid):
+        with db.connect() as c:
+            plans.save(c, self.user, {'enabled': False}, pid)
+
+    def wire_reply(self, messages, *args, **kwargs):
+        return self.reply(messages)
 
     def create(self,key='first',**spec):
         with db.connect() as c:
@@ -212,16 +225,17 @@ class HumanEvolution(unittest.TestCase):
         plan = self.create()
         with patch.object(llm, 'chat', side_effect=self.reply):
             plans.tick()
-        @contextmanager
-        def slot():
-            with db.connect() as c:
-                plans.save(c, self.user, {'enabled': False}, plan['id'])
-            yield
+        slot = self.waiting_slot(lambda: self.pause_plan(plan['id']))
         with patch.object(models, 'slot', slot), patch.object(llm, '_legacy_chat') as transport:
             plans.tick()
         transport.assert_not_called()
         self.assertIsNone(getattr(control.local, 'evolution_request', None))
         self.assertEqual(self.get(plan['id'])['status'], 'paused')
+        with db.read() as c:
+            run_id = self.get(plan['id'])['cycles'][0]['evaluation_run_id']
+            _, checkpoint = evaluation.load(c, run_id)
+            self.assertEqual(checkpoint['failure'], 'paused')
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM model_calls WHERE status IN ('sending','uncertain')").fetchone()[0], 0)
         with db.connect() as c:
             plans.save(c, self.user, {'enabled': True}, plan['id'])
         with patch.object(llm, 'chat', side_effect=self.reply) as model:
@@ -266,17 +280,54 @@ class HumanEvolution(unittest.TestCase):
             plans.tick(); plans.tick()
         state = self.get(plan['id'])
         self.assertEqual(state['status'], 'generating_reviews')
-        @contextmanager
-        def slot():
-            with db.connect() as c:
-                plans.save(c, self.user, {'enabled': False}, plan['id'])
-            yield
+        slot = self.waiting_slot(lambda: self.pause_plan(plan['id']))
         with patch.object(models, 'slot', slot), patch.object(llm, '_legacy_chat') as transport:
             tasks.tick()
         transport.assert_not_called()
         with db.read() as c:
             self.assertEqual(c.execute('SELECT status FROM long_context_calls').fetchone()[0], 'not_sent')
             self.assertEqual(plans.usage(c, plan_id=plan['id'])['calls'], 5)
+
+    def test_production_budget_hook_rejects_then_healthy_plan_reaches_transport(self):
+        plan = self.create()
+        with patch.object(llm, '_legacy_chat', side_effect=self.wire_reply) as transport:
+            plans.tick(); plans.tick()
+            self.assertEqual(transport.call_count, 4)
+            self.assertEqual(self.get(plan['id'])['status'], 'generating_reviews')
+            with db.connect() as c:
+                plans.limits(c, {'daily_calls': 4})
+            tasks.tick()
+            self.assertEqual(transport.call_count, 4, 'plan budget must reject before arena sends')
+            with db.read() as c:
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_calls').fetchone()[0], 0)
+                if importlib.util.find_spec('novel_blind_eval.model_governance'):
+                    self.assertEqual(c.execute('SELECT COUNT(*) FROM site_model_calls').fetchone()[0], 4)
+            with db.connect() as c:
+                plans.limits(c, {'daily_calls': 100})
+                plans.save(c, self.user, {'enabled': False}, plan['id'])
+            healthy = self.create('healthy-control')
+            plans.tick(); plans.tick()
+            tasks.tick()
+            self.assertEqual(transport.call_count, 9)
+            with db.read() as c:
+                self.assertEqual(plans.usage(c, plan_id=healthy['id'])['calls'], 5)
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM long_context_calls WHERE status='succeeded'").fetchone()[0], 1)
+                if importlib.util.find_spec('novel_blind_eval.model_governance'):
+                    self.assertEqual(c.execute("SELECT COUNT(*) FROM site_model_calls WHERE status='succeeded'").fetchone()[0], 9)
+
+    def test_real_transport_timeout_remains_unknown_without_auto_replay(self):
+        plan = self.create()
+        with patch.object(llm, '_legacy_chat', side_effect=TimeoutError('synthetic unknown response')) as transport:
+            plans.tick(); self.due(plan['id']); plans.tick()
+        self.assertEqual(transport.call_count, 1)
+        state = self.get(plan['id'])
+        self.assertEqual(state['status'], 'needs_review')
+        with db.read() as c:
+            _, checkpoint = evaluation.load(c, state['cycles'][0]['evaluation_run_id'])
+            self.assertEqual(checkpoint['failure'], 'uncertain')
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM model_calls WHERE status='uncertain'").fetchone()[0], 1)
+            if importlib.util.find_spec('novel_blind_eval.model_governance'):
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM site_model_calls WHERE status='uncertain'").fetchone()[0], 1)
 
     def test_review_guards_are_read_only_and_aggregate_existing_ledgers_once(self):
         plan = self.create()

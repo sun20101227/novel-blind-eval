@@ -76,9 +76,17 @@ arena 拥有长篇生成和读者分发，evolution 通过 `long_context_supply.
 - arena 恢复状态分类仍由 arena 负责人负责。本分支只修复演进模型评测阶段 `paused → waiting` 的自动恢复；不把 arena 当前统一 `needs_review` 的失败分类宣称为已支持每日自动恢复。未知调用保持显式确认；读取证据不能触发恢复。
 - Drive 恢复复用资源治理方统一状态机，不新增循环。`evolution_worker.task()` 管理存储任务租约，调用预留必须持久化确认后发送；连接/写入异常退出本轮，已确认模型响应从原账本复用。待治理接口提交后再做实际对接，不假设尚未交付的接口存在。
 
-验证使用测试内 adapter 接线（`tests/test_evolution_plans.py`），没有改动 arena 文件。这些回归证明函数和既有调度边界，不替代 arena 固定提交合入后的真实接线验收。本批不新增页面、schema 或路由范围；仅保留此前已写的计划注册/内部路由作为函数依赖。
+初次交接验证使用测试内 adapter 接线；下述组合夹具修复已移除它，改为直接执行 arena 的生产接线。本批不新增页面、schema 或路由范围；仅保留此前已写的计划注册/内部路由作为函数依赖。
 
 本批结果：恢复/演进/撤销/正式审批/Drive 故障/迁移定向 40/40，补充独立每日限额和 arena 槽位暂停及原 supply 回归 8/8；另一个可独立摘取的封存补丁 `2cec6c9` 为固定共同历史增加 4 项回归，反馈/人工 AI 合计 25/25。均为临时库、模拟模型与 Drive，无付费模型请求。未改前端，本批没有运行页面测试，也未执行全仓发布门禁。
+
+### 组合夹具兼容修复
+
+`test_evolution_plans.py` 不再替换 `supply.evolution_adapter/check_request/reserve_check`，直接验证真实生产 hook（仅缺依赖负例暂时把 adapter 设为空）。缺少 arena 生产 adapter 的旧分支显式跳过该集成测试类，不能将跳过算作通过；组合验收必须零跳过。
+
+槽位替身显式接收 `priority/check`，先执行 guard 和传入 check，再模拟等待期间的状态变化，最后委托真实 `models.slot` 执行取得名额前的复查。禁止吞掉参数或省略暂停/撤销检查。暂停用例额外断言评测失败类别为 `paused`、没有 `sending/uncertain` 调用。新增测试在 `_legacy_chat` 协议边界模拟响应，验证计划预算拒绝时 arena/全站账本都不新增调用、健康计划成功，以及真实 TimeoutError 保留未知结果且不自动重放；未修改生产异常分类。
+
+隔离组合：资源固定 `58734c174b098d826ae5b87689d7abd073e192c9` + writing 本分支 + arena 工作树快照（基于 `81f20ae`）。`db.py` 只在临时组合副本合并双方既有 schema 注册；没有修改 arena/resource 原工作树。演进专项命令为 `python -B -m unittest test_evolution_plans -v`，15/15 通过、零跳过（20.488 秒）；临时库、模拟传输，无真实模型请求。快照文件 SHA256 清单及原始日志在隔离目录 `fixture-manifest.json`、`evolution-plans-regression.log`。arena 尚非固定提交，因此本结果不等于最终发布或全仓验收。
 
 ## 真人证据与隔离
 
