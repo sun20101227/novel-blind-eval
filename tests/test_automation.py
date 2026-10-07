@@ -263,6 +263,89 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(auto.status(sid)['status'], 'queued')
         self.assertTrue(auto.authorized('Bearer ' + token))
 
+    def test_real_slot_wait_rechecks_pause_and_does_not_poison_other_tasks(self):
+        from novel_blind_eval import generation_control as control, model_transport, models
+        real_chat = llm.chat
+        for protocol in (None, 'openai'):
+            for pause_all in (False, True):
+                with self.subTest(protocol=protocol, pause_all=pause_all):
+                    auto.update_settings({'enabled': True})
+                    key = str(protocol) + str(pause_all)
+                    sid = auto.submit({**self.payload, 'text': self.original + key, 'source_id': key, 'title': key}, key)['id']
+                    healthy = auto.submit({**self.payload, 'text': self.original + key + 'healthy', 'source_id': key + '-healthy', 'title': key + '-healthy'}, key + '-healthy')['id']
+                    with db.connect() as c:
+                        c.executemany("UPDATE automation_inputs SET status='running' WHERE id=?", [(sid,), (healthy,)])
+                        item, other = auto.get(c, sid), auto.get(c, healthy)
+                    caught, contexts = [], []
+                    def wire_chat(messages, **options):
+                        if protocol:
+                            options['ep'] = dict(options['ep'], protocol=protocol)
+                        return real_chat(messages, **options)
+                    def work():
+                        before = dict(control.local.__dict__)
+                        try:
+                            auto.call(item, 'queued-stage', [{'role': 'user', 'content': 'test'}])
+                        except Exception as exc:
+                            caught.append(exc)
+                        finally:
+                            contexts.append(control.local.__dict__ == before)
+                    with patch.object(config, 'LLM_CONCURRENCY', 1), patch.object(llm, 'chat', side_effect=wire_chat), \
+                         patch.object(llm, '_legacy_chat', return_value='healthy') as legacy, \
+                         patch.object(model_transport, 'complete', return_value=model_transport.Result('healthy', 'stub', {}, 'stop')) as transport:
+                        with models.slot():
+                            thread = threading.Thread(target=work)
+                            thread.start()
+                            try:
+                                deadline = time.monotonic() + 3
+                                while time.monotonic() < deadline:
+                                    with models._slots:
+                                        if models._waiting:
+                                            break
+                                    time.sleep(.01)
+                                with models._slots:
+                                    self.assertTrue(models._waiting)
+                                if pause_all:
+                                    auto.update_settings({'enabled': False})
+                                else:
+                                    auto.action(sid, 'pause')
+                            finally:
+                                # Leaving the occupied slot admits the waiting request.
+                                pass
+                        thread.join(3)
+                        self.assertFalse(thread.is_alive())
+                        self.assertEqual(len(caught), 1)
+                        self.assertIsInstance(caught[0], control.Paused)
+                        self.assertEqual(contexts, [True])
+                        legacy.assert_not_called(); transport.assert_not_called()
+                        with db.read() as c:
+                            self.assertEqual(c.execute('SELECT status FROM automation_calls WHERE input_id=?', (sid,)).fetchone()[0], 'failed')
+                            self.assertEqual(c.execute('SELECT COUNT(*) FROM automation_steps WHERE input_id=?', (sid,)).fetchone()[0], 0)
+                        auto.update_settings({'enabled': True})
+                        self.assertEqual(auto.call(other, 'healthy-stage', [{'role': 'user', 'content': 'healthy'}]), 'healthy')
+                        self.assertEqual(legacy.call_count + transport.call_count, 1)
+
+    def test_confirmed_inflight_reply_survives_pause_without_resending(self):
+        from novel_blind_eval import generation_control as control
+        sid = self.submit()
+        with db.connect() as c:
+            c.execute("UPDATE automation_inputs SET status='running' WHERE id=?", (sid,))
+            item = auto.get(c, sid)
+        def reply(*args, **kwargs):
+            auto.action(sid, 'pause')  # Request was already sent before pause.
+            return 'confirmed-paid-output'
+        before = dict(control.local.__dict__)
+        with patch.object(llm, '_legacy_chat', side_effect=reply) as wire:
+            with self.assertRaisesRegex(auto.Error, '暂停'):
+                auto.call(item, 'paid-stage', [{'role': 'user', 'content': 'test'}])
+        self.assertEqual(wire.call_count, 1)
+        self.assertEqual(control.local.__dict__, before)
+        with db.connect() as c:
+            self.assertEqual(tuple(c.execute('SELECT status,result FROM automation_calls WHERE input_id=?', (sid,)).fetchone()), ('completed', 'confirmed-paid-output'))
+            c.execute("UPDATE automation_inputs SET status='running' WHERE id=?", (sid,))
+        with patch.object(llm, '_legacy_chat') as wire:
+            self.assertEqual(auto.call(item, 'paid-stage', [{'role': 'user', 'content': 'test'}]), 'confirmed-paid-output')
+        wire.assert_not_called()
+
     def test_unknown_model_outcome_never_replays_without_acknowledgement(self):
         sid = self.submit()
         error = llm.connection_error(ConnectionError('synthetic response lost'))

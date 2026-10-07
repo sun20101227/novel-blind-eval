@@ -63,6 +63,14 @@ def guard(*, confirmed=False):
     if human_ai_task:
         from .human_ai_tasks import check as check_human_ai
         check_human_ai(human_ai_task)
+    long_task_run = getattr(local, 'long_task_run', None)
+    if long_task_run:
+        from .long_context_tasks import check_request
+        check_request(long_task_run)
+    automation_request = getattr(local, 'automation_request', None)
+    if automation_request:
+        from .automation import check_request
+        check_request(automation_request)
     if getattr(local, "job_id", None):
         with (db.read() if confirmed else db.connect()) as c:
             check(c)
