@@ -112,22 +112,66 @@ class SafetyTest(unittest.TestCase):
     def test_cloud_model_test_accepts_settings_and_legacy_urls(self):
         self.assertEqual(self.login()[0], 200)
         version = self.fixture.remote.version
+        def snapshot(data):
+            c=self.fixture.store.database(data)
+            try:
+                tables=[r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+                return {table:[tuple(r) for r in c.execute('SELECT * FROM "'+table+'" ORDER BY rowid')] for table in tables}
+            finally:c.close()
+        before=snapshot(self.fixture.remote.data)
+        saved=[]
+        save=self.fixture.store.client.save_primary
+        def persist(data):
+            save(data)
+            # Inspect the actual confirmed Drive image, not a requested write.
+            c=self.fixture.store.database(self.fixture.remote.data)
+            try:saved.append([dict(r) for r in c.execute('SELECT * FROM site_model_calls ORDER BY rowid')])
+            finally:c.close()
         reply = json.dumps({'choices': [{'message': {'content': 'OK'}}]}).encode()
+        sent=[]
+        def respond(*args, **kwargs):
+            self.assertEqual(saved[-1][-1]['status'],'sending')
+            self.assertEqual(saved[-1][-1]['result'],'')
+            self.assertGreater(saved[-1][-1]['reserved_tokens'],1024)
+            sent.append(saved[-1][-1]['id'])
+            return io.BytesIO(reply)
         with patch.multiple(config, LLM_BASE_URL='https://model.example.test/v1', LLM_MODEL='test-model',
                             LLM_API_KEY='synthetic-model-key'), \
-             patch('novel_blind_eval.model_transport.open_request', side_effect=lambda *a, **k: io.BytesIO(reply)) as request:
+             patch.object(self.fixture.store.client,'save_primary',side_effect=persist), \
+             patch('novel_blind_eval.model_transport.open_request', side_effect=respond) as request:
             for route in ('settings', 'ops'):
                 with self.subTest(route=route):
                     status, out = self.call('/api/admin/' + route + '/model-test', {}, True)
                     self.assertEqual(status, 200, out)
                     self.assertEqual(out, {'ok': True})
+                    self.assertEqual(saved[-1][-1]['status'],'succeeded')
+                    self.assertEqual(saved[-1][-1]['result'],'OK')
             self.assertEqual(request.call_count, 2)
             for args, kwargs in request.call_args_list:
                 req = args[0]
                 self.assertEqual(req.full_url, 'https://model.example.test/v1/chat/completions')
                 self.assertEqual(json.loads(req.data)['max_tokens'], 1024)
                 self.assertEqual(json.loads(req.data)['model'], 'test-model')
-        self.assertEqual(self.fixture.remote.version, version)
+        # Each diagnostic is a paid call: one confirmed reservation before
+        # transport and one confirmed result before HTTP success are required.
+        self.assertEqual(self.fixture.remote.version, version+4)
+        self.assertEqual([records[-1]['status'] for records in saved],['sending','succeeded','sending','succeeded'])
+        self.assertEqual(len(set(sent)),2)
+        after=snapshot(self.fixture.remote.data)
+        self.assertEqual({table for table in after if after[table]!=before[table]}, {'site_model_calls'})
+        self.assertEqual(len(after['site_model_calls'])-len(before['site_model_calls']),2)
+
+    def test_cloud_model_test_never_sends_if_budget_reservation_is_not_saved(self):
+        self.assertEqual(self.login()[0],200)
+        before,version=self.fixture.remote.data,self.fixture.remote.version
+        self.fixture.remote.fail=True
+        with patch.multiple(config,LLM_BASE_URL='https://model.example.test/v1',LLM_MODEL='test-model',LLM_API_KEY='synthetic-model-key'), \
+             patch('novel_blind_eval.model_transport.open_request') as request:
+            self.assertEqual(self.call('/api/admin/settings/model-test',{},True)[0],503)
+            request.assert_not_called()
+        self.assertEqual(self.fixture.remote.data,before)
+        self.assertEqual(self.fixture.remote.version,version)
+        self.assertFalse(self.fixture.store.ready())
 
     def test_cloud_model_test_keeps_auth_csrf_and_local_ops_boundaries(self):
         with patch.object(llm, 'chat') as request:
