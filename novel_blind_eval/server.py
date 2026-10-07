@@ -620,8 +620,6 @@ class Handler(BaseHTTPRequestHandler):
                         need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
                     elif path != "/api/config":
                         need(self._user, "请先登录并验证邮箱", 401)
-                        if config.STORAGE_BACKEND == "drive" and not self.is_admin():
-                            need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放试用", 503)
                         need(self.has_access(), "需要读者口令", 403)
                     out = self.route(c, method, path, parse_qs(url.query))
             if isinstance(out, Deferred):

@@ -17,8 +17,6 @@ def authenticate(handler, c):
     handler.require_password_change(handler.path.split('?', 1)[0].rstrip('/'))
     # Upload credentials do not bypass the site's invitation boundary.
     if user['role'] != 'admin' or handler._user_api:
-        if config.STORAGE_BACKEND == 'drive' and not config.PRIVATE:
-            raise auth.AuthError('管理员尚未设置邀请口令，暂不开放试用', 503)
         if not handler.has_access():
             raise auth.AuthError('需要读者口令', 403)
     return user
