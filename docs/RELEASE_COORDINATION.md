@@ -91,6 +91,8 @@
 
 | codex/workspace-inventory | 7d1139c：工作台与任务页分列普通 AI 文章/配对、人工 AI 未领取准备库存、长篇实验组/版本/累计章节；新增只读快照统计与会话个人范围，未知/待来源核验不报零；新增人工 vs AI 库存计划入口 /human-ai-inventory#inventoryForm（全站单例，普通管理员只读/主管理员配置）。基于 main 5ebe419 并包含 arena 6ffef3d 依赖；建议先合 arena，再挑取本功能提交；详见 docs/WORKSPACE_INVENTORY.md | Python 相关回归 51/51（含新增 9）；Node 99/99；工作台及任务页 320/390/768/1440px、SPA、未保存表单保留、错误/空数据、库存管理及长篇/普通擂台入口浏览器通过；只读临时库/模拟服务，无付费或生产写入。未改版本/标签/Release，待总控发布及线上验收；仅功能分支登记 | Codex |
 
+| codex/workspace-inventory | 对齐 arena 固定 80fb083（替代此前 6ffef3d 依赖）；三类数量功能仍为 7d1139c。本补丁明确长篇卡片是已保存状态，将实时进度/错误/正文/重试引向既有 /jobs#long-tasks 与 arena 组件；人工 AI 保留 /human-ai-inventory#inventoryForm 全站单例，未接入未实现的多计划 API；没有修改 long-tasks.js 或长篇业务后端 | 对齐后 Python 定向 29/29（44.585秒，库存/进度/任务/worker用户链）、Node全量103/103；两页四屏宽/SPA/编辑保护/错误空态和库存入口浏览器复验通过，追加工作台→长篇任务→已保存正文点击及 execution阶段显示（浏览器接口为合成，不称真实worker/线上验收）；无本范围兼容阻塞，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

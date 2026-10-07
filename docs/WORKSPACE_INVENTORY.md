@@ -2,7 +2,7 @@
 
 ## 范围与依赖
 
-`/workspace`、`/jobs` 展示同一组统计。功能分支 `codex/workspace-inventory` 基于主线 `5ebe419`，集成 arena `6ffef3d` 以验证真实路由及 schema。总控可在 arena 依赖合入后选择本分支的功能提交；本功能不修改长篇后端、长篇任务组件或人工 AI 库存管理页。
+`/workspace`、`/jobs` 展示同一组统计。功能分支 `codex/workspace-inventory` 基于主线 `5ebe419`，已将 arena 依赖从 `6ffef3d` 对齐到固定 `80fb083`。总控可在 arena 依赖合入后选择本分支的功能提交；本功能不修改长篇后端、长篇任务组件或人工 AI 库存管理页。
 
 人工 AI 管理入口是 `/human-ai-inventory#inventoryForm`。这是**全站单例库存计划**，GET 接受管理员鉴权，PUT 由主管理员会话配置。工作台与任务页使用“人工 vs AI 库存计划”名称，注明单例及权限，不提供“新增多个计划”的入口。该页面不是 server-v2.6.8 已有功能，必须随 arena 依赖一起交付。
 
@@ -19,6 +19,8 @@
 长篇两个对照版本属于一个实验组；独立生成和自动准备任务是版本，不命名为书。所有版本的章节相加明确写为“各版本累计章节”，旧 `long_context_scores`、读者评分行数均不参与数量计算。组完成要求至少两版本、全部 finished、各版本目标轮次都有非空成功章节；不完整的历史 finished 组标为未知。
 
 任务状态分别展示完成、生成/排队、失败、暂停/等待预算、未确认、取消、未知；人工 AI 完成任务状态包含 ready 和 claimed，不等于未领取库存。长篇主状态以组为单位，展开区另列全部版本任务状态。混合组按未知、未确认、失败、暂停、取消、生成、完成顺序归类，避免部分完成显示为全部完成。
+
+长篇卡片统计的是已保存版本状态，不推断活动 worker 的阶段。实时进度沿用 [长篇进度契约](LONG_GENERATION_PROGRESS_FIX.md) 和原有 `LongTasks` 组件：`/jobs#long-tasks`、`/long-context#long-tasks` 读取 `execution`、`error_code`、`last_success_at`；“阅读已生成章节”进入 `/long-context?task={id}#task-content`。本功能没有另写逐任务阶段/诊断/重试映射，没有修改 `long-tasks.js`。人工 AI 多计划仍只有 [设计文档](HUMAN_AI_MULTI_PLAN_DESIGN.md)，统计页未调用尚未实现的 plans 接口。
 
 ## “待核验”不是零
 
@@ -50,5 +52,7 @@
 - `NODE_PATH=<Playwright 所在目录> node tests/workspace_inventory_ui.cjs`：两页面 320/390/768/1440px、站内切换、编辑保留、错误/空状态、真实页面文件及所有新增入口；截图在忽略目录 `outputs/workspace-inventory/`。
 
 验证结果：新增 Python 9/9，工作台/人工 AI/库存/长篇相关回归共 51/51（80.839 秒）；Node 全量 99/99；上述浏览器检查通过。功能提交为 `7d1139c`。
+
+对齐 `80fb083` 后：工作台库存＋长篇进度/任务/真实 worker 用户链定向 Python **29/29**（44.585 秒），Node 全量 **103/103**；两页四屏宽及站内切换浏览器复验通过。新增浏览器检查直接使用 arena 组件读取合成 `execution`（持久 waiting、实时 running，第 2 章/已完成 1/3），并从工作台→长篇任务→管理员已保存正文完成点击；此浏览器验证使用模拟接口，不称真实 worker 或生产验收。无本范围兼容阻塞，未重复实现阶段状态映射。
 
 已实现和本地验收；待总控合并、发布、部署和真实站点验收。未修改版本元数据，未新增发布说明、标签或 Release。
