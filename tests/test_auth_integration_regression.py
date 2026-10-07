@@ -181,10 +181,16 @@ class AuthIntegrationRegression(unittest.TestCase):
         self.assertEqual(self.primary.call('PUT', target, {'role': 'admin'})[0], 200)
         promoted = self.login('READER', 'reader-password')
         self.fx.store.restore(backup)
-        self.assertEqual(promoted.call('POST', '/api/user/books/preview', {'file_id': other['id']}, self.access)[0], 404)
+        status, preview = promoted.call('POST', '/api/user/books/preview', {'file_id': other['id']}, self.access)
+        self.assertEqual(status, 200, preview)
         books = promoted.call('GET', '/api/user/books', headers=self.access)[1]['books']
-        self.assertEqual([x['id'] for x in books], [own['id']])
-        self.assertEqual(books[0]['uploader']['user_id'], self.users['Reader']['id'])
+        self.assertEqual({x['id'] for x in books}, {own['id'], other['id']})
+        for book in books:
+            self.assertEqual(set(book), {'id', 'name', 'size'})
+        self.assertNotIn('uploader', preview)
+        restored = self.primary.call('GET', '/api/admin/system/books')[1]['books']
+        self.assertEqual({x['id']: x['uploader']['user_id'] for x in restored},
+                         {own['id']: self.users['Reader']['id'], other['id']: self.users['Operator']['id']})
 
     def test_offline_blocks_business_and_publication_but_keeps_repair_page(self):
         self.offline()

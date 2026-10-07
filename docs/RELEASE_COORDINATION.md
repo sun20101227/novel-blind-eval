@@ -25,6 +25,7 @@
 | codex/admin-account-backend | e48f2a5：严格主管理员角色变更权限、角色审计、会话/CSRF 撤销、旧账户库幂等迁移与路径/字段校验；主账号保护和维护凭据边界 | 管理员专项 32/32 通过（本地与模拟 Drive）；账户云端专项 20/20；Node 60/60；Python 语法与 git diff --check 通过。Python 全量受共享 Drive/限流测试状态干扰，未作为通过依据 | Codex |
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/settings-site-eval-save | 修复云盘系统设置保存：布尔开关按服务端类型发送，兼容旧字符串回显；未修改值和合法修改可保存，错误类型明确拒绝 | Python `test_cloud.py` 30/30；Node `node --check static/settings.js`；`git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
 
 
 ## 已合并功能记录

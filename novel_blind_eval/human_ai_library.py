@@ -1,4 +1,4 @@
-"""Owned TXT chapter selection. Reading never schedules processing or calls a model."""
+"""Shared TXT chapter selection. Reading never schedules processing or calls a model."""
 from . import auth, cloud_books, llm, novel, textutil
 
 PAGE_SIZE = 100
@@ -25,15 +25,16 @@ def chapters(text):
     return result
 
 
-def select(action, body, owner):
+def select(action, body):
     allowed = {'file_id', 'offset'} if action == 'chapters' else {'file_id', 'chapter', 'start', 'length'}
     if set(body) - allowed:
-        raise auth.AuthError('选段只接受文件、章节及范围；上传者由登录账号确定')
+        raise auth.AuthError('选段只接受文件、章节及范围')
     file_id = body.get('file_id')
     if not isinstance(file_id, str) or not file_id or len(file_id) > 256:
-        raise auth.AuthError('请选择自己的上传文件')
-    # Validate cheap request bounds before reading Drive. cloud_books.read checks
-    # ownership even for administrators, validates folder, size and content hash.
+        raise auth.AuthError('请选择共享书库中的文件')
+    # Validate cheap request bounds before reading Drive. cloud_books.read
+    # validates the app folder, size and content hash.  The shared catalog is
+    # read-only for ordinary users; no write or delete operation is exposed.
     if action == 'chapters':
         offset = integer(body.get('offset', 0), '目录页码')
     else:
@@ -41,7 +42,7 @@ def select(action, body, owner):
         start = integer(body.get('start', 0), '起始位置')
         length = integer(body.get('length', min(2000, llm.human_ai_max_chars())),
                          '片段长度', 1, llm.human_ai_max_chars())
-    name, raw = cloud_books.read(file_id, owner=owner)
+    name, raw = cloud_books.read(file_id)
     items = chapters(novel.decode(raw))
     if action == 'chapters':
         if offset >= len(items) and offset != 0:
