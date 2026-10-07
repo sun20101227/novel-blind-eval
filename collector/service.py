@@ -17,11 +17,16 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.error
+import urllib.request
 from urllib.parse import urlsplit
 
 REVISION = '76150dbd2827b4de97cde83cffb3ee367bc9be3a'
 MAX_BYTES = 16 * 1024 * 1024
 TIMEOUT = 600
+DISCOVERY_MAX_BYTES = 512 * 1024
+DISCOVERY_MAX_ITEMS = 50
+DISCOVERY_TIMEOUT = 30
 LOCK = threading.Lock()
 
 
@@ -30,12 +35,28 @@ class Error(Exception):
         self.status, self.message = status, message
 
 
+def _host_values(name):
+    return {v.strip().lower() for v in os.environ.get(name, '').split(',') if v.strip()}
+
+
 def allowed_hosts():
-    return {v.strip().lower() for v in os.environ.get('COLLECTOR_ALLOWED_HOSTS', '').split(',') if v.strip()}
+    return _host_values('COLLECTOR_ALLOWED_HOSTS')
 
 
-def addresses(host, port):
-    if host not in allowed_hosts() or port not in (80, 443):
+def discovery_allowed_hosts():
+    return _host_values('COLLECTOR_DISCOVERY_ALLOWED_HOSTS')
+
+
+def proxy_allowed_hosts():
+    # The loopback proxy is shared by the Java downloader and discovery. Both
+    # sets are explicit exact host names; neither accepts wildcards.
+    return allowed_hosts() | discovery_allowed_hosts()
+
+
+def addresses(host, port, hosts=None):
+    if hosts is None:
+        hosts = allowed_hosts()
+    if host.lower() not in hosts or port not in (80, 443):
         raise Error(403, 'Host is not allowlisted')
     try:
         answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -46,14 +67,14 @@ def addresses(host, port):
         raise Error(422, 'Source DNS lookup failed') from None
 
 
-def validate_url(url):
+def validate_url(url, hosts=None):
     if not isinstance(url, str) or len(url) > 2000 or any(c.isspace() for c in url):
         raise Error(400, 'Invalid URL')
     try:
         p = urlsplit(url)
         if p.scheme not in ('https', 'http') or not p.hostname or p.username or p.password or p.fragment:
             raise Error(400, 'Expected a public HTTP(S) book URL')
-        addresses(p.hostname, p.port or (443 if p.scheme == 'https' else 80))
+        addresses(p.hostname, p.port or (443 if p.scheme == 'https' else 80), hosts)
         return p
     except ValueError:
         raise Error(400, 'Invalid URL') from None
@@ -61,7 +82,7 @@ def validate_url(url):
 
 def public_socket(host, port):
     # Pin the resolved address: do not resolve the host again when connecting.
-    answers = addresses(host, port)
+    answers = addresses(host, port, proxy_allowed_hosts())
     for family, socktype, proto, _, addr in answers:
         sock = socket.socket(family, socktype, proto)
         try:
@@ -116,7 +137,7 @@ class EgressProxy(BaseHTTPRequestHandler):
 
     def forward(self):
         try:
-            p = validate_url(self.path)
+            p = validate_url(self.path, proxy_allowed_hosts())
             if p.scheme != 'http' or self.headers.get('Transfer-Encoding'):
                 raise Error(403, 'Only bounded HTTP requests are supported')
             length = int(self.headers.get('Content-Length', '0'))
@@ -223,6 +244,119 @@ def download(url):
         LOCK.release()
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never forward the discovery bearer token to a different endpoint.
+        return None
+
+
+def discovery_config():
+    """Validate the optional operator-provided JSON ranking endpoint."""
+    raw_url = os.environ.get('COLLECTOR_DISCOVERY_URL', '').strip()
+    token = os.environ.get('COLLECTOR_DISCOVERY_TOKEN', '')
+    hosts = discovery_allowed_hosts()
+    if not raw_url or not token or not hosts:
+        raise Error(503, 'Discovery not configured')
+    if len(token) < 24 or len(token) > 4000 or not token.isascii() or any(c.isspace() for c in token):
+        raise Error(503, 'Discovery configuration invalid')
+    if len(raw_url) > 2000 or any(c.isspace() for c in raw_url):
+        raise Error(503, 'Discovery configuration invalid')
+    try:
+        parsed = urlsplit(raw_url)
+        if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username or
+                parsed.password or parsed.query or parsed.fragment):
+            raise Error(503, 'Discovery configuration invalid')
+        port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+        addresses(parsed.hostname, port, hosts)
+    except ValueError:
+        raise Error(503, 'Discovery configuration invalid') from None
+    return raw_url.rstrip('/'), token
+
+
+def discovery_status():
+    configured = bool(os.environ.get('COLLECTOR_DISCOVERY_URL', '').strip() and
+                      os.environ.get('COLLECTOR_DISCOVERY_TOKEN', '') and
+                      discovery_allowed_hosts())
+    ready = False
+    if configured:
+        try:
+            discovery_config()
+            ready = True
+        except Error:
+            pass
+    return dict(configured=configured, ready=ready,
+                allowed_hosts=sorted(discovery_allowed_hosts()), protocol=1)
+
+
+def _discovery_request(category, limit):
+    """Fetch one bounded JSON response through the loopback egress proxy."""
+    url, token = discovery_config()
+    if not PROXY_PORT:
+        raise Error(503, 'Discovery proxy unavailable')
+    payload = json.dumps({'category': category, 'limit': limit}, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request(url, data=payload, method='POST', headers={
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+    })
+    proxy = 'http://127.0.0.1:' + str(PROXY_PORT)
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({'http': proxy, 'https': proxy}), NoRedirect())
+    try:
+        with opener.open(req, timeout=DISCOVERY_TIMEOUT) as response:
+            if response.headers.get_content_type() != 'application/json':
+                raise Error(502, 'Discovery response type invalid')
+            raw = response.read(DISCOVERY_MAX_BYTES + 1)
+            if len(raw) > DISCOVERY_MAX_BYTES:
+                raise Error(413, 'Discovery response too large')
+    except urllib.error.HTTPError as exc:
+        code = ('Discovery endpoint redirected' if 300 <= exc.code < 400 else
+                'Discovery authorization rejected' if exc.code in (401, 403) else
+                'Discovery endpoint not found' if exc.code == 404 else
+                'Discovery rate limited' if exc.code == 429 else
+                'Discovery upstream unavailable' if exc.code >= 500 else
+                'Discovery request rejected')
+        exc.close()
+        raise Error(502 if exc.code < 500 else 503, code) from None
+    except (urllib.error.URLError, TimeoutError, OSError):
+        raise Error(503, 'Discovery upstream unavailable') from None
+    try:
+        return json.loads(raw.decode('utf-8'))
+    except (UnicodeError, ValueError):
+        raise Error(502, 'Discovery response JSON invalid') from None
+
+
+def discover(category, limit):
+    """Return normalized, authorized book entries from the configured endpoint."""
+    result = _discovery_request(category, limit)
+    if not isinstance(result, dict) or set(result) != {'items'} or not isinstance(result['items'], list):
+        raise Error(502, 'Discovery response format invalid')
+    if len(result['items']) > DISCOVERY_MAX_ITEMS:
+        raise Error(502, 'Discovery returned too many items')
+    books = []
+    for item in result['items']:
+        if not isinstance(item, dict) or set(item) != {'item_id', 'title', 'url'}:
+            raise Error(502, 'Discovery item format invalid')
+        item_id = item['item_id']
+        title = item['title']
+        if (not isinstance(item_id, str) or not item_id.strip() or len(item_id) > 120 or
+                any(c.isspace() for c in item_id)):
+            raise Error(502, 'Discovery item format invalid')
+        if not isinstance(title, str) or not 1 <= len(title.strip()) <= 160:
+            raise Error(502, 'Discovery item format invalid')
+        # Result URLs are book URLs and therefore use the source allowlist,
+        # not the ranking endpoint allowlist.
+        try:
+            parsed = validate_url(item['url'])
+        except Error:
+            # A malformed or non-allowlisted upstream item is a protocol
+            # failure, never a client error and never a reason to log the URL.
+            raise Error(502, 'Discovery item URL invalid') from None
+        books.append(dict(item_id=item_id.strip(), title=title.strip(),
+                          url=parsed.geturl()))
+    return books
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # No book URLs, query parameters, or tokens in access logs.
@@ -258,7 +392,21 @@ class Handler(BaseHTTPRequestHandler):
                 source = Path(os.environ.get('SONOVEL_HOME', '/opt/sonovel'))
                 ready = root.is_dir() and (source / 'app.jar').is_file() and (source / 'rules').is_dir() and bool(allowed_hosts())
                 return self.reply(200, json.dumps(dict(engine='so-novel', protocol=1, revision=REVISION,
-                                                       allowed_hosts=sorted(allowed_hosts()), ready=ready)).encode())
+                                                       allowed_hosts=sorted(allowed_hosts()), ready=ready,
+                                                       discovery=discovery_status()),
+                                             separators=(',', ':')).encode())
+            if self.path == '/discover' and self.command == 'POST':
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 8192 or self.headers.get('Transfer-Encoding'):
+                    raise Error(413, 'Request too large')
+                body = json.loads(self.rfile.read(length))
+                if (not isinstance(body, dict) or set(body) != {'category', 'limit'} or
+                        not isinstance(body.get('category'), str) or len(body['category']) > 80 or
+                        not isinstance(body.get('limit'), int) or isinstance(body['limit'], bool) or
+                        not 1 <= body['limit'] <= DISCOVERY_MAX_ITEMS):
+                    raise Error(400, 'Expected category and limit')
+                return self.reply(200, json.dumps({'items': discover(body['category'], body['limit'])},
+                                                  ensure_ascii=False, separators=(',', ':')).encode())
             if self.path != '/download' or self.command != 'POST':
                 raise Error(404, 'Not found')
             length = int(self.headers.get('Content-Length', '0'))
