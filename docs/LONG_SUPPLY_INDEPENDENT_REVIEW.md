@@ -194,3 +194,9 @@ node --test tests/long-context-score-dashboard.test.cjs
 **浏览器缺口明确保留：**实现方报告只读 AX 可读取，旧 `localhost:4797/jobs` 模态页点击关闭时 `Input.dispatchMouseEvent` 5 秒超时后停止。双计划创建、双模型、启停、占用冲突、409、归档和 unknown 完整浏览器旅程均未完成；本方没有重复浏览器执行，也没有以 HTTP/VM 通过冒充浏览器或手机交互通过，没有因工具失败改断言或绕过 unknown。
 
 本范围未发现新增资源接入阻塞，可作为这些固定提交的定向合并证据；不等于全仓发布通过。此前固定 resource 全量 5 失败/1 错误尚未关闭，其他负责人工作台统计修复仍未提供本方可验的固定 SHA；未运行生产 Drive、真实付费模型、生产部署或全量吞吐测试。
+
+### 后续工作台交付与旧阻塞更新
+
+已收到工作台固定 `1b8bdd328ca48408badc4c80ec9475f8f402be2e` 并纳入真实四方组合。resource 测试修复固定 `bcdbfbbde188f3fbc4b7f7b35f59e4cbc0646e81` + writing `8ea834a81ba912ad5f81dd89810a66aca2f64510` + arena `7457c0804291133f5d5966b35df89c920ab38d04` + 该 workspace，树 `d5febe7b9d5d8ae501c7473c1c022bde90e2e79b`。
+
+总控分配给本方的三个旧失败已逐项原样复现并最小修复，相关模块 36/36、零跳过；工作台真实 schema、已确认 Drive、HTTP 三类计数与权限路由独立 3/3。其余三个 auto_generation 回归由 writing 处理，本轮未纳入新修复。此前“工作台未提供 SHA”及“全部六项仍未关闭”仅为历史阶段记录，当前状态以 `RESOURCE_BLOCKERS_REVIEW.md` 为准。未将真实 HTTP 路由检查、页面 VM 或作者合成接口的浏览器证据称为真实后端完整浏览器通过。
