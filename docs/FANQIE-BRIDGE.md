@@ -6,7 +6,25 @@
 
 因此本次通过**TXT 导出文件**对接，不内嵌它的程序，不调用猜测的私有接口，也不复制下载核心。它继续负责取得和导出书籍；`tools/fanqie_bridge.py` 负责把完成的 TXT 交给网站。
 
-## 配置
+## 选择入库或学习
+
+| 模式 | 接口与凭据 | 模型调用 |
+| --- | --- | --- |
+| `--mode library` | POST `/api/user/texts`，`NOVEL_USER_API_KEY`；站点读者口令为 `NOVEL_ACCESS_TOKEN` | 零调用，仅公共书库 |
+| `--mode learn`（默认，兼容旧命令） | POST `/api/automation/v1/texts`，`NOVEL_UPLOAD_TOKEN` | 可启动自动文本学习，受后台开关与预算控制 |
+
+只想一次配置后持续自动入库，用 library 模式。在 `/uploads` 生成个人密钥，将其通过凭据管理工具放入当前进程环境；不要使用管理员密钥或自动化令牌代替。先预览：
+
+```powershell
+python tools/fanqie_bridge.py "D:\FanqieExports" --url https://your-site.example --mode library --source-kind human --dry-run --once
+python tools/fanqie_bridge.py "D:\FanqieExports" --url https://your-site.example --mode library --source-kind human --require-ready
+```
+
+此模式仅支持声明为 human 的原文，AI 内容继续走 learn。库接口只接受 `name,text`，sidecar 用于名称和来源类型检查，不向库接口提交 `source_id/genre` 等学习字段；身份由服务器根据个人密钥记录，不允许伪造。正式文件仅存在 Drive；本机导出文件仍保留。相同账号、名称和内容重跑会复用云端文件，内容更新保存为新原文件；不是章节合并。所有用户上传与采集原文统一按公共池资格校验和留出隔离。
+
+每账号每小时 20 次上传；library 收到 429 后整批暂停一小时，再扫描，不能靠增大 batch-size 绕过配额。401/403 等明确拒绝停止自动重试该文件，修正配置后重启；连接中断、5xx 或无有效回执时视为保存未确认，也停止自动重试，先核对 `/uploads` 后重启桥接。日志不打印服务器错误正文、密钥或小说正文。`--once` 仍只扫描一个有界批次。
+
+## 配置学习模式（可能调用模型）
 
 1. 网站更新到 2.3.0，在「自动导入与迭代」开启自动处理、设置每日预算并生成专用上传令牌。协议详见 [AUTOMATION.md](AUTOMATION.md)。
 2. 在下载器中选择 TXT 导出，指定一个单独目录。桥接程序只读取该目录直接包含的 `.txt` 文件，不递归，不读取账号目录、Cookie、书架缓存、EPUB 或符号链接。
@@ -57,7 +75,7 @@ $novelExport = 'D:\FanqieExports\书名.txt'
 
 - 网站先把原文保存到 Drive，读回校验后排队；服务器不持久保存 TXT。桥接源机器上的下载器仍会保存导出文件，本工具不删除用户原文。如果要求下载器端也全程不落盘，则需要上游提供可用的流式接口或开放核心源码。
 - 文件超过 16 MiB、解码失败、来源信息无效会报错。默认依次尝试 UTF-8、GB18030、Big5；也可 `--encoding utf-8-sig` 严格指定。
-- 上传失败不记成功，保留原文件。队列满/断网时有限退避，失败文件冷却 60 秒再尝试，后续扫描可继续其他文件。失败不会触发无限并行请求。
+- 上传失败不记成功，保留原文件。learn 模式队列满/断网时有限退避，失败文件冷却 60 秒再尝试，后续扫描可继续其他文件。library 模式按上面的配额和未确认保护处理，失败不会触发并行请求。
 - `--once` 只执行一个稳定窗口后的扫描，受 batch-size 限制，打印 accepted/pending/errors；它不代表目录所有文件都处理完成。
 - 不自动发现热门榜单、不控制下载器任务、不安装下载器、不绕过登录或验证码，也不宣称已经实现万本采集。
 - 当前验证使用临时 TXT、模拟模型、模拟 Drive 和真实本地 HTTP 处理器；尚未运行上游二进制做端到端下载，也未上传真实小说到生产网站。

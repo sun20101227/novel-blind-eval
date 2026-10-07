@@ -11,6 +11,8 @@ const root = path.resolve(__dirname, '..');
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     let configured=true, items=[], submitted=null, importCalls=0;
+    let sources=[{id:'first',name:'合成来源',revision:1,adapter:'collector-discover-v1',enabled:false,rights_scope:'合成素材',category:'hot',interval_seconds:3600,max_batch:1},
+      {id:'second',name:'另一来源'+ '长名称'.repeat(20),revision:1,adapter:'collector-discover-v1',enabled:false,rights_scope:'合成素材',category:'cold',interval_seconds:3600,max_batch:1}];
     await page.route('**/*', async route=>{
       const req=route.request(), url=new URL(req.url()), p=url.pathname;
       let data={};
@@ -29,7 +31,15 @@ const root = path.resolve(__dirname, '..');
           submitted=req.postDataJSON();
           items=submitted.books.map((b,i)=>({...b,id:String(i),status:'queued',attempts:0,message:'等待采集'}));
           data={items:items.map(t=>({id:t.id,existing:false}))};
-        }else data={configured,items,counts:Object.fromEntries(['queued','running','saved','failed'].map(s=>[s,items.filter(t=>t.status===s).length]))};
+        }else data={configured,enabled:true,items,discovery:{state:'ready',sources},counts:Object.fromEntries(['queued','running','saved','failed'].map(s=>[s,items.filter(t=>t.status===s).length]))};
+      }else if(p.startsWith('/api/admin/system/downloads/discovery/sources')){
+        const parts=p.split('/'), body=req.postDataJSON(), action=parts.at(-1);
+        const old=sources.find(s=>s.id===parts.at(-2));
+        if(action==='copy')sources.push({...old,id:body.id,name:body.name,enabled:false,revision:1});
+        else if(action==='archive'){old.enabled=false;old.archived_at=new Date().toISOString();old.revision++;}
+        else if(req.method()==='POST')sources.push({...body,revision:1});
+        else {const index=sources.findIndex(s=>s.id===action);sources[index]={...body,revision:body.revision+1};}
+        data={state:'ready',sources};
       }else if(/\/downloads\/[^/]+\/(retry|cancel)$/.test(p)){
         const parts=p.split('/'), t=items.find(x=>x.id===parts.at(-2));t.status=parts.at(-1)==='retry'?'queued':'cancelled';data={ok:true};
       }else if(p==='/api/admin/system/books')data={books:[{id:'file-1',name:'合成测试作品.txt'}]};
@@ -39,6 +49,18 @@ const root = path.resolve(__dirname, '..');
     });
     await page.goto('http://localhost:18888/settings#downloads');
     await page.locator('#downloadSubmit:not([disabled])').waitFor();
+    await page.locator('#downloadSourceSelect').selectOption('second');
+    await page.locator('#downloadSourceName').fill('只改第二来源');
+    await page.locator('#downloadDiscoverySave').click();
+    await page.waitForFunction(()=>document.querySelector('#downloadNotice').textContent.includes('已保存'));
+    assert.equal(sources[0].name,'合成来源');assert.equal(sources[1].name,'只改第二来源');
+    await page.locator('#downloadSourceCopy').click();
+    await page.waitForFunction(()=>document.querySelector('#downloadNotice').textContent.includes('已复制'));
+    assert.equal(sources.length,3);assert.equal(sources[2].enabled,false);
+    await page.locator('#downloadSourceArchive').click();
+    await page.waitForFunction(()=>document.querySelector('#downloadNotice').textContent.includes('已归档'));
+    assert.ok(sources[2].archived_at);assert.equal(sources.length,3);
+    await page.locator('#downloadSourceSelect').selectOption('first');
     await page.locator('#downloadCheck').click();
     await page.waitForFunction(()=>document.querySelector('#downloadBadge').textContent==='采集服务可用');
     await page.locator('#downloadUrls').fill('测试一 | https://books.example/1\nhttps://books.example/2');
@@ -65,7 +87,7 @@ const root = path.resolve(__dirname, '..');
     const output=path.join(root,'outputs/download-ui');await fs.mkdir(output,{recursive:true});
     await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});
     await page.screenshot({path:path.join(output,'desktop.png'),fullPage:true});
-    for(const width of [390,768]){
+    for(const width of [320,390,768]){
       await page.setViewportSize({width,height:900});
       await page.evaluate(()=>{document.activeElement.blur();window.scrollTo(0,0);});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`No overflow at ${width}px`);
