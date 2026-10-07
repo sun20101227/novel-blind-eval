@@ -15,6 +15,8 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
+| codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |
 | codex/human-ai-ready-pool | 人工 AI 每账号预热一份、领取后补充；空库存 202 持久任务、本人状态/取消/恢复及主管理员未知计费确认；页面轮询与迟到响应保护；旧请求兼容、预算、公共源/留出资格和隔离保持；见 HUMAN_AI_PREPARATION.md | Python 人工 AI/任务/公共池/HTTP 专项首轮 34/34；最终任务专项 14/14（新增 3 项，合计覆盖 37 项）；Node 人工 AI 10/10；diff-check 通过。合成正文、模拟模型/Drive，无真实模型调用；不重复全量测试；未改版本/标签/Release/main | Codex |
 | codex/named-automatic-tasks | 329c214 后续阻塞修复：旧自动化等待模型槽位时暂停仍发送；在队列等待及发送前复查持久任务身份/全局启停，恢复线程上下文；已发且确认的结果保留并复用，预算账本不清零。具名任务 API 不变 | 原始独立验收 1f84a25 3/3 + 自动化 19/19 = 22/22；原始具名长篇独立脚本 4/4；编译与 diff-check 通过。legacy/OpenAI、单任务/全局暂停零发送且健康任务继续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
 | codex/named-automatic-tasks | 具名长篇自动任务持久 CRUD、独立启停/时段/模型/来源/预算/进度；手填/合格公共书库/模型自动题材；真实后台按章公平推进、共享预算、重启检查点复用、未知结果需确认；兼容旧数据库与短文计划，候选真人复评 stash 保留。前端契约见 docs/NAMED_AUTOMATIC_TASKS.md | Python 定向 64/64；整书留出及发送前复核补充后具名任务 14/14；编译及 diff-check 通过。模拟模型/Drive，无真实付费调用或生产吞吐验证；未改版本/标签/Release，未推 main | Codex |
