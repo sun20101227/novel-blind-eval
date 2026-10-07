@@ -70,6 +70,7 @@
 .download-flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style-position:inside;padding:0;margin:26px 0;color:var(--muted);font-size:12px}
 .download-flow li{padding:14px 12px;border-bottom:2px solid var(--rule)}
 .download-setup{padding:18px 20px;border:1px solid var(--rule);border-radius:10px;margin-bottom:24px;font-size:12px;overflow-wrap:anywhere}
+.download-setup .inline-field{max-width:360px;margin:14px 0 10px}.download-setup .inline-field input{max-width:180px}
 .download-setup details{margin-top:14px}.download-setup summary{cursor:pointer}.download-setup p{line-height:1.8}
 .download-form textarea{width:100%;box-sizing:border-box;resize:vertical;min-height:150px;font-family:var(--mono);font-size:13px;line-height:1.8}
 .download-check{display:flex;gap:10px;align-items:flex-start;font-size:12px;line-height:1.8;margin:14px 0 20px}.download-check input{flex:none;width:16px;height:16px;margin-top:3px}

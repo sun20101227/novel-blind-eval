@@ -54,9 +54,16 @@ async function loadDownloadStatus(){
       $('#downloadConnection').textContent=r.configured?'已配置采集服务。点击“检查采集服务”查看连通性和允许的域名。':'尚未配置采集服务。请按部署说明完成配置，现有 TXT 上传功能仍可使用。';
     }
     $('#downloadCounts').textContent=Object.entries(downloadLabels).map(([k,v])=>`${v} ${r.counts[k]||0}`).join(' · ')+'。显示最近 100 个任务；运行中的单本任务最多等待 10 分钟。';
+    $('#downloadToggle').textContent=r.enabled?'停用下载':'启用下载';
+    const schedule=r.schedule||{};
+    const interval=$('#downloadScheduleInterval');
+    if(interval && document.activeElement!==interval)interval.value=String(schedule.interval_seconds||0);
+    const pause=$('#downloadSchedulePause');
+    if(pause)pause.textContent=schedule.paused?'恢复定时任务':'暂停定时任务';
+    $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
-    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${['failed','interrupted','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
+    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.resume_count?` · 恢复 ${t.resume_count} 次`:''}${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions"><button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${t.status==='interrupted'?`<button class="ghost" data-download-action="resume" data-id="${esc(t.id)}">恢复任务</button>`:''}${['failed','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
 }
 async function downloadClick(b){
   b.disabled=true;
@@ -66,6 +73,24 @@ async function downloadClick(b){
       downloadChecked=true;
       $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
       $('#downloadConnection').textContent=`So Novel · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}`;
+    }else if(b.id==='downloadToggle'){
+      const action=$('#downloadToggle').textContent==='停用下载'?'disable':'enable';
+      await adminApi(downloadRoot+'/'+action,{method:'POST'});await loadDownloads();
+    }else if(b.id==='downloadScheduleSave'){
+      const interval=Number($('#downloadScheduleInterval').value);
+      if(!Number.isInteger(interval)||interval<0||interval>86400)throw new Error('自动检查间隔应为 0–86400 秒');
+      await adminApi(downloadRoot+'/schedule',{method:'PUT',body:{enabled:true,interval_seconds:interval}});
+      $('#downloadNotice').textContent='定时设置已保存';await loadDownloads();
+    }else if(b.id==='downloadSchedulePause'){
+      const paused=b.textContent.includes('恢复');
+      await adminApi(downloadRoot+'/'+(paused?'resume':'pause'),{method:'POST'});
+      $('#downloadNotice').textContent=paused?'定时任务已恢复':'定时任务已暂停';await loadDownloads();
+    }else if(b.id==='downloadDryRun'){
+      const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');
+      const books=lines.map(line=>{const i=line.indexOf('|');return i<0?{url:line}:{title:line.slice(0,i).trim(),url:line.slice(i+1).trim()};});
+      const r=await adminApi(downloadRoot,{method:'POST',body:{books,rights_confirmed:true,dry_run:true}});
+      $('#downloadNotice').textContent=`预览：${r.new} 个新任务，${r.existing} 个链接已有记录；未加入队列。`;
     }else if(b.id==='downloadSubmit'){
       const lines=$('#downloadUrls').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
       if(!lines.length||lines.length>20)throw new Error('请填写 1–20 本小说的链接');
@@ -76,6 +101,12 @@ async function downloadClick(b){
       $('#downloadUrls').value='';$('#downloadRights').checked=false;App.saved($('.download-form'));await loadDownloads();
     }else if(b.dataset.downloadAction){
       await adminApi(downloadRoot+'/'+b.dataset.id+'/'+b.dataset.downloadAction,{method:'POST'});await loadDownloads();
+    }else if(b.dataset.downloadLog){
+      const r=await adminApi(downloadRoot+'/'+b.dataset.downloadLog+'/log');
+      const log=$('#downloadLog');
+      log.textContent=(r.events||[]).map(e=>`${e.created_at} · ${e.event} · ${e.message||''}`).join('\\n')||'暂无任务事件';
+      log.hidden=false;
+      $('#downloadNotice').textContent='已加载任务日志';
     }else if(b.dataset.downloadPreview){
       const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.downloadPreview}});
       $('#downloadPreview').hidden=false;$('#downloadPreviewInfo').textContent=`${r.name} · ${r.chapters} 个有效章节`;
