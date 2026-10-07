@@ -447,6 +447,8 @@ def init():
         c.executescript(LONG_TASK_SCHEMA)
         from .long_context_review import SCHEMA as LONG_CONTEXT_REVIEW_SCHEMA
         c.executescript(LONG_CONTEXT_REVIEW_SCHEMA)
+        from .long_context_supply import SCHEMA as LONG_CONTEXT_SUPPLY_SCHEMA
+        c.executescript(LONG_CONTEXT_SUPPLY_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
         from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA

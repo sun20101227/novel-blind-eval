@@ -821,10 +821,12 @@ class Handler(BaseHTTPRequestHandler):
         }
         if parts == ['long-context', 'next'] and method == 'POST':
             from . import long_context_review
-            return long_context_review.next_pair(c, self.participant(c))
+            pid = self.participant(c)
+            return Deferred(lambda: long_context_review.issue_next(pid), track=False)
         if parts == ['long-context', 'vote'] and method == 'POST':
             from . import long_context_review
-            return long_context_review.vote(c, self.participant(c), self.body())
+            pid, body = self.participant(c), self.body()
+            return Deferred(lambda: long_context_review.submit_vote(pid, body), track=False)
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
         if method == "POST" and parts == ["battle", "skip"]:
@@ -1247,6 +1249,24 @@ class Handler(BaseHTTPRequestHandler):
             return Deferred(lambda: human_ai_tasks.control('', parts[2], 'retry', acknowledge=True, admin=True), track=False)
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if len(parts) > 1 and parts[1] == 'reviews':
+                from . import long_context_supply
+                if parts == ['long-context', 'reviews']:
+                    if method == 'POST':
+                        from . import blind_protocol
+                        payload = dict(b)
+                        payload['model_snapshot'] = blind_protocol.snapshot(llm.endpoint())
+                        return long_context_supply.request_review(c, payload)
+                    if method == 'GET':
+                        return dict(reviews=[long_context_supply.evidence(c, r[0]) for r in c.execute('SELECT id FROM long_context_reviews ORDER BY created_at DESC LIMIT 100')])
+                if len(parts) == 3 and method == 'GET':
+                    return long_context_supply.evidence(c, parts[2])
+                if len(parts) == 4 and method == 'POST':
+                    need(isinstance(b, dict) and not set(b) - {'acknowledge_uncertain'}, '复评操作字段不正确')
+                    if b.get('acknowledge_uncertain'):
+                        need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
+                    return long_context_supply.action(c, parts[2], parts[3], b.get('acknowledge_uncertain') is True)
+                raise ApiError(404, '复评接口不存在')
             if len(parts) > 1 and parts[1] in ('tasks', 'task-limits'):
                 from . import long_context_tasks
                 try:
@@ -1280,6 +1300,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[1] == 'runs' and method == 'POST':
                 run_id = int(parts[2])
                 need(not c.execute('SELECT 1 FROM long_context_task_runs WHERE run_id=?', (run_id,)).fetchone(), '此运行由具名自动任务管理，请在自动任务上启停或重试', 409)
+                from . import long_context_supply
+                need(not long_context_supply.owner(c, run_id), '此运行由复评管理，请在复评上启停或重试', 409)
                 if parts[3] == 'pause':
                     return long_context_arena.pause(c, run_id)
                 if parts[3] in ('retry', 'resume'):

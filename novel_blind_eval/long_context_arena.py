@@ -285,6 +285,8 @@ def _run(run_id, step_limit=None):
                 return get(run_id)
             context = _compress(history, req['strategy'], req['context_limit'], req['task'])
             prompt = f"【上下文快照】\n{context}\n\n【任务】\n{req['task']}\n这是第 {turn + 1}/{req['turns']} 轮，只输出正文。"
+            if req.get('writing_revision'):
+                prompt += '\n【冻结写作要求】\n' + req['writing_revision']['prompt']
             result, meta, elapsed_ms = model_call(run_id, turn, req, prompt, ep)
             usage = meta.get('usage') or meta
             metrics = _score(req['source'], result, history, history, context, elapsed_ms, usage)

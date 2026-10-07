@@ -12,7 +12,8 @@ App.mount(({ $, api, header, sessionReady, toast }) => {
       $('#reviewForm').hidden = !current;
       $('#reviewStatus').textContent = current ? '两篇的模型与策略身份保持隐藏。' : '暂时没有新章节可评。已提交的评分已保存，可稍后回来。';
       if (!current) return;
-      $('#chapterTitle').textContent = `第 ${item.chapter} 章`;
+      $('#chapterTitle').textContent = item.scope === 'overall' ? '整体故事对照' : `第 ${item.chapter} 章`;
+      $('#reviewSubmit').textContent = item.scope === 'overall' ? '提交整体评分' : '提交本章评分';
       $('#reviewPair').innerHTML = ['a','b'].map(side => `<section class="review-side"><h2>故事 ${side.toUpperCase()}</h2><details open><summary>必要前文</summary><div class="review-prose">${esc(item[side].previous)}</div></details><h3>本章</h3><div class="review-prose">${esc(item[side].content)}</div><fieldset class="review-scores"><legend>本章剧情评分（0–5）</legend>${dimensions.map(([key,label])=>`<label>${label}<select name="${side}_${key}" required><option value="">请选择</option>${[0,1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('')}</fieldset></section>`).join('');
       $('#reviewSubmit').disabled = false;
     } catch (error) { $('#reviewStatus').textContent = error.message; }
