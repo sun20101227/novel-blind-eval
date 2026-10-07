@@ -59,6 +59,8 @@
 
 | codex/integration-security-audit | 安全收尾：bce8013 稳定主管理员身份（集成已采用为 2fd530e）；815e238 严格设置类型与关闭邀请后的共享阅读修复；9c83622 隔离测试站点 HTTP 配额且保留真实限流。详见 docs/INTEGRATION_SECURITY_AUDIT.md；按收尾分工仅提交功能分支 | 分支混合 HTTP/Drive/账号/任务回归 96/96、管理员 41/41、Node 74/74；固定候选 2fd530e 原始仍缺 815e238，候选加该补丁的相关 HTTP 5/5；未冻结最终候选，未声称全量集成通过；语法和 diff-check 通过；未改版本/标签/Release/main | Codex |
 
+| codex/integration-security-audit | 29fd821 最终候选只读复核：815e238→fe853c0、9c83622→14ea698 补丁内容完全一致；用途隔离及权限已复核，本范围无未修复代码级发布阻断；详细证据与范围见 docs/INTEGRATION_SECURITY_AUDIT.md | 固定候选混合 137 项：136 通过、1 次 WinError 10053 连接中止；故障救援单独复跑 5/5，用途隔离/长篇权限与恢复 11/11；不将混合运行称为全通过，最终全量门禁及后续写作差异待总控；仅文档、未改集成目录/版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
