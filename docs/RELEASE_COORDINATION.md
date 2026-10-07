@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/download-recovery-ops | 第二批：发现调度加入暂停/排空、并发租约和配置变更核对；失败/取消/未确认任务不被定时重放；健康检查不请求外网并区分配置与实源验收，错误类别脱敏，轮询不覆盖未保存输入；新增来源证据、配置和既有救援运维指南。当前仍为外部 JSON 发现协议，未声称已支持番茄原生热榜 | Python 采集器/下载/发现运维/公共池 36 项及 51 个子测试通过；Node 9 项通过；编译、JS 语法和 diff-check 通过。真实本地 HTTP 配合合成来源、Java产物、Drive与模型；未进行真实小说下载、付费调用或服务器部署 | Codex |
 | codex/download-recovery-ops | 公共原文池统一资格：普通/管理员/系统上传和下载、发现 TXT 可读并供随机盲测；普通目录/预览/选段同样隔离留出，校验摘要与改名副本，登记已公开使用；不扩大删除修改权，身份仅管理员可见。沿用 67f5e78 集成盲测协议；迁移依赖复用 02bdd51（本分支 340a378）。补真实本地 HTTP 合成榜单→collector→队列→模拟 Drive→擂台联调及 README/接口说明；修正 NO_PROXY 绕过采集代理 | Python 公共池/上传 22、下载/采集器 27、人工 AI/迁移 15 共 64 项通过；Node 7 项通过；编译和 diff-check 通过。真实本地 HTTP；Drive、Java下载产物及模型使用合成数据，无真实站点/付费调用 | Codex |
 | codex/auto-writing-performance | 集成自动写作编排链（auto-writing-orchestration、self-running-integration、auto-writing-observability、observability-load-tests、auto-writing-observability-docs）：有界上下文与 token 预算、持久检查点/模型提示词版本、后台队列与取消恢复、脱敏事件与失败原因；另修复慢认证登录等待、任务页任务与计划独立渲染；兼容旧 generation 指纹并让最新事件可见 | Python 定向 49/49（自动生成、自动学习、编排、任务诊断、重启/运行时、并发压力）；Node 全量 64/64；合成 HTTP 压测 8 客户端业务 p95 369.17ms、健康 p99 32.03ms，107/31 请求均 200；py_compile、JS 语法与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-orchestration | 有界续写上下文与设定卡、后台 token 预算守门、断点快照中的模型/提示词版本记录；保留现有并发队列、暂停恢复和重复任务保护 | Python 自动生成 18 项 + 编排边界 2 项通过；py_compile 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |
