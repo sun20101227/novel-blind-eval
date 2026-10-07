@@ -15,6 +15,7 @@
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
 | codex/auto-resume-scheduler | 重启后自动检查并续跑已授权写作与自动导入任务；复用已确认模型输出和步骤，未知结果需明确确认；worker 单飞、保留取消和配置变更保护、避免恢复与请求接纳锁反转；不包含 evolution schema/路由改动 | 自动导入 17/17（真实 worker 两轮链路，模拟模型/Drive）、自动生成 23/23、云端 30/30；Node 64/64；Python/JS 语法与 diff-check 通过；无真实模型调用，未验证生产吞吐；未改版本、标签或 Release | Codex |
+| codex/download-recovery-ops | 公共原文池统一资格：普通/管理员/系统上传和下载、发现 TXT 可读并供随机盲测；普通目录/预览/选段同样隔离留出，校验摘要与改名副本，登记已公开使用；不扩大删除修改权，身份仅管理员可见。沿用 67f5e78 集成盲测协议；迁移依赖复用 02bdd51（本分支 340a378）。补真实本地 HTTP 合成榜单→collector→队列→模拟 Drive→擂台联调及 README/接口说明；修正 NO_PROXY 绕过采集代理 | Python 公共池/上传 22、下载/采集器 27、人工 AI/迁移 15 共 64 项通过；Node 7 项通过；编译和 diff-check 通过。真实本地 HTTP；Drive、Java下载产物及模型使用合成数据，无真实站点/付费调用 | Codex |
 | codex/auto-writing-performance | 集成自动写作编排链（auto-writing-orchestration、self-running-integration、auto-writing-observability、observability-load-tests、auto-writing-observability-docs）：有界上下文与 token 预算、持久检查点/模型提示词版本、后台队列与取消恢复、脱敏事件与失败原因；另修复慢认证登录等待、任务页任务与计划独立渲染；兼容旧 generation 指纹并让最新事件可见 | Python 定向 49/49（自动生成、自动学习、编排、任务诊断、重启/运行时、并发压力）；Node 全量 64/64；合成 HTTP 压测 8 客户端业务 p95 369.17ms、健康 p99 32.03ms，107/31 请求均 200；py_compile、JS 语法与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-orchestration | 有界续写上下文与设定卡、后台 token 预算守门、断点快照中的模型/提示词版本记录；保留现有并发队列、暂停恢复和重复任务保护 | Python 自动生成 18 项 + 编排边界 2 项通过；py_compile 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |
 | codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |

@@ -265,12 +265,9 @@ class Client:
             if len(owner) != 32 or any(x not in '0123456789abcdef' for x in owner):
                 raise DriveError('上传账户编号不正确')
             args['q'] += f" and appProperties has {{ key='uploader_id' and value='{owner}' }}"
-        elif shared:
-            # Only reader uploads enter the public blind-test pool.  Files
-            # created by administrators, imports, downloads, and legacy code
-            # remain private to the management UI.
-            args['q'] += (" and (appProperties has { key='upload_source' and value='user_web' }"
-                          " or appProperties has { key='upload_source' and value='user_api' })")
+        # shared=True deliberately has no provenance filter. Case-insensitive
+        # TXT/privacy/human-source/holdout checks live in cloud_books, so older
+        # metadata and mixed-case extensions follow the same direct-read rules.
         if page:
             args['pageToken'] = page
         return self.json('/files?' + urllib.parse.urlencode(args))

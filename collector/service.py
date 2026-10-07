@@ -299,9 +299,11 @@ def _discovery_request(category, limit):
         'Content-Type': 'application/json',
         'Accept': 'application/json',
     })
-    proxy = 'http://127.0.0.1:' + str(PROXY_PORT)
+    # Set the proxy on this request explicitly: urllib's ProxyHandler otherwise
+    # honors NO_PROXY (including '*'), bypassing address pinning on some hosts.
+    req.set_proxy('127.0.0.1:' + str(PROXY_PORT), 'http')
     opener = urllib.request.build_opener(
-        urllib.request.ProxyHandler({'http': proxy, 'https': proxy}), NoRedirect())
+        urllib.request.ProxyHandler({}), NoRedirect())
     try:
         with opener.open(req, timeout=DISCOVERY_TIMEOUT) as response:
             if response.headers.get_content_type() != 'application/json':

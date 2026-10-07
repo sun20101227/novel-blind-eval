@@ -117,6 +117,10 @@ def choose(c, owner, request_key, generator, external=None):
     heldout = {experiments.book_key(x) for x in experiments.heldout_books(c)}
     chosen, count = None, 0
     if external:
+        from . import cloud_books
+        # The raw read happens without the database lock; recheck qualification
+        # at reservation so a newly held-out/AI source cannot reach the model.
+        require(cloud_books._shared_allowed(c, external['item']), '原文已不符合公共盲测资格', 409)
         body = str(external.get('content') or '').strip()
         source_id = 'drive:' + str(external.get('file_id') or '')
         require(external.get('file_id') and textutil.nchars(body) >= 200, '公共书库暂无符合长度要求的片段', 409)
