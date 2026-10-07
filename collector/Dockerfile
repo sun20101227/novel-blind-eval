@@ -16,6 +16,7 @@ COPY --from=build /src/bundle/rules /opt/sonovel/rules
 # AGPL license and exact corresponding upstream source stay with the image.
 COPY --from=build /src /opt/sonovel-source
 COPY collector/service.py /opt/collector/service.py
+COPY collector/fanqie_rank.py /opt/collector/fanqie_rank.py
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER collector
 WORKDIR /work

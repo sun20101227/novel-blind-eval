@@ -2,7 +2,7 @@
 
 入口：**系统设置 → 批量下载**（`/settings#downloads`），仅管理员、仅 Drive 模式。
 
-热门来源的一次配置流程、固定上游源码证据、健康状态和抢救路径见 [热门来源配置与运维](DOWNLOAD-DISCOVERY.md)。`/discover` 需要外部授权 JSON 榜单服务；没有内置番茄热榜和番茄下载规则。
+热门来源的一次配置流程、固定上游源码证据、健康状态和抢救路径见 [热门来源配置与运维](DOWNLOAD-DISCOVERY.md)。`/discover` 保留外部授权 JSON 模式；另新增 [番茄公开榜单（仅发现）](FANQIE-PUBLIC-RANK.md)，尚无番茄正文下载后端。
 
 这一版支持“多本链接 → 排队下载 → 校验 TXT → 保存云盘 → 预览 → 设置参数导入盲评”，也支持书单 dry-run、管理员停用/启用和进程内限速。
 不是只监听本地文件夹：下载任务在平台创建、查看、取消排队和重试。
@@ -84,7 +84,7 @@
 
 系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。管理员必须先在采集器环境填写已审核的榜单接口，再填写来源的榜单/类别、授权范围、发现间隔和每次限额，最后启用来源。当前适配器协议名为 `collector-discover-v1`：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。采集器会通过受控代理访问榜单，禁止重定向，限制响应为 512 KiB，并再次按 `COLLECTOR_ALLOWED_HOSTS` 校验每本书的 URL。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；未配置或没有实现 `/discover` 的采集器会明确返回不可用/协议不兼容，不会伪造热门结果。
 
-发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。合格 TXT 与普通用户、管理员上传共用公共原文池，保存后即可供人工 AI 擂台随机抽取，无需先导入情境；常规续写对战仍需管理员选择章节和题材导入。发现、下载和保存不会自动调用模型，人工 AI 擂台由用户显式开始。所有入口保留留出集隔离与原文校验，普通用户只读且看不到上传者身份，管理员保留来源审计。仓库不内置番茄榜单地址，也不提供搜索替代源、绕过登录/验证码、付费解锁或任意抓榜；真实番茄使用必须由部署者提供已获授权且符合协议的榜单接口，并单独完成书源验收。
+发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。合格 TXT 与普通用户、管理员上传共用公共原文池，保存后即可供人工 AI 擂台随机抽取，无需先导入情境；常规续写对战仍需管理员选择章节和题材导入。发现、下载和保存不会自动调用模型，人工 AI 擂台由用户显式开始。所有入口保留留出集隔离与原文校验，普通用户只读且看不到上传者身份，管理员保留来源审计。番茄原生适配器固定访问官网公开榜单接口，返回 `discovery_only` 且不建立下载任务；不绕过登录/验证码、字体混淆或付费解锁。正文后端仍需独立接入与验收，不能以榜单响应替代全文下载验收。
 
 ## API
 
@@ -108,7 +108,7 @@
 | `GET /api/admin/system/downloads/ops` | 返回工作线程、队列计数、事件保留量和失败告警摘要，不返回 URL、租约或正文 |
 | `POST /api/admin/system/downloads/ops/ack-alert` | 确认当前失败告警；不会重试或恢复任务 |
 | `GET /api/admin/system/downloads/discovery` | 返回来源适配器的启用状态、类别、频率、限额和最近运行结果；不返回授权正文 |
-| `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
+| `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1 或 fanqie-public-rank-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
 | `POST /api/admin/system/downloads/discovery/run` | 立即运行一个到期且已启用的来源；未配置或协议不兼容时返回明确状态/错误类别 |
 
 采集器协议：认证的 `GET /health` 返回 protocol=1 及 `discovery.configured/ready`；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`；已配置榜单时 `POST /discover` 接收 `{ "category": "...", "limit": 20 }`，成功返回仅含 `items` 的 JSON，每项必须是 `item_id`、`title`、`url`。三个接口都使用采集器 Bearer 令牌，均禁止重定向。

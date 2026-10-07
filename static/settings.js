@@ -65,7 +65,7 @@ async function loadDownloadStatus(){
     const discovery=(r.discovery||{}).sources||[];
     const source=discovery[0];
     $('#downloadDiscoveryStatus').textContent=(r.discovery||{}).state==='unconfigured'?'尚未配置。没有来源适配器时不会猜测榜单，也不会自动抓取。':source?`${source.name} · ${source.enabled?'已启用':'已停用'} · 最近运行 ${source.last_run_at?new Date(source.last_run_at*1000).toLocaleString():'尚未运行'}${source.last_error_code?' · 上次错误 '+source.last_error_code:''}`:'云盘暂不可用';
-    if(source&&!downloadSourceDirty){$('#downloadSourceId').value=source.id;$('#downloadSourceName').value=source.name;$('#downloadSourceCategory').value=source.category||'';$('#downloadSourceInterval').value=source.interval_seconds;$('#downloadSourceLimit').value=source.max_batch;$('#downloadSourceEnabled').checked=source.enabled;$('#downloadSourceUpdate').checked=source.update_existing!==false;}
+    if(source&&!downloadSourceDirty){$('#downloadSourceAdapter').value=source.adapter||'collector-discover-v1';$('#downloadSourceId').value=source.id;$('#downloadSourceName').value=source.name;$('#downloadSourceCategory').value=source.category||'';$('#downloadSourceInterval').value=source.interval_seconds;$('#downloadSourceLimit').value=source.max_batch;$('#downloadSourceEnabled').checked=source.enabled;$('#downloadSourceUpdate').checked=source.update_existing!==false;}
     $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
@@ -79,8 +79,9 @@ async function downloadClick(b){
       downloadChecked=true;
       $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
       $('#downloadConnection').textContent=`So Novel · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}`;
-      const states={configured:'榜单配置有效，尚未验证上游；请运行一次发现',unconfigured:'采集器未配置授权榜单',invalid:'榜单配置无效，请核对采集器环境变量',proxy_unavailable:'榜单代理尚未就绪',unsupported:'采集器未提供发现健康协议，请更新采集器'};
+      const states={configured:'榜单配置有效，尚未验证上游；请运行一次发现',unconfigured:'外部 JSON 榜单未配置',invalid:'榜单配置无效，请核对采集器环境变量',proxy_unavailable:'榜单代理尚未就绪',unsupported:'采集器未提供发现健康协议，请更新采集器'};
       $('#downloadConnection').textContent+=' · '+(states[r.discovery?.state]||states.unsupported);
+      if(r.fanqie_ranking?.configured)$('#downloadConnection').textContent+=' · 番茄公开榜单已配置（仅发现，未验证上游，下载不可用）';
     }else if(b.id==='downloadRecover'){
       const id=crypto.randomUUID();
       const r=await adminApi(downloadRoot+'/recover',{method:'POST',body:{request_id:id}});
@@ -88,14 +89,14 @@ async function downloadClick(b){
       await loadDownloads();
     }else if(b.id==='downloadDiscoverySave'){
       const version=downloadSourceVersion;
-      const source={id:$('#downloadSourceId').value.trim(),name:$('#downloadSourceName').value.trim(),adapter:'collector-discover-v1',enabled:$('#downloadSourceEnabled').checked,rights_scope:$('#downloadSourceScope').value.trim(),category:$('#downloadSourceCategory').value.trim(),interval_seconds:Number($('#downloadSourceInterval').value),max_batch:Number($('#downloadSourceLimit').value),update_existing:$('#downloadSourceUpdate').checked};
+      const source={id:$('#downloadSourceId').value.trim(),name:$('#downloadSourceName').value.trim(),adapter:$('#downloadSourceAdapter').value,enabled:$('#downloadSourceEnabled').checked,rights_scope:$('#downloadSourceScope').value.trim(),category:$('#downloadSourceCategory').value.trim(),interval_seconds:Number($('#downloadSourceInterval').value),max_batch:Number($('#downloadSourceLimit').value),update_existing:$('#downloadSourceUpdate').checked};
       await adminApi(downloadRoot+'/discovery',{method:'PUT',body:{sources:[source]}});
       if(version===downloadSourceVersion){downloadSourceDirty=false;App.saved($('#downloadSourceForm'));}
       $('#downloadNotice').textContent='热门来源配置已保存；只有启用且填写授权范围后才会自动发现。';await loadDownloads();
     }else if(b.id==='downloadDiscoveryRun'){
       const r=await adminApi(downloadRoot+'/discovery/run',{method:'POST'});
       const states={unconfigured:'暂无到期的已启用来源；请检查配置或等待发现间隔。',paused:'发现已暂停，请先恢复定时任务。',disabled:'下载功能已停用。',busy:'已有发现请求正在运行，请等待结果。',storage_unavailable:'云盘暂不可用，请先重连核对。',error:`发现失败：${r.error_code||'collector_failure'}。请核对部署文档中的处理建议。`};
-      $('#downloadNotice').textContent=states[r.state]||`本次发现 ${r.discovered||0} 本，新增排队 ${r.queued||0} 本。`;await loadDownloads();
+      $('#downloadNotice').textContent=r.state==='discovery_only'?`番茄榜单发现 ${r.discovered||0} 本；下载后端未接入，未排队、未入库。\n`+(r.items||[]).map(x=>`${x.title} ${x.url}`).join('\n'):(states[r.state]||`本次发现 ${r.discovered||0} 本，新增排队 ${r.queued||0} 本。`);await loadDownloads();
     }else if(b.id==='downloadToggle'){
       const action=$('#downloadToggle').textContent==='停用下载'?'disable':'enable';
       await adminApi(downloadRoot+'/'+action,{method:'POST'});await loadDownloads();

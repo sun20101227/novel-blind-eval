@@ -75,6 +75,7 @@ _wake = threading.Event()
 # These messages are application-owned. Provider response bodies, URLs and
 # exception text never enter the queue database or the administrator UI.
 ERROR_CATALOG = {
+    'discovery_fanqie_config': ('番茄公开榜单配置未就绪', '设置 COLLECTOR_FANQIE_RANK_ENABLED=1，将 fanqienovel.com 加入两项域名白名单；类别如 0_2_1139，上限 10，仅发现。', False),
     'discovery_unconfigured': ('采集器尚未配置榜单', '在采集器环境填写 COLLECTOR_DISCOVERY_URL、TOKEN 和 ALLOWED_HOSTS 后重新部署。', False),
     'discovery_config': ('榜单接口配置无效', '核对最终 URL、独立榜单令牌、精确域名白名单和采集器代理。', False),
     'discovery_auth': ('榜单服务拒绝授权', '核对 COLLECTOR_DISCOVERY_TOKEN 及榜单访问权限。', False),
@@ -297,7 +298,7 @@ def configure_discovery(body):
         require(re.fullmatch(r'[a-zA-Z0-9_-]{1,48}', sid) and sid not in seen, '来源编号无效或重复')
         seen.add(sid)
         adapter = item.get('adapter', 'collector-discover-v1')
-        require(adapter == 'collector-discover-v1', '当前只支持已审核的 collector-discover-v1 适配器')
+        require(adapter in ('collector-discover-v1', 'fanqie-public-rank-v1'), '来源适配器不受支持')
         name = str(item.get('name') or sid).strip()
         category = str(item.get('category') or '').strip()
         scope = str(item.get('rights_scope') or '').strip()
@@ -308,6 +309,9 @@ def configure_discovery(body):
         require(type(item.get('enabled', False)) is bool and type(interval) is int and 300 <= interval <= 86400,
                 '来源间隔应为 300–86400 秒')
         require(type(limit) is int and 1 <= limit <= DISCOVERY_MAX_BATCH, '来源每次最多发现 1–50 本')
+        if adapter == 'fanqie-public-rank-v1':
+            require(re.fullmatch(r'[01]_[12]_[1-9][0-9]{0,5}', category) and limit <= 10,
+                    '番茄公开榜单类别格式如 0_2_1139，每次最多 10 本；当前仅发现，不下载')
         update_existing = item.get('update_existing', True)
         require(type(update_existing) is bool, '更新章节开关必须是布尔值')
         normalized.append(dict(id=sid, name=name, adapter=adapter, enabled=item.get('enabled', False),
@@ -333,7 +337,8 @@ def configure_discovery(body):
 
 def _discover_source(row):
     cfg = json.loads(row['config'] or '{}')
-    result = request_json('/discover', {'category': cfg.get('category', ''), 'limit': int(row['max_batch'])})
+    path = '/discover/fanqie' if row['adapter'] == 'fanqie-public-rank-v1' else '/discover'
+    result = request_json(path, {'category': cfg.get('category', ''), 'limit': int(row['max_batch'])})
     require(isinstance(result, dict) and isinstance(result.get('items'), list), '热门来源返回格式不兼容', 502)
     items = result['items'][:int(row['max_batch'])]
     books = []
@@ -393,8 +398,15 @@ def _discover_due():
             scheduler = c.execute('SELECT enabled,paused FROM download_scheduler WHERE id=1').fetchone()
             if (runtime.paused() or not current or not current['enabled'] or db.get_meta(c, 'download_enabled') == '0' or
                     not scheduler['enabled'] or scheduler['paused'] or
-                    any(current[key] != row[key] for key in ('config', 'rights_scope', 'max_batch'))):
+                    any(current[key] != row[key] for key in ('adapter', 'config', 'rights_scope', 'max_batch'))):
                 return dict(state='paused', discovered=0, queued=0)
+            if row['adapter'] == 'fanqie-public-rank-v1':
+                # Metadata discovery is verified separately from TXT delivery.
+                # No verified Fanqie download backend ships in this collector.
+                c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=\'\',last_error_at=0,updated_at=? WHERE id=?',
+                          (time.time(), time.time() + int(row['interval_seconds']), db.now(), sid))
+                return dict(state='discovery_only', source_id=sid, discovered=len(books), queued=0,
+                            download_ready=False, items=[dict(url=u, title=t, item_id=i) for u, t, i in books])
             pending = int(c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0])
             room = max(0, MAX_PENDING - pending)
             cfg = json.loads(row['config'] or '{}')
@@ -605,6 +617,9 @@ def health():
                             configured=isinstance(info, dict) and info.get('configured') is True,
                             ready=isinstance(info, dict) and info.get('ready') is True,
                             upstream_verified=False)
+    native = r.get('fanqie_ranking')
+    out['fanqie_ranking'] = dict(configured=isinstance(native, dict) and native.get('configured') is True,
+                                download_ready=False, upstream_verified=False)
     return out
 
 
