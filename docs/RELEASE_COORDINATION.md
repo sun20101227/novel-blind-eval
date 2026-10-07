@@ -99,6 +99,8 @@
 
 | codex/workspace-inventory | 对齐 arena 固定7457c08独立多计划（已同步main f2390ff）；工作台/任务入口去除硬编码单例，人工AI按唯一task_id及human_ai_plan_tasks汇总全部计划、默认计划子集及其他预热，不按目标账号或最近50项重复计数；旧schema显示单例、部分迁移/缺能力显示待核验，详见WORKSPACE_INVENTORY.md。保留7d1139c三类计数及832b734长篇入口；未修改arena库存页/long-tasks.js | Python组合30/30（35.041秒），补充部分schema保护后库存专项11/11；Node全量111/111；两页四屏宽/SPA/表单/错误空态/三类入口及多计划列表、指定计划深链、管理员只读/主管理员新增未保存草稿浏览器通过（合成API，零旧inventory请求，未提交真实计划或付费调用）。无本范围阻塞，最终组合/发布/生产验收归总控，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
