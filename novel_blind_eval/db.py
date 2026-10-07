@@ -427,6 +427,8 @@ def read():
 
 def init():
     with connect() as c:
+        from . import self_evolution
+        self_evolution.migrate_legacy_tables(c)
         c.executescript(SCHEMA)
         from . import models
         c.executescript(models.SCHEMA)
