@@ -227,7 +227,7 @@ function header(current){
   };
   // 每个入口一个独立图标：侧栏收起后只剩图标，重复的图标就分不清了
   const readerLinks = [["/", "擂台对战", "arena"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/uploads", "我的上传", "uploads", "user"]];
-  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/automation", "文本学习", "automation"], ["/settings", "系统设置", "settings"]];
+  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/long-context", "长上下文评测", "experiments"], ["/automation", "文本学习", "automation"], ["/settings", "系统设置", "settings"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const link = ([h,l,i,gate]) => `<a href="${h}" aria-label="${l}" ${gate?`data-${gate}-link hidden`:''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`;
   const el = document.createElement("header"); el.className = "top";
@@ -287,7 +287,7 @@ function header(current){
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/participate','/uploads']);
+  const routes=new Set(['/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context','/participate','/uploads']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let navigation=null, active=null, activeMotion=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');
@@ -370,7 +370,7 @@ const App = (()=>{
       if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
       if(turn!==sequence)return;acceptSession(nextSession);
       if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
-      if(['/admin','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      if(['/admin','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
       if(turn!==sequence)return;
       const doc=next.doc.cloneNode(true), r=root();
       const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());

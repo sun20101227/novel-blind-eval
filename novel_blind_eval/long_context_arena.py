@@ -16,11 +16,13 @@ MAX_CONTEXT_CHARS = 8000
 MAX_TURNS = 8
 MAX_OUTPUT_CHARS = 5000
 STRATEGIES = ('tail', 'rolling_summary', 'hierarchical')
+DIMENSIONS = ('causality', 'motivation', 'foreshadowing', 'timeline')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS long_context_runs(
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
  request TEXT NOT NULL, source_digest TEXT NOT NULL, model_snapshot TEXT NOT NULL,
+ retry_count INTEGER NOT NULL DEFAULT 0,
  created_at TEXT, updated_at TEXT, error TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS long_context_steps(
  id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, turn INTEGER NOT NULL,
@@ -29,6 +31,14 @@ CREATE TABLE IF NOT EXISTS long_context_steps(
  status TEXT NOT NULL, model_meta TEXT DEFAULT '{}', created_at TEXT,
  UNIQUE(run_id, turn));
 CREATE INDEX IF NOT EXISTS ix_long_context_steps_run ON long_context_steps(run_id, turn)
+;
+CREATE TABLE IF NOT EXISTS long_context_scores(
+ id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, turn INTEGER NOT NULL,
+ causality INTEGER NOT NULL, motivation INTEGER NOT NULL,
+ foreshadowing INTEGER NOT NULL, timeline INTEGER NOT NULL,
+ total REAL NOT NULL, scorer TEXT NOT NULL DEFAULT 'admin', created_at TEXT,
+ UNIQUE(run_id, turn));
+CREATE INDEX IF NOT EXISTS ix_long_context_scores_run ON long_context_scores(run_id, turn)
 """
 
 
@@ -155,6 +165,8 @@ def retry(c, run_id):
         raise ValueError('研究任务不存在')
     if row['status'] == 'running':
         raise ValueError('研究任务正在运行')
+    with db.tx(c):
+        c.execute("UPDATE long_context_runs SET status='queued',retry_count=COALESCE(retry_count,0)+1,updated_at=? WHERE id=?", (db.now(), int(run_id)))
     return {'id': int(run_id), 'status': 'queued'}
 
 
@@ -170,4 +182,132 @@ def get(run_id):
 
 
 def listing(c):
-    return {'runs': [dict(r) for r in c.execute('SELECT id,name,status,source_digest,created_at,updated_at,error FROM long_context_runs ORDER BY id DESC LIMIT 50')]}
+    return dashboard(c)
+
+
+def _score_value(value, label):
+    if type(value) is not int or not 0 <= value <= 5:
+        raise ValueError(f'{label}评分必须是 0–5 的整数')
+    return value
+
+
+def score(c, run_id, turn, data, scorer='admin'):
+    """Save a human logic score without returning any source or model data."""
+    try:
+        run_id, turn = int(run_id), int(turn)
+    except (TypeError, ValueError):
+        raise ValueError('评测轮次不正确') from None
+    row = c.execute('SELECT request FROM long_context_runs WHERE id=?', (run_id,)).fetchone()
+    if not row:
+        raise ValueError('研究任务不存在')
+    request = json.loads(row['request'])
+    if turn < 0 or turn >= request['turns']:
+        raise ValueError('评测轮次不存在')
+    step = c.execute("SELECT 1 FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (run_id, turn)).fetchone()
+    if not step:
+        raise ValueError('只能为已完成的轮次评分')
+    values = [_score_value((data or {}).get(key), key) for key in DIMENSIONS]
+    total = round(sum(values) / len(values), 4)
+    with db.tx(c):
+        c.execute("INSERT INTO long_context_scores(run_id,turn,causality,motivation,foreshadowing,timeline,total,scorer,created_at) VALUES(?,?,?,?,?,?,?,?,?) "
+                  "ON CONFLICT(run_id,turn) DO UPDATE SET causality=excluded.causality,motivation=excluded.motivation,foreshadowing=excluded.foreshadowing,timeline=excluded.timeline,total=excluded.total,scorer=excluded.scorer,created_at=excluded.created_at",
+                  (run_id, turn, *values, total, str(scorer or 'admin')[:80], db.now()))
+    return {'run_id': run_id, 'turn': turn, 'dimensions': dict(zip(DIMENSIONS, values)), 'total': total}
+
+
+def _mean(values):
+    return round(sum(values) / len(values), 4) if values else None
+
+
+def _safe_result(value):
+    try:
+        result = json.loads(value or '{}') if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        result = {}
+    return result if isinstance(result, dict) else {}
+
+
+def dashboard(c, run_id=None):
+    """Return only aggregate, de-identified long-context research metrics."""
+    args = []
+    where = ''
+    if run_id not in (None, ''):
+        try:
+            args.append(int(run_id))
+        except (TypeError, ValueError):
+            raise ValueError('研究任务不存在') from None
+        where = ' WHERE r.id=?'
+    runs = db.rows(c.execute(
+        'SELECT r.id,r.status,r.request,COALESCE(r.retry_count,0) retry_count '
+        'FROM long_context_runs r' + where + ' ORDER BY r.id DESC LIMIT 100', args))
+    if run_id not in (None, '') and not runs:
+        raise ValueError('研究任务不存在')
+    ids = [r['id'] for r in runs]
+    if not ids:
+        return {'dimensions': list(DIMENSIONS), 'strategies': [], 'runs': [], 'redacted': True}
+    placeholders = ','.join('?' * len(ids))
+    steps = db.rows(c.execute(
+        f"SELECT run_id,turn,result,status FROM long_context_steps WHERE run_id IN ({placeholders}) ORDER BY run_id,turn", ids))
+    scores = db.rows(c.execute(
+        f"SELECT run_id,turn,causality,motivation,foreshadowing,timeline,total FROM long_context_scores WHERE run_id IN ({placeholders})", ids))
+    step_by_run = {}
+    for step in steps:
+        step_by_run.setdefault(step['run_id'], []).append(step)
+    score_by_run = {}
+    for item in scores:
+        score_by_run.setdefault(item['run_id'], {})[item['turn']] = item
+
+    summaries = []
+    grouped = {}
+    for row in runs:
+        req = _safe_result(row['request'])
+        strategy = req.get('strategy') if req.get('strategy') in STRATEGIES else 'unknown'
+        rows = step_by_run.get(row['id'], [])
+        succeeded = [x for x in rows if x['status'] == 'succeeded']
+        metrics = [_safe_result(x['result']) for x in succeeded]
+        scored = list(score_by_run.get(row['id'], {}).values())
+        continuity = [bool(x.get('continuity_hint')) for x in metrics if 'continuity_hint' in x]
+        non_repeated = [not bool(x.get('repeated_80')) for x in metrics if 'repeated_80' in x]
+        recovered = row['retry_count'] > 0 and row['status'] == 'finished'
+        summary = {
+            'run_id': row['id'], 'strategy': strategy, 'status': row['status'],
+            'turns': req.get('turns', 0), 'completed_turns': len(succeeded),
+            'retry_count': row['retry_count'], 'recovered': recovered,
+            'scored_steps': len(scored),
+            'scores': [{'turn': item['turn'], 'dimensions': {key: item[key] for key in DIMENSIONS}, 'total': item['total']} for item in sorted(scored, key=lambda x: x['turn'])],
+            'consistency': {'continuity_rate': _mean([int(x) for x in continuity]),
+                            'non_repetition_rate': _mean([int(x) for x in non_repeated]),
+                            'observed_steps': max(len(continuity), len(non_repeated))},
+        }
+        summaries.append(summary)
+        group = grouped.setdefault(strategy, {'runs': [], 'scores': [], 'continuity': [], 'non_repetition': []})
+        group['runs'].append(row)
+        group['scores'].extend(scored)
+        group['continuity'].extend(int(x) for x in continuity)
+        group['non_repetition'].extend(int(x) for x in non_repeated)
+
+    strategies = []
+    for strategy in STRATEGIES:
+        group = grouped.get(strategy, {'runs': [], 'scores': [], 'continuity': [], 'non_repetition': []})
+        group_runs = group['runs']
+        scored = group['scores']
+        retried = [x for x in group_runs if x['retry_count'] > 0]
+        recovered = [x for x in retried if x['status'] == 'finished']
+        logic = {key: _mean([x[key] for x in scored]) for key in DIMENSIONS}
+        logic['total'] = _mean([x['total'] for x in scored])
+        strategies.append({
+            'strategy': strategy,
+            'runs': len(group_runs),
+            'finished_runs': sum(x['status'] == 'finished' for x in group_runs),
+            'failed_runs': sum(x['status'] == 'failed' for x in group_runs),
+            'retried_runs': len(retried), 'recovered_runs': len(recovered),
+            'recovery_rate': _mean([int(x['status'] == 'finished') for x in retried]),
+            'completed_turns': sum(sum(step['status'] == 'succeeded' for step in step_by_run.get(x['id'], [])) for x in group_runs),
+            'scored_steps': len(scored), 'logic': logic,
+            'consistency': {
+                'continuity_rate': _mean(group['continuity']),
+                'non_repetition_rate': _mean(group['non_repetition']),
+                'observed_steps': max(len(group['continuity']), len(group['non_repetition'])),
+            },
+        })
+    return {'dimensions': list(DIMENSIONS), 'strategies': strategies, 'runs': summaries, 'redacted': True}
