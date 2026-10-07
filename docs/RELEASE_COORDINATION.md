@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/auto-resume-scheduler | 重启后自动检查并续跑已授权写作与自动导入任务；复用已确认模型输出和步骤，未知结果需明确确认；worker 单飞、保留取消和配置变更保护、避免恢复与请求接纳锁反转；不包含 evolution schema/路由改动 | 自动导入 17/17（真实 worker 两轮链路，模拟模型/Drive）、自动生成 23/23、云端 30/30；Node 64/64；Python/JS 语法与 diff-check 通过；无真实模型调用，未验证生产吞吐；未改版本、标签或 Release | Codex |
 | codex/auto-writing-performance | 集成自动写作编排链（auto-writing-orchestration、self-running-integration、auto-writing-observability、observability-load-tests、auto-writing-observability-docs）：有界上下文与 token 预算、持久检查点/模型提示词版本、后台队列与取消恢复、脱敏事件与失败原因；另修复慢认证登录等待、任务页任务与计划独立渲染；兼容旧 generation 指纹并让最新事件可见 | Python 定向 49/49（自动生成、自动学习、编排、任务诊断、重启/运行时、并发压力）；Node 全量 64/64；合成 HTTP 压测 8 客户端业务 p95 369.17ms、健康 p99 32.03ms，107/31 请求均 200；py_compile、JS 语法与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-orchestration | 有界续写上下文与设定卡、后台 token 预算守门、断点快照中的模型/提示词版本记录；保留现有并发队列、暂停恢复和重复任务保护 | Python 自动生成 18 项 + 编排边界 2 项通过；py_compile 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |
 | codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |
@@ -54,6 +55,7 @@
 | codex/human-ai-protocol-fix | `/api/human-ai` 强制公共书库随机盲测；拒绝用户正文及来源字段，Drive 仅筛选读者上传，来源元数据仅留服务端审计；前端移除粘贴入口并脱敏盲测说明 | Python `test_human_ai.py` 4/4、`test_cloud.py` 30/30；Node `human-ai-arena.test.cjs` 6/6；py_compile 与 `git diff --check` 通过；模拟 Drive/模型，未写生产数据 | Codex |
 | codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 | codex/long-context-arena | 长篇生成擂台研究版：固定模型快照、三种有界上下文压缩策略、多轮续写、逐轮上下文/提示/结果快照，失败后从已保存轮次恢复；与公开擂台分离 | 长上下文专项 2 通过；Node 全量待总控合并后验证；diff-check 通过；未改版本/Release/main | Codex |
+| codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
 
 
 ## 已合并功能记录

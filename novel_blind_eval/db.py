@@ -327,6 +327,8 @@ MIGRATIONS = [
     ("download_scheduler", "alert_threshold", "INTEGER NOT NULL DEFAULT 3"),
     ("download_scheduler", "alert_active", "INTEGER NOT NULL DEFAULT 0"),
     ("download_scheduler", "alert_acknowledged_at", "REAL NOT NULL DEFAULT 0"),
+    ("automation_calls", "request_hash", "TEXT DEFAULT ''"),
+    ("automation_calls", "result", "TEXT DEFAULT ''"),
     ("premises", "source_file_id", "TEXT DEFAULT ''"),
     ("premises", "uploaded_by", "TEXT DEFAULT '{}'"),
     ("model_calls", "stage", "TEXT DEFAULT ''"),
