@@ -96,6 +96,8 @@
 | codex/global-resource-governance | 按总控固定 resource 58734c1 + writing 8ea834a + arena 6ffef3d，再建原样组合（树 5877212）；与此前组合的业务/页面/测试无差异，未适配 callback。引用实现方桌面/390×844 投票和库存 JSON，记录文件 SHA256、预制正文/合成模型/临时本地库边界，未重跑浏览器 | 接入 17/17、零跳过，23.787 秒；保留既有后端和页面证据，不使用临时 42/42 放行。resource 原全量 5 失败/1 错误仍未关闭；统一 Drive 自动恢复无实现/固定提交。仅文档、未改版本/标签/Release/main | Codex |
 | codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
