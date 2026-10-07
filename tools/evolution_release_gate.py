@@ -3,8 +3,8 @@
 
 The gate is intentionally small and dependency-free so it can run in a local
 checkout and in CI.  The regression tests use synthetic models and temporary
-databases; this command never starts a server, calls an LLM, publishes a
-variant, creates a tag, or changes release metadata.
+databases and loopback HTTP servers; this command never calls a real LLM,
+publishes a production variant, creates a tag, or changes release metadata.
 """
 
 from __future__ import annotations
@@ -24,6 +24,10 @@ TEST_GATES = (
     ("deterministic long context calibration", "test_long_context_calibration.py"),
     ("offline evolution cost and rollback rehearsal", "test_self_evolution.py"),
     ("model evolution admin API contract", "test_model_evolution_integration.py"),
+    ("continuous worker recovery and model budgets", "test_continuous_evolution.py"),
+    ("frozen human feedback split consumer contract", "test_evolution_feedback.py"),
+    ("production candidate publish and rollback", "test_prompt_evolution_safety.py"),
+    ("primary administrator HTTP permission boundary", "test_auth_integration_regression.py"),
 )
 
 # These patterns identify credential-shaped values, rather than harmless field

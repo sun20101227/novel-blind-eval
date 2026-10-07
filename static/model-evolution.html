@@ -9,12 +9,19 @@
 </style></head>
 <body><main class="evo"><h1>离线策略候选评测</h1>
 <p class="meta"><a href="/admin">返回内容管理</a> · 这里的候选只用于离线比较，不会自动替换生产提示词。</p>
-<section class="evo-warning"><b>生产状态：</b><span id="productionState">正在读取……</span><br><span class="meta">批准或回滚只更新评测账本；要发布生产版本，必须另行创建并审核正式写法。</span></section>
+<section class="evo-card" id="continuousEvolution"><h2>连续候选研究与正式启用</h2>
+<p>配置一次后，新的有效读者反馈会自动进入候选提议、写作与隔离比较。模型评分只是代理信号；正式启用需要主管理员审核。</p>
+<div class="evo-actions"><label>基础写法 <select id="loopBase"></select></label><label>留出集 <select id="loopHoldout"></select></label><label>每日调用上限 <input id="loopDaily" type="number" min="1" max="1000" value="100"></label><label><input id="loopEnabled" type="checkbox">持续研究</label><button id="loopSave">保存配置</button></div>
+<details><summary>建立独立留出集</summary><p>填写未发给读者、未用于学习的公共情境编号，按整本书隔离。建立后从普通生成和反馈学习中排除。</p><input id="loopPremises" aria-label="留出情境编号，逗号分隔"><button id="loopSeal">封存并批准留出集</button></details>
+<p id="loopState" role="status"></p><div id="loopRuns" class="evo-list"></div><div id="loopReleases"></div><details><summary>正文与评测详情</summary><pre id="loopInspection" style="white-space:pre-wrap"></pre></details></section>
+<section class="evo-warning"><b>离线账本状态：</b><span id="productionState">正在读取……</span><br><span class="meta">下方 self-evolution 的批准或回滚只更新离线账本；上方连续研究通过既有 evolution 发布路径正式启用或回滚写法。</span></section>
 <div class="evo-grid"><section class="evo-card"><h2>评测运行</h2><div id="runList" class="evo-list" aria-live="polite">正在读取……</div></section>
 <section class="evo-card"><h2 id="detailTitle">候选与审计</h2><div id="detail" class="meta">选择左侧运行查看候选。</div></section></div>
 </main><script src="/static/motion.js"></script><script src="/static/app.js"></script>
-<script>App.mount(({ $, api, header, sessionReady, toast }) => {
+<script src="/static/continuous-evolution.js"></script>
+<script>App.mount(({ $, api, header, sessionReady, toast, poll }) => {
 header("/admin"); let current = null;
+if(globalThis.EvolutionLoop) EvolutionLoop.setup({$,api,header,sessionReady,toast,poll});
 const escText = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => Number(n || 0).toFixed(2);
 async function loadRuns(){
