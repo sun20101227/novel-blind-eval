@@ -1,0 +1,119 @@
+import json
+import threading
+import unittest
+from unittest.mock import patch
+
+import test_human_ai as fixture
+from novel_blind_eval import auth, db, llm, models, config
+from novel_blind_eval import human_ai_inventory as inventory, human_ai_tasks as tasks
+
+
+class InventoryTest(unittest.TestCase):
+    setUp = fixture.HumanAITest.setUp
+    storage = fixture.HumanAITest.storage
+    reader = fixture.HumanAITest.reader
+
+    def plan(self, owners=None, **kw):
+        with db.connect() as c:
+            return inventory.save(c, dict(enabled=True, owners=owners or [self.client.pid], interval_seconds=1, **kw))
+
+    def tick(self):
+        with db.connect() as c:
+            db.set_meta(c, 'human_ai_inventory_next', '0')
+        return inventory.tick()
+
+    def row(self, owner=None):
+        with db.read() as c:
+            return dict(c.execute('SELECT * FROM human_ai_tasks WHERE owner=? ORDER BY created_at DESC,id DESC LIMIT 1', (owner or self.client.pid,)).fetchone())
+
+    def test_default_off_explicit_targets_and_round_robin_without_browser(self):
+        self.assertFalse(self.tick())
+        second = self.reader()
+        self.plan([self.client.pid, second.pid], max_pending=1)
+        self.assertTrue(self.tick())
+        first = self.row()
+        self.assertFalse(self.tick())
+        with patch.object(llm, 'chat', side_effect=[fixture.PROMPT, fixture.DRAFT]) as chat:
+            tasks.process(first['id'])
+            self.assertEqual(self.row()['status'], 'ready')
+            self.assertFalse(self.tick())
+            self.assertEqual(chat.call_count, 2)
+        # No browser POST was needed to prepare this stock. Only claiming makes room.
+        code, result = self.client.call('POST', '/api/human-ai', {'request_key': 'stock'})
+        self.assertEqual(code, 200, result)
+        self.assertTrue(self.tick())
+        self.assertEqual(self.row(second.pid)['status'], 'queued')
+        with db.read() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0], 1)
+
+    def test_remove_target_while_waiting_slot_prevents_send(self):
+        second = self.reader()
+        self.plan(); self.tick(); tid = self.row()['id']
+        entered, sent = threading.Event(), []
+        def chat(*a, **kw):
+            entered.set()
+            with models.slot():
+                sent.append(True)
+                return fixture.PROMPT
+        with patch.object(config, 'LLM_CONCURRENCY', 1), patch.object(llm, 'chat', side_effect=chat):
+            with models.slot():
+                thread = threading.Thread(target=tasks.process, args=(tid,)); thread.start()
+                try:
+                    self.assertTrue(entered.wait(3))
+                    self.plan([second.pid])
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive())
+                finally:
+                    thread.join(3)
+        self.assertFalse(sent)
+        self.assertEqual(self.row()['status'], 'cancelled')
+
+    def test_reader_cancellation_suspends_automatic_refill(self):
+        self.plan(); self.tick(); tid = self.row()['id']
+        tasks.control(self.client.pid, tid, 'cancel')
+        self.assertFalse(self.tick())
+        tasks.control(self.client.pid, tid, 'retry')
+        self.assertEqual(self.row()['status'], 'queued')
+        with db.connect() as c:
+            inventory.save(c, {'enabled': False})
+        self.assertEqual(self.row()['status'], 'cancelled')
+        self.assertFalse(self.tick())
+
+    def test_unknown_results_do_not_refill_or_replay(self):
+        self.plan(); self.tick(); tid = self.row()['id']
+        with patch.object(llm, 'chat', side_effect=TimeoutError()) as chat:
+            tasks.process(tid)
+            for _ in range(3):
+                self.assertFalse(self.tick())
+            self.assertEqual(chat.call_count, 1)
+        self.assertEqual(self.row()['status'], 'uncertain')
+
+    def test_day_budget_retains_extraction_and_resumes_next_utc_day(self):
+        self.plan(daily_calls=1); self.tick(); tid = self.row()['id']
+        with patch.object(llm, 'chat', return_value=fixture.PROMPT) as chat:
+            tasks.process(tid)
+            self.assertEqual(chat.call_count, 1)
+        self.assertEqual(self.row()['status'], 'budget_wait')
+        self.assertFalse(self.tick())
+        with db.connect() as c:
+            c.execute("UPDATE blind_calls SET created_at='2000-01-01'")
+            c.execute("UPDATE human_ai_tasks SET updated_at='2000-01-01'")
+        self.assertTrue(self.tick())
+        with patch.object(llm, 'chat', return_value=fixture.DRAFT) as chat:
+            tasks.process(tid)
+            self.assertEqual(chat.call_count, 1)
+        self.assertEqual(self.row()['status'], 'ready')
+
+    def test_configuration_requires_primary_session_and_csrf(self):
+        path = '/api/admin/human-ai/inventory'
+        self.assertEqual(self.client.call('PUT', path, {'enabled': False})[0], 403)
+        with db.connect() as c:
+            uid = c.execute('SELECT id FROM users WHERE participant_id=?', (self.client.pid,)).fetchone()[0]
+            db.set_meta(c, 'primary_admin_identity', json.dumps([uid, self.client.pid]))
+        self.assertEqual(self.client.call('PUT', path, {'enabled': False}, {'X-CSRF-Token': ''})[0], 403)
+        self.assertEqual(self.client.call('PUT', path, {'enabled': False})[0], 200)
+        self.assertEqual(self.client.call('PUT', path, {'enabled': True, 'owners': ['unregistered']})[0], 400)
+
+
+if __name__ == '__main__':
+    unittest.main()

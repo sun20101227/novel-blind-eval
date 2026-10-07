@@ -6,6 +6,7 @@ globalThis.LongTasks = (()=>{
   const defaults={source_mode:'model',source:'',topic:'',task:'接着前文写下一章，保持人物、因果、伏笔和时间线一致。',profile_id:'',strategy:'rolling_summary',split:'training',turns:3,context_limit:8000,output_tokens:2000,max_calls:8,max_tokens:200000,daily_calls:20,daily_tokens:500000,interval_seconds:3600,max_runs:1,schedule:null};
   const strategies=[['full','完整上下文'],['tail','保留末段'],['rolling_summary','滚动摘录摘要'],['hierarchical','分层压缩'],['character_memory','人物记忆'],['event_memory','事件记忆'],['retrieval','相关片段检索']];
   const date=value=>value?new Date(typeof value==='number'?value*1000:value).toLocaleString():'尚无';
+  strategies.push(['model_summary','模型摘要（计费）'],['model_character_memory','模型人物记忆（计费）'],['model_event_memory','模型事件记忆（计费）']);
   function present(row){
     const s=row.spec||{},p=row.progress||{},schedule=s.schedule;
     const active=row.status==='running'||Boolean(p.run_id&&p.completed_turns<p.turns);
@@ -45,13 +46,26 @@ globalThis.LongTasks = (()=>{
       {key:'end',label:'窗口结束（可跨午夜）',type:'time',required:true},
       {key:'utc_offset',label:'UTC 时差（小时）',type:'number',min:-12,max:14,step:0.25,required:true},
       {key:'weekdays',label:'每周执行日',help:'0–6 对应周一至周日，逗号分隔。',required:true}
-    ];return definitions.map(f=>({...f,value:values[f.key]}));
+    ];
+    Object.assign(values,{review_enabled:s.review_policy?.enabled?'yes':'no',review_strategy:s.review_policy?.strategy||'full',review_scope:s.review_policy?.scope||'both',minimum_readers:s.review_policy?.minimum_readers||3,max_pending:s.review_policy?.max_pending||2,memory_profile_id:s.memory_profile_id||'',memory_output_tokens:s.memory_output_tokens||1000});
+    definitions.push({key:'memory_profile_id',label:'模型记忆使用的模型',type:'select',options:modelOptions},
+      {key:'memory_output_tokens',label:'每次记忆输出 token 上限',type:'number',min:100,max:4000,required:true},
+      {key:'review_enabled',label:'自动生成对照并送评',type:'select',options:[['no','关闭，只生成当前策略'],['yes','启用，另生成一条对照并匿名送评']]},
+      {key:'review_strategy',label:'对照上下文策略',type:'select',options:strategies},
+      {key:'review_scope',label:'真人评测范围',type:'select',options:[['both','逐章及整体'],['chapter','逐章'],['overall','整体']]},
+      {key:'minimum_readers',label:'独立读者门槛',type:'number',min:1,max:100,required:true},
+      {key:'max_pending',label:'本计划最多待评对照组',type:'number',min:1,max:8,required:true,help:'达到上限后停止新对照；完成评测并关闭旧对照后可恢复。预算包含两条故事线、记忆提炼和选题。'});
+    return definitions.map(f=>({...f,value:values[f.key]}));
   }
   function payload(values,row,enabled){
     const s=Object.fromEntries(Object.entries(defaults).map(([key,value])=>[key,row?.spec?.[key]??value]));
     for(const key of Object.keys(defaults))if(key in values)s[key]=values[key];
     s.source=s.source_mode==='manual'?s.source:'';
     s.topic=s.source_mode==='model'?s.topic:'';
+    s.memory_profile_id=values.memory_profile_id||null;
+    s.memory_output_tokens=Number(values.memory_output_tokens||1000);
+    s.review_policy=values.review_enabled==='yes'?{enabled:true,strategy:values.review_strategy,scope:values.review_scope,minimum_readers:Number(values.minimum_readers),max_pending:Number(values.max_pending)}:null;
+    if(s.review_policy?.strategy===s.strategy)throw new Error('对照策略须与当前策略不同');
     s.schedule=values.schedule_type==='window'?{start:values.start,end:values.end,utc_offset:Math.round(Number(values.utc_offset)*60),weekdays:String(values.weekdays).split(/[,，\s]+/).filter(Boolean).map(Number)}:null;
     if(s.schedule&&(!s.schedule.weekdays.length||s.schedule.weekdays.some(x=>!Number.isInteger(x)||x<0||x>6)))throw new Error('每周执行日须使用 0–6，逗号分隔。');
     return {name:values.name.trim(),enabled,spec:s};
@@ -60,7 +74,7 @@ globalThis.LongTasks = (()=>{
     const host=ctx.$('[data-long-tasks]');if(!host)return;
     let key='',keyBody='',limits=null;
     const adapter={selector:'[data-long-tasks]',title:'长篇自动任务',description:'每个具名任务独立设置来源、模型、计划与预算。服务器持续运行，达到授权轮数或预算后停止。',
-      notice:'保存为停用不会启动模型。启用后可能立即调用付费模型；所有长篇任务还受共享每日预算限制，按 UTC 换日。无可用书库素材时等待处理，不切换来源。结果不自动送评或成为正式写法。',
+      notice:'保存为停用不会启动模型。启用后可能立即调用付费模型，按 UTC 换日。选择自动送评将生成同源对照，预算包含两条故事线及记忆提炼；无可用来源时等待处理。真人新票与诊断指标分开，结果不会自动成为正式写法。',
       enableWarning:'启用后服务器可能立即调用收费模型，并按计划运行至轮数或预算上限。确认已核对来源、模型和预算？',present,
       async load(api){const r=await api(root);limits=r.limits;return r.tasks;},
       async fields(row,api){key='';keyBody='';const r=await api('/api/admin/model-groups');return fields(row,r.profiles||[]);},

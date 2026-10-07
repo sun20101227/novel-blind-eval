@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import auth, config, db, experiments, generation_control, llm, models, textutil
 
@@ -196,7 +196,13 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
                   (call_id, case_id, stage, attempt, encode(snap), encode(messages), max_tokens, db.now()))
     llm._usage.last_result = {}
     try:
-        raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
+        with db.read() as c:
+            owner = c.execute('SELECT owner FROM blind_cases WHERE id=?', (case_id,)).fetchone()[0]
+        from .arena_governance import request_scope
+        scope = request_scope(subsystem='human_ai', task_id=task, operation_id=case_id + ':' + stage,
+            owner_id=owner, priority='background', check=lambda: human_ai_tasks.check(task)) if task else nullcontext()
+        with scope:
+            raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
     except Exception as exc:
         unknown = getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
         with db.write(), db.connect() as c:

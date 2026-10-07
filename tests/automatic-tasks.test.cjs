@@ -68,3 +68,15 @@ test('both pages share one lifecycle and ordinary plans retain an explicit add e
   const script=fs.readFileSync(path.join(__dirname,'../static/long-tasks.js'),'utf8');
   assert.doesNotMatch(script,/App\.mount\(/);
 });
+test('model memory and automatic reader review survive editing with bounded policy',async()=>{
+  const f=fixture();
+  const spec={...values,strategy:'model_summary',memory_profile_id:'memory-model',memory_output_tokens:500,review_policy:{enabled:true,strategy:'full',scope:'both',minimum_readers:4,max_pending:2}};
+  const fields=await f.adapter.fields({name:'模型记忆',spec},async()=>({profiles:[{id:'memory-model',name:'摘要模型'}]}));
+  const edited=Object.fromEntries(fields.map(x=>[x.key,x.value]));
+  const body=f.view.payload(edited,{spec},true);
+  assert.equal(body.spec.memory_profile_id,'memory-model');
+  assert.equal(body.spec.memory_output_tokens,500);
+  assert.equal(JSON.stringify(body.spec.review_policy),JSON.stringify(spec.review_policy));
+  assert.throws(()=>f.view.payload({...edited,review_strategy:'model_summary'},null,true),/策略/);
+  assert.equal(f.view.payload({...edited,review_enabled:'no'},null,true).spec.review_policy,null);
+});

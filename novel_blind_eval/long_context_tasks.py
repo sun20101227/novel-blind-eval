@@ -65,7 +65,7 @@ def validate(c, data):
     require(isinstance(data, dict), 'spec 必须为对象')
     allowed = {'source_mode', 'source', 'topic', 'task', 'profile_id', 'strategy', 'split', 'turns',
                'context_limit', 'output_tokens', 'max_calls', 'max_tokens', 'daily_calls', 'daily_tokens',
-               'interval_seconds', 'max_runs', 'schedule'}
+               'interval_seconds', 'max_runs', 'schedule', 'review_policy', 'memory_output_tokens', 'memory_profile_id'}
     require(not set(data) - allowed, '任务包含未知配置字段')
     mode = data.get('source_mode', 'model')
     require(mode in ('manual', 'public_library', 'model'), '来源模式不正确')
@@ -76,9 +76,21 @@ def validate(c, data):
     payload.setdefault('output_tokens', 2000)
     payload.setdefault('split', 'training')
     req = lc._request(dict(payload, source=data.get('source') if mode == 'manual' else '等待自动选择题材。', model_snapshot=snap))
+    memory_snap = blind_protocol.profile_snapshot(c, data['memory_profile_id']) if data.get('memory_profile_id') else snap
+    spec_memory = lc._request(dict(req, memory_model_snapshot=memory_snap, memory_output_tokens=data.get('memory_output_tokens', 1000)))
     spec = {k: req[k] for k in payload}
     spec.update(source_mode=mode, source=req['source'] if mode == 'manual' else '', topic=topic,
-                profile_id=data.get('profile_id'), model_snapshot=snap)
+                profile_id=data.get('profile_id'), model_snapshot=snap,
+                memory_profile_id=data.get('memory_profile_id'), memory_model_snapshot=memory_snap,
+                memory_output_tokens=spec_memory['memory_output_tokens'])
+    policy = data.get('review_policy')
+    if policy is not None:
+        require(isinstance(policy, dict) and set(policy) == {'enabled','strategy','scope','minimum_readers','max_pending'}, 'review_policy 字段不正确')
+        require(type(policy['enabled']) is bool and policy['strategy'] in lc.ALL_STRATEGIES and policy['strategy'] != req['strategy'], '对照策略须不同')
+        require(policy['scope'] in ('chapter','overall','both'), '送评范围不正确')
+        integer(policy['minimum_readers'], 1, 100, 'minimum_readers')
+        integer(policy['max_pending'], 1, 8, 'max_pending')
+    spec['review_policy'] = policy
     # Persist defaults too: later server configuration cannot change a paid run.
     for key in ('task', 'strategy', 'split', 'turns', 'context_limit', 'output_tokens', 'max_calls', 'max_tokens'):
         spec[key] = req[key]
@@ -108,6 +120,17 @@ def get(c, sid):
         runs=c.execute('SELECT COUNT(*) FROM long_context_task_runs WHERE task_id=?', (sid,)).fetchone()[0])
     count, tokens = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE run_id IN (SELECT run_id FROM long_context_task_runs WHERE task_id=?)', (sid,)).fetchone()
     out['progress'].update(calls=count, reserved_tokens=tokens)
+    links = c.execute('SELECT review_id,preparation_run FROM long_context_task_reviews WHERE task_id=?', (sid,)).fetchall()
+    if links:
+        from . import long_context_supply
+        out['reviews'] = [long_context_supply.evidence(c, link['review_id']) for link in links]
+        run_ids = [r for review in out['reviews'] for r in review['run_ids']]
+        marks = ','.join('?' * len(run_ids))
+        extra = c.execute(f'SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE run_id IN ({marks})', run_ids).fetchone()
+        out['progress']['calls'] += extra[0]; out['progress']['reserved_tokens'] += extra[1]
+        current = next((r for link,r in zip(links,out['reviews']) if link['preparation_run'] == out['current_run']), None)
+        if current:
+            out['progress']['completed_turns'] = min(c.execute("SELECT COUNT(*) FROM long_context_steps WHERE run_id=? AND status='succeeded'", (r,)).fetchone()[0] for r in current['run_ids'])
     return out
 
 
@@ -174,6 +197,10 @@ def handle(c, method, parts, body):
             require(isinstance(body, dict) and not set(body) - {'acknowledge_uncertain'}, '重试字段不正确')
             require(sid not in _active and old['status'] != 'archived', '任务正在执行或已归档', 409)
             if old['current_run']:
+                link = c.execute('SELECT review_id FROM long_context_task_reviews WHERE preparation_run=?', (old['current_run'],)).fetchone()
+                if link:
+                    from . import long_context_supply
+                    long_context_supply.action(c, link[0], 'resume', body.get('acknowledge_uncertain') is True)
                 lc.retry(c, old['current_run'], body.get('acknowledge_uncertain') is True)
             with db.tx(c):
                 c.execute("UPDATE long_context_calls SET status='acknowledged',acknowledged_at=? WHERE run_id=? AND status='rejected'", (db.now(), old['current_run']))
@@ -186,7 +213,11 @@ def handle(c, method, parts, body):
 def check_request(run_id, c=None):
     if c is None:
         with db.read() as conn:
-            return check_request(run_id, conn)
+            result = check_request(run_id, conn)
+        from . import long_context_supply
+        long_context_supply.check_remote_run(run_id)
+        with db.read() as conn:
+            return check_request(run_id, conn)  # Cancellation during the remote read also blocks sending.
     row = c.execute('SELECT t.*,r.revision run_revision FROM long_context_tasks t JOIN long_context_task_runs r ON t.id=r.task_id WHERE r.run_id=?', (run_id,)).fetchone()
     if row is None:
         from . import long_context_supply
@@ -211,7 +242,7 @@ def reserve_check(c, run_id, tokens):
         return
     row, spec = checked
     day = db.now()[:10]
-    own = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE created_at>=? AND run_id IN (SELECT run_id FROM long_context_task_runs WHERE task_id=?)', (day, row['id'])).fetchone()
+    own = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE created_at>=? AND run_id IN (SELECT run_id FROM long_context_task_runs WHERE task_id=? UNION SELECT baseline_run FROM long_context_reviews WHERE id IN (SELECT review_id FROM long_context_task_reviews WHERE task_id=?) UNION SELECT candidate_run FROM long_context_reviews WHERE id IN (SELECT review_id FROM long_context_task_reviews WHERE task_id=?))', (day, row['id'], row['id'], row['id'])).fetchone()
     shared = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE created_at>=?', (day,)).fetchone()
     # Include existing automation and writing calls; never get a fresh allowance by making a new task.
     other_calls = sum(c.execute(f'SELECT COUNT(*) FROM {table} WHERE created_at>=?', (day,)).fetchone()[0] for table in ('automation_calls', 'model_calls'))
@@ -223,15 +254,18 @@ def reserve_check(c, run_id, tokens):
 
 
 def safe_source(c, source, split, evidence=None):
+    evidence = evidence or {}
     if split == 'training':
         from . import experiments, evolution
         from .evolution_feedback import holdout_material, intersects_holdout
         require(not intersects_holdout(holdout_material(c), lc._digest(source), source), '素材与封存留出内容重合', 409)
-        evidence = evidence or {}
+        references = {text for row in c.execute("SELECT request FROM long_context_runs WHERE COALESCE(json_extract(request,'$.split'),'evaluation')!='training'") for text in json.loads(row[0]).get('reference_chapters', [])}
+        require(not intersects_holdout(({lc._digest(x) for x in references}, references), lc._digest(source), source), '素材与留出共同历史重合', 409)
         require(not set(evidence.get('book_keys', [])) & (experiments.heldout_books(c) | evolution.holdout_books(c)), '来源书籍已经封存', 409)
-        for row in c.execute("SELECT request FROM long_context_runs WHERE COALESCE(json_extract(request,'$.split'),'evaluation')!='training'"):
-            sealed = json.loads(row[0]).get('source_evidence', {})
-            require(not any(evidence.get(k) and evidence[k] == sealed.get(k) for k in ('file_id', 'source_hash')), '来源书籍已用于独立评测', 409)
+    for row in c.execute("SELECT request FROM long_context_runs WHERE COALESCE(json_extract(request,'$.split'),'evaluation')!=?", (split,)):
+        sealed = json.loads(row[0]).get('source_evidence', {})
+        require(not any(evidence.get(k) and evidence[k] == sealed.get(k) for k in ('file_id', 'text_id', 'source_hash'))
+                and not set(evidence.get('book_keys', [])) & set(sealed.get('book_keys', [])), '来源书籍不能跨训练与评测用途', 409)
     for r in c.execute('SELECT request FROM long_context_runs WHERE source_digest=?', (lc._digest(source),)):
         require(json.loads(r[0]).get('split', 'evaluation') == split, '同源文本不能跨训练与评测用途', 409)
 
@@ -322,6 +356,9 @@ def process(sid):
         finally:
             control.local.__dict__.clear()
             control.local.__dict__.update(previous)
+    elif (task['spec'].get('review_policy') or {}).get('enabled'):
+        from . import long_context_supply
+        long_context_supply.automatic(rid)
     else:
         lc.run(rid, step_limit=1)
     with db.write(), db.connect() as c:
@@ -360,7 +397,7 @@ def tick():
         control.guard()
         with db.read() as c:
             rows = c.execute("SELECT id,spec,last_served FROM long_context_tasks WHERE enabled=1 AND status IN ('waiting','running','budget_wait') AND next_due<=? ORDER BY last_served,id", (time.time(),)).fetchall()
-            review = c.execute("SELECT id,last_served FROM long_context_reviews WHERE enabled=1 AND status='queued' ORDER BY last_served,id LIMIT 1").fetchone()
+            review = c.execute("SELECT id,last_served FROM long_context_reviews WHERE enabled=1 AND status='queued' AND id NOT IN (SELECT review_id FROM long_context_task_reviews) ORDER BY last_served,id LIMIT 1").fetchone()
         sid = next((r['id'] for r in rows if not json.loads(r['spec'])['schedule'] or schedules.current_window(json.loads(r['spec'])['schedule'])), None)
         if review and (sid is None or review['last_served'] <= next(r['last_served'] for r in rows if r['id'] == sid)):
             from . import long_context_supply

@@ -1,6 +1,6 @@
 # 人工 AI 对战准备任务
 
-进入「人工片段 vs AI」会为当前账号预热一场对战：从合格公共真人书库随机选取未读片段，服务端提炼隐藏剧情提示，再结合预置生成提示词生成对照。点击开始领取已准备的两篇正文，成功领取后补充一场。后台准备可能产生模型费用；不是全站无人访问时持续生成。
+进入「人工片段 vs AI」会为当前账号预热一场对战：从合格公共真人书库随机选取未读片段，服务端提炼隐藏剧情提示，再结合预置生成提示词生成对照。点击开始领取已准备的两篇正文，成功领取后补充一场。后台准备可能产生模型费用。主管理员还可显式启用[服务端库存计划](HUMAN_AI_INVENTORY.md)，在无人浏览时为指定账号有界补充库存；默认关闭。
 
 ## 接口
 
@@ -15,7 +15,7 @@
 | `POST /api/human-ai/tasks/<id>/retry`，`{}` | 显式恢复失败/取消任务，复用已确认提炼与生成结果，不重置预算 |
 | `POST /api/admin/human-ai/tasks/<id>/retry`，`{"acknowledge_uncertain":true}` | 仅主管理员有效会话可确认未知计费结果并恢复；普通管理员、管理令牌不行 |
 
-`task` 字段：`id`、`kind:"human_ai"`、`status`、`stage`、`error`、`error_code`、`retryable`、`needs_ack`、`claimable`、`cancellable`、`updated_at`。状态为 queued / running / ready / claimed / failed / uncertain / cancelled；阶段包括 selecting / extracting / generating。失败响应保留阶段，仅返回受控原因和日志编号。202 的 `queued` 表示未领取，不代表失败任务仍会自动执行。
+`task` 字段：`id`、`kind:"human_ai"`、`status`、`stage`、`error`、`error_code`、`retryable`、`needs_ack`、`claimable`、`cancellable`、`updated_at`。状态为 queued / running / ready / claimed / failed / uncertain / cancelled / budget_wait；阶段包括 selecting / extracting / generating。库存计划预算或时间窗口等待使用 budget_wait，保留已确认提炼。失败响应保留阶段，仅返回受控原因和日志编号。202 的 `queued` 表示未领取，不代表失败任务仍会自动执行。
 
 前端每两秒单飞查询活动任务，准备完成后沿用原 key 自动领取。失败显示恢复按钮；未知结果提示主管理员核对。取消、切换模式和迟到响应不会触发重复领取。旧同步接口留下的 case / battle 也沿用原 key，可确认结果不会再次调用模型。
 

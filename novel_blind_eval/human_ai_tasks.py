@@ -33,8 +33,8 @@ def public(row):
     status = value['status']
     return dict(id=value['id'], kind='human_ai', status=status, stage=value['stage'],
                 error=value['error'], error_code=value['error_code'],
-                retryable=status in ('failed', 'cancelled'), needs_ack=status == 'uncertain',
-                claimable=status in ('ready', 'claimed'), cancellable=status in ('queued', 'running', 'ready'),
+                retryable=status in ('failed', 'cancelled', 'budget_wait'), needs_ack=status == 'uncertain',
+                claimable=status in ('ready', 'claimed'), cancellable=status in ('queued', 'running', 'ready', 'budget_wait'),
                 updated_at=value['updated_at'])
 
 
@@ -49,7 +49,7 @@ def status(c, owner, task_id):
 
 
 def enqueue(c, owner, target):
-    row = c.execute("SELECT * FROM human_ai_tasks WHERE owner=? AND status IN ('queued','running','ready','failed','uncertain') ORDER BY created_at,id LIMIT 1", (owner,)).fetchone()
+    row = c.execute("SELECT * FROM human_ai_tasks WHERE owner=? AND status IN ('queued','running','ready','failed','uncertain','budget_wait') ORDER BY created_at,id LIMIT 1", (owner,)).fetchone()
     if row:
         return row
     # Carry pre-queue cases forward too: a new key cannot bypass an unknown bill.
@@ -110,7 +110,8 @@ def request(owner, target, request_key=None):
                 with db.write(), db.connect() as c:
                     c.execute("UPDATE human_ai_tasks SET status='claimed',stage='claimed',updated_at=? WHERE id=?", (db.now(), row['id']))
                     try:
-                        enqueue(c, owner, target)
+                        if not c.execute('SELECT 1 FROM human_ai_inventory_tasks WHERE task_id=?', (row['id'],)).fetchone():
+                            enqueue(c, owner, target)
                     except auth.AuthError:
                         pass  # A claimed battle remains usable when refill quota is exhausted.
                 kick()
@@ -126,6 +127,12 @@ def validate_source(c, task):
     blind.require(case, '原文记录不可用，请联系管理员', 409)
     source = case['source_ref']
     blind.require(experiments.book_key(source) not in experiments.heldout_books(c), '原文已转为留出用途，准备已停止', 409)
+    from .long_context_tasks import safe_source, Error
+    try:
+        safe_source(c, case['fragment'], 'training', dict(file_id=case['source_file_id'], text_id=case['source_id'],
+                    source_hash=case['source_hash'], book_keys=[experiments.book_key(source)]))
+    except Error as exc:
+        raise auth.AuthError('原文与留出用途冲突，准备已停止：' + str(exc), 409) from exc
     from . import evolution_feedback
     blind.require(not evolution_feedback.intersects_holdout(evolution_feedback.holdout_material(c), case['source_hash'], case['fragment']),
                   '原文已转为留出用途，准备已停止', 409)
@@ -148,7 +155,7 @@ def validate_remote(task):
             cloud.store.end_task()
 
 
-def check(task_id):
+def check(task_id, *, remote=True):
     with db.read() as c:
         row = c.execute('SELECT * FROM human_ai_tasks WHERE id=?', (task_id,)).fetchone()
         if not row or row['status'] != 'running':
@@ -156,6 +163,11 @@ def check(task_id):
         if time.time() - row['started'] > STAGE_SECONDS:
             raise generation_control.Paused('等待模型超时，请稍后恢复')
         validate_source(c, row)
+        from . import human_ai_inventory
+        human_ai_inventory.check(c, row)
+    if remote:
+        validate_remote(row)
+        check(task_id, remote=False)
 
 
 def phase(task_id, stage):
@@ -168,6 +180,8 @@ def phase(task_id, stage):
 def check_budget(c, task_id, messages, max_tokens):
     row = get(c, '', task_id, admin=True)
     blind.require(row['status'] == 'running', '准备任务已取消', 409)
+    from . import human_ai_inventory
+    human_ai_inventory.check_budget(c, row, messages, max_tokens)
     used = c.execute("SELECT COUNT(*),COALESCE(SUM(length(CAST(b.messages AS BLOB))+b.max_tokens),0) FROM blind_calls b JOIN human_ai_tasks t ON t.case_id=b.case_id WHERE b.created_at>=?", (db.now()[:10],)).fetchone()
     reservation = len(blind.encode(messages).encode()) + max_tokens
     blind.require(used[0] < DAILY_CALLS and used[1] + reservation <= DAILY_TOKENS, '今日准备调用预算已用完', 409)
@@ -185,15 +199,18 @@ def control(owner, task_id, action, *, acknowledge=False, admin=False):
             unknown = c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND status IN ('sending','uncertain')", (row['case_id'],)).fetchone()
             state = 'uncertain' if unknown else 'cancelled'
             c.execute("UPDATE human_ai_tasks SET status=?,stage='cancelled',updated_at=? WHERE id=?", (state, db.now(), task_id))
+            if c.execute('SELECT 1 FROM human_ai_inventory_tasks WHERE task_id=?', (task_id,)).fetchone():
+                db.set_meta(c, 'human_ai_inventory_optout:' + row['owner'], '1')
         else:
-            blind.require(row['status'] in ('failed', 'uncertain', 'cancelled'), '此任务无需恢复', 409)
-            blind.require(not c.execute("SELECT 1 FROM human_ai_tasks WHERE owner=? AND id!=? AND status IN ('queued','running','ready','failed','uncertain')", (row['owner'], task_id)).fetchone(), '已有另一份准备任务，请先处理它', 409)
+            blind.require(row['status'] in ('failed', 'uncertain', 'cancelled','budget_wait'), '此任务无需恢复', 409)
+            blind.require(not c.execute("SELECT 1 FROM human_ai_tasks WHERE owner=? AND id!=? AND status IN ('queued','running','ready','failed','uncertain','budget_wait')", (row['owner'], task_id)).fetchone(), '已有另一份准备任务，请先处理它', 409)
             blind.require(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0] < MAX_PENDING, '准备队列已满，请稍后重试', 429)
             unknown = c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND status IN ('sending','uncertain')", (row['case_id'],)).fetchone()
             blind.require(not unknown or (admin and acknowledge is True), '上次调用结果未知，需要管理员核对并确认可能重复计费', 409)
             if unknown:
                 c.execute("UPDATE blind_calls SET status='acknowledged' WHERE case_id=? AND status IN ('sending','uncertain')", (row['case_id'],))
             c.execute("UPDATE human_ai_tasks SET status='queued',stage='queued',error='',error_code='',updated_at=? WHERE id=?", (db.now(), task_id))
+            db.set_meta(c, 'human_ai_inventory_optout:' + row['owner'], '0')
     kick()
     with db.read() as c:
         return status(c, row['owner'], task_id)
@@ -201,13 +218,14 @@ def control(owner, task_id, action, *, acknowledge=False, admin=False):
 
 def fail(task_id, exc):
     from . import logs
+    from .human_ai_inventory import BudgetWait
     number = logs.event('human_ai.prepare', error=exc)
     with db.write(), db.connect() as c:
         row = get(c, '', task_id, admin=True)
         case = row['case_id'] or c.execute('SELECT id FROM blind_cases WHERE owner=? AND request_key=?', (row['owner'], 'pool:' + task_id)).fetchone()
         cid = case[0] if case and not isinstance(case, str) else case
         uncertain = c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND status IN ('sending','uncertain')", (cid or '',)).fetchone()
-        state = 'uncertain' if uncertain else 'cancelled' if row['stage'] == 'cancelled' else 'failed'
+        state = 'uncertain' if uncertain else 'cancelled' if row['stage'] == 'cancelled' else 'budget_wait' if isinstance(exc, BudgetWait) else 'failed'
         reason = '上次模型结果未知；请管理员核对后确认恢复，系统不会自动重发。' if uncertain else (str(exc) if isinstance(exc, (auth.AuthError, generation_control.Paused)) else '准备失败，请稍后重试；若持续失败请联系管理员。')
         c.execute("UPDATE human_ai_tasks SET status=?,case_id=?,error=?,error_code=?,updated_at=? WHERE id=? AND status NOT IN ('cancelled','claimed')", (state, cid or '', reason, number, db.now(), task_id))
 
@@ -256,6 +274,8 @@ def process(task_id):
 def tick():
     if runtime.paused():
         return False
+    from . import human_ai_inventory
+    human_ai_inventory.tick()
     with _worker_lock:
         if _live:
             return False

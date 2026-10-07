@@ -33,7 +33,7 @@ class LongContextScoreDashboardTest(unittest.TestCase):
         with db.connect() as c:
             out = long_context_arena.dashboard(c)
         self.assertTrue(out['redacted'])
-        self.assertEqual([x['strategy'] for x in out['strategies']], list(long_context_arena.STRATEGIES))
+        self.assertEqual([x['strategy'] for x in out['strategies']], list(long_context_arena.ALL_STRATEGIES))
         tail = next(x for x in out['strategies'] if x['strategy'] == 'tail')
         self.assertEqual(tail['logic']['causality'], 4)
         self.assertEqual(tail['consistency']['continuity_rate'], 1)

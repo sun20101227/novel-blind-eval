@@ -23,7 +23,7 @@ from .runtime import BoundedHTTPServer, Busy
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+PAGES = {"/human-ai-inventory": "human-ai-inventory.html", "/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
@@ -558,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
             readonly = method == "GET" and (
                 (path in PAGES and path not in ("/account", "/login", "/settings")) or path in {
                     "/api/batches", "/api/results", "/api/results/catalog", "/api/arena",
-                    "/api/admin/jobs", "/api/admin/generation-schedules",
+                    "/api/admin/human-ai/inventory", "/api/admin/jobs", "/api/admin/generation-schedules",
                     "/api/admin/workspace", "/api/admin/overview", "/api/admin/texts",
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
@@ -574,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
+                        if name in ("human-ai-inventory.html", "admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -1242,6 +1242,13 @@ class Handler(BaseHTTPRequestHandler):
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts == ['human-ai', 'inventory']:
+            from . import human_ai_inventory
+            if method == 'GET':
+                return human_ai_inventory.status(c)
+            if method == 'PUT':
+                need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
+                return human_ai_inventory.save(c, b)
         if len(parts) == 4 and parts[:2] == ['human-ai', 'tasks'] and parts[3] == 'retry' and method == 'POST':
             need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
             need(set(b) <= {'acknowledge_uncertain'} and b.get('acknowledge_uncertain') is True, '请明确确认可能重复计费')
@@ -1256,7 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
                         from . import blind_protocol
                         payload = dict(b)
                         payload['model_snapshot'] = blind_protocol.snapshot(llm.endpoint())
-                        return long_context_supply.request_review(c, payload)
+                        return Deferred(lambda: long_context_supply.request_external(payload), track=False)
                     if method == 'GET':
                         return dict(reviews=[long_context_supply.evidence(c, r[0]) for r in c.execute('SELECT id FROM long_context_reviews ORDER BY created_at DESC LIMIT 100')])
                 if len(parts) == 3 and method == 'GET':
@@ -1283,6 +1290,9 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
                 return long_context_arena.score(c, int(parts[2]), int(parts[4]), b,
                                                 scorer=self._user['username'] if self._user else 'admin-token')
+            if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'memory' and method == 'GET':
+                from . import long_context_memory
+                return long_context_memory.evidence(c, int(parts[2]), int(parts[4]))
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
             if parts in (['long-context', 'runs'], ['long-context', 'comparisons']) and method == 'POST':
