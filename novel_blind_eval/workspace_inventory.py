@@ -45,13 +45,15 @@ def _human(c, pid):
     return dict(
         tasks=rows(c, 'SELECT status,COUNT(*) AS n FROM human_ai_tasks GROUP BY status'),
         heldout=experiments.heldout_books(c),
-        ready=rows(c, "SELECT DISTINCT t.case_id,t.target,t.owner,b.source_ref,b.source_file_id,"
+        ready=rows(c, "SELECT t.case_id,t.target,t.owner,b.source_ref,b.source_file_id,"
+                   "MAX(EXISTS(SELECT 1 FROM human_ai_inventory_tasks it WHERE it.task_id=t.id)) AS from_plan,"
                    "EXISTS(SELECT 1 FROM texts x JOIN premises p ON p.id=x.premise_id JOIN variants v ON v.id=x.variant_id "
                    "WHERE x.id=b.source_id AND x.active=1 AND x.archived=0 AND p.active=1 AND v.kind='human' "
                    "AND v.status='approved') AS local_live FROM human_ai_tasks t JOIN blind_cases b ON b.id=t.case_id "
                    "WHERE t.status='ready' AND t.owner=b.owner AND EXISTS(SELECT 1 FROM blind_outputs o "
                    "WHERE o.case_id=t.case_id AND o.target=t.target AND length(trim(o.content))>0) "
-                   "AND NOT EXISTS(SELECT 1 FROM blind_battles bb WHERE bb.case_id=t.case_id)"),
+                   "AND NOT EXISTS(SELECT 1 FROM blind_battles bb WHERE bb.case_id=t.case_id) "
+                   "GROUP BY t.case_id,t.target,t.owner"),
         pid=pid)
 
 
@@ -112,7 +114,9 @@ def human(data, signed_in):
     mine = [r for r in data['ready'] if r['owner'] == data['pid']]
     candidates = [r for r in mine if experiments.book_key(r['source_ref']) not in data['heldout']
                   and (r['source_file_id'] or r['local_live'])]
-    return dict(state='ok', prepared=len(data['ready']), tasks=states(data['tasks']),
+    plan = sum(bool(r['from_plan']) for r in data['ready'])
+    return dict(state='ok', prepared=len(data['ready']), plan_prepared=plan,
+                other_prepared=len(data['ready']) - plan, plan_mode='singleton', tasks=states(data['tasks']),
                 personal=personal(None if candidates else 0, signed_in,
                                   prepared=len(mine) if signed_in else None,
                                   pending_validation=len(candidates) if signed_in else None,

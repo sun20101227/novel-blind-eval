@@ -19,7 +19,7 @@ var WorkspaceInventory = (() => {
       `<p class="inventory-metric"><strong>${number(d.articles)}</strong> 篇可评 AI 文章</p><p>${number(d.possible_pairs)} 种可组成的对战</p><p class="meta">普通公开池；配对可共享文章，不是独立库存。真人对照及实验专用情境不计入。</p>${status(d.tasks,'任务')}${mine(d.personal,'种对战')}`,
       '<a href="/admin">管理文章与写法</a><a href="/">进入普通擂台</a>',loading) +
       card('human_ai','人工 vs AI',data?.human_ai,d=>
-        `<p class="inventory-metric"><strong>${number(d.prepared)}</strong> 场已准备、未领取</p><p class="meta">全站单例库存计划：普通管理员只读，主管理员可配置。库存分别归属于准备账号；领取前仍需复核。“已完成”含已准备和已领取任务。</p>${status(d.tasks,'任务')}${mine(d.personal,'场')}`,
+        `<p class="inventory-metric"><strong>${number(d.prepared)}</strong> 场已准备、未领取</p><p>单例计划 ${number(d.plan_prepared)} 场 · 其他准备 ${number(d.other_prepared)} 场</p><p class="meta">全站总量包含读者预热；库存计划页仅展示该计划。单例计划：普通管理员只读，主管理员可配置。库存分别归属于准备账号，领取前仍需复核。下列任务状态为全站总量，“已完成”含已准备和已领取。</p>${status(d.tasks,'任务')}${mine(d.personal,'场')}`,
         '<a href="/human-ai-inventory#inventoryForm">人工 vs AI 库存计划</a><a href="/">进入擂台选择「人工片段 vs AI」</a>',loading) +
       card('long_form','长篇对照',data?.long_form,d=>
         `<p class="inventory-metric"><strong>${number(d.groups)}</strong> 个实验组</p><p>${number(d.versions)} 个生成版本 · ${number(d.generated_chapters)} 章（各版本累计）</p><p class="meta">${number(d.standalone_versions)} 个独立生成版本 / 准备任务；${number(d.published_groups)} 组已送评。对照版本、章节和历史评分均不折算为书本数。以下统计已保存状态；实时阶段及错误原因请查看长篇任务。</p>${status(d.group_states,'组')}<details><summary>版本存档状态（含独立生成）</summary>${status(d.version_states,'版本')}</details>${d.unknown_versions||d.invalid_publications?'<p class="note warn">部分历史版本或送评记录待核验。</p>':''}${mine(d.personal,'组')}`,

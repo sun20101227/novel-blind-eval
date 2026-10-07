@@ -93,6 +93,8 @@
 
 | codex/workspace-inventory | 对齐 arena 固定 80fb083（替代此前 6ffef3d 依赖）；三类数量功能仍为 7d1139c。本补丁明确长篇卡片是已保存状态，将实时进度/错误/正文/重试引向既有 /jobs#long-tasks 与 arena 组件；人工 AI 保留 /human-ai-inventory#inventoryForm 全站单例，未接入未实现的多计划 API；没有修改 long-tasks.js 或长篇业务后端 | 对齐后 Python 定向 29/29（44.585秒，库存/进度/任务/worker用户链）、Node全量103/103；两页四屏宽/SPA/编辑保护/错误空态和库存入口浏览器复验通过，追加工作台→长篇任务→已保存正文点击及 execution阶段显示（浏览器接口为合成，不称真实worker/线上验收）；无本范围兼容阻塞，未改版本/标签/Release/main | Codex |
 
+| codex/workspace-inventory | 对齐 arena 固定 385ab77（父80fb083）；核心三类数量修复7d1139c、进度入口对齐832b734保持。本补丁拆分人工 AI 全站未领取库存为单例计划 plan_prepared 与其他预热 other_prepared，按实际计划关联去重，不取最近50任务数；入口仍 /human-ai-inventory#inventoryForm 单例，不修改库存页或long-tasks.js，不声称多计划已完成 | Python 定向18/18（16.097秒，含库存/worker链及新增51份库存去重专项）、Node全量106/106；两页四屏宽/SPA/编辑/错误空态/三类入口浏览器通过，追加385ab77只读落点及单计划/提炼模型说明（合成API，不替代真实保存与无人warm全链或生产验收）；无本范围阻塞，待总控发布和线上验收，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

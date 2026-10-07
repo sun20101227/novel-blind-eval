@@ -2,7 +2,7 @@
 const {chromium}=require('playwright'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const states={completed:3,generating:2,failed:1,paused:1,uncertain:1,cancelled:1,unknown:0};
-const inventory={standard:{state:'ok',articles:12,possible_pairs:18,tasks:states,personal:{state:'known',available:3,articles:4}},human_ai:{state:'ok',prepared:7,tasks:states,personal:{state:'needs_validation',available:null,pending_validation:1}},long_form:{state:'ok',groups:3,versions:7,standalone_versions:1,generated_chapters:15,published_groups:2,group_states:{...states,completed:1,generating:1,failed:1,paused:0,uncertain:0,cancelled:0},version_states:states,personal:{state:'needs_validation',available:null,pending_validation:1}}};
+const inventory={standard:{state:'ok',articles:12,possible_pairs:18,tasks:states,personal:{state:'known',available:3,articles:4}},human_ai:{state:'ok',prepared:7,plan_prepared:5,other_prepared:2,tasks:states,personal:{state:'needs_validation',available:null,pending_validation:1}},long_form:{state:'ok',groups:3,versions:7,standalone_versions:1,generated_chapters:15,published_groups:2,group_states:{...states,completed:1,generating:1,failed:1,paused:0,uncertain:0,cancelled:0},version_states:states,personal:{state:'needs_validation',available:null,pending_validation:1}}};
 // Frozen 80fb083 contract: persisted waiting must render execution.running.
 const longTask={id:'contract-task',name:'进度契约测试',enabled:true,status:'waiting',spec:{source_mode:'model',max_runs:1,turns:3,interval_seconds:3600,max_calls:8,max_tokens:200000,daily_calls:20,daily_tokens:500000},progress:{runs:1,run_id:1,completed_turns:1,turns:3,calls:2,reserved_tokens:100},execution:{state:'running',phase:'chapter',current_chapter:2,reason_code:'model_wait',reason:'等待模型结果',action:'保留已确认章节',model_wait_includes_response:true,can_retry:false,requires_acknowledgement:false},error_code:'',last_success_at:'2026-10-07T00:00:00Z',content_url:'/api/admin/long-context/tasks/contract-task/content'};
 (async()=>{
@@ -24,14 +24,14 @@ const longTask={id:'contract-task',name:'进度契约测试',enabled:true,status
       else if(p==='/api/admin/workspace/inventory'){
         inventoryCalls++;
         if(fail)return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'模拟失败'})});
-        data=empty?{standard:{...inventory.standard,articles:0,possible_pairs:0},human_ai:{...inventory.human_ai,prepared:0},long_form:{...inventory.long_form,groups:0,versions:0,generated_chapters:0}}:inventory;
+        data=empty?{standard:{...inventory.standard,articles:0,possible_pairs:0},human_ai:{...inventory.human_ai,prepared:0,plan_prepared:0,other_prepared:0},long_form:{...inventory.long_form,groups:0,versions:0,generated_chapters:0}}:inventory;
       }
       else if(p==='/api/admin/workspace')data={models:1,premises:4,texts:999,configured:true,experiments:[]};
       else if(p==='/api/admin/jobs')data={jobs:[],limits:{}};
       else if(p==='/api/admin/generation-schedules')data={schedules:[],runs:[]};
       else if(p==='/api/admin/long-context/tasks')data={tasks:[longTask],limits:{}};
       else if(p==='/api/admin/long-context/tasks/contract-task/content')data={name:longTask.name,progress:longTask.progress,stories:[{label:'已确认版本',chapters:[{chapter:1,content:'合成的已保存章节，验证工作台入口。'}]}]};
-      else if(p==='/api/admin/human-ai/inventory')data={plan:{enabled:false,owners:[]},accounts:[],inventory:[],usage:{calls:0,reserved_tokens:0}};
+      else if(p==='/api/admin/human-ai/inventory')data={can_edit:false,plan_mode:'singleton',service_state:'disabled',extraction:{model:'合成提炼模型',available:true},plan:{enabled:false,owners:[]},accounts:[],inventory:[],tasks:[],usage:{calls:0,reserved_tokens:0}};
       else if(p==='/api/admin/long-context/reviews')data={reviews:[]};
       else if(p==='/api/admin/long-context/dashboard')data={strategies:[],runs:[]};
       else if(p==='/api/long-context/next')data={done:true};
@@ -80,6 +80,11 @@ const longTask={id:'contract-task',name:'进度契约测试',enabled:true,status
     // Follow actual links and assert target DOM exists (not just a matching URL).
     await page.locator('.inventory-entry a[href="/human-ai-inventory#inventoryForm"]').click();
     await page.locator('#inventoryForm').waitFor();assert.ok(page.url().endsWith('/human-ai-inventory#inventoryForm'));
+    await page.locator('#inventoryPermission').filter({hasText:'只读查看'}).waitFor();
+    assert.equal(await page.locator('#inventoryFields').evaluate(el=>el.disabled),true);
+    assert.equal(await page.locator('#inventoryForm [name="profile_id"]').isDisabled(),true);
+    assert.ok((await page.locator('main').innerText()).includes('不能创建多个独立计划'));
+    assert.ok((await page.locator('#inventoryModels').innerText()).includes('合成提炼模型'));
     await page.goto('http://localhost:18888/workspace');await loaded();
     await page.locator('[data-inventory-card="long_form"] a[href="/long-context"]').click();
     await page.locator('#createComparison').waitFor();

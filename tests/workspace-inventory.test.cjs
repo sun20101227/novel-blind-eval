@@ -13,8 +13,8 @@ test('unknown/error/loading keep three categories and actual inventory managemen
   }
 });
 test('different units, current account uncertainty and singleton permissions remain explicit',()=>{
-  const html=moduleUnderTest().render({standard:{state:'ok',articles:5,possible_pairs:8,personal:{state:'known',available:1,articles:2}},human_ai:{state:'ok',prepared:3,personal:{state:'needs_validation',available:null,pending_validation:1}},long_form:{state:'ok',groups:1,versions:2,generated_chapters:6,standalone_versions:0,published_groups:1,personal:{state:'no_reader'}}});
-  for(const text of ['5</strong> 篇','8 种','3</strong> 场','1</strong> 个实验组','2 个生成版本','6 章（各版本累计）','当前账号可用','待核验','没有读者身份','普通管理员只读','主管理员可配置','全站单例'])assert.ok(html.includes(text),text);
+  const html=moduleUnderTest().render({standard:{state:'ok',articles:5,possible_pairs:8,personal:{state:'known',available:1,articles:2}},human_ai:{state:'ok',prepared:3,plan_prepared:2,other_prepared:1,personal:{state:'needs_validation',available:null,pending_validation:1}},long_form:{state:'ok',groups:1,versions:2,generated_chapters:6,standalone_versions:0,published_groups:1,personal:{state:'no_reader'}}});
+  for(const text of ['5</strong> 篇','8 种','3</strong> 场','1</strong> 个实验组','2 个生成版本','6 章（各版本累计）','当前账号可用','待核验','没有读者身份','普通管理员只读','主管理员可配置','单例计划 2 场','其他准备 1 场'])assert.ok(html.includes(text),text);
   assert.ok(!html.includes('null'));assert.ok(!html.includes('undefined'));assert.ok(!html.includes('新增计划'));
 });
 test('inventory refresh is single flight and never writes after leaving the page',async()=>{

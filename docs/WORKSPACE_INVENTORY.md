@@ -2,7 +2,7 @@
 
 ## 范围与依赖
 
-`/workspace`、`/jobs` 展示同一组统计。功能分支 `codex/workspace-inventory` 基于主线 `5ebe419`，已将 arena 依赖从 `6ffef3d` 对齐到固定 `80fb083`。总控可在 arena 依赖合入后选择本分支的功能提交；本功能不修改长篇后端、长篇任务组件或人工 AI 库存管理页。
+`/workspace`、`/jobs` 展示同一组统计。功能分支 `codex/workspace-inventory` 基于主线 `5ebe419`，已将 arena 依赖从 `6ffef3d` / `80fb083` 对齐到固定 `385ab77b96e65e41a956185dca8d944277ad47ca`。总控可在 arena 依赖合入后选择本分支的功能提交；本功能不修改长篇后端、长篇任务组件或人工 AI 库存管理页。
 
 人工 AI 管理入口是 `/human-ai-inventory#inventoryForm`。这是**全站单例库存计划**，GET 接受管理员鉴权，PUT 由主管理员会话配置。工作台与任务页使用“人工 vs AI 库存计划”名称，注明单例及权限，不提供“新增多个计划”的入口。该页面不是 server-v2.6.8 已有功能，必须随 arena 依赖一起交付。
 
@@ -22,6 +22,8 @@
 
 长篇卡片统计的是已保存版本状态，不推断活动 worker 的阶段。实时进度沿用 [长篇进度契约](LONG_GENERATION_PROGRESS_FIX.md) 和原有 `LongTasks` 组件：`/jobs#long-tasks`、`/long-context#long-tasks` 读取 `execution`、`error_code`、`last_success_at`；“阅读已生成章节”进入 `/long-context?task={id}#task-content`。本功能没有另写逐任务阶段/诊断/重试映射，没有修改 `long-tasks.js`。人工 AI 多计划仍只有 [设计文档](HUMAN_AI_MULTI_PLAN_DESIGN.md)，统计页未调用尚未实现的 plans 接口。
 
+人工 AI 数量与 [385ab77 库存页契约](HUMAN_AI_INVENTORY_UI.md) 对齐：工作台统计全站准备库存，`plan_prepared` 仅统计通过 `human_ai_inventory_tasks` 关联的单例计划库存，`other_prepared` 包含读者预热等其他准备；两者相加为 `prepared`。原文/目标/账号相同的历史重复记录只计一份，任何记录关联计划便归到计划库存。数量不从最近 50 份任务列表推算，亦不把生成中、失败或已领取的任务当作未领取库存。库存页状态表是计划任务原始状态计数；工作台另检查匹配且非空输出、账号及是否已发题，历史不完整数据可能使这两个数字不同。
+
 ## “待核验”不是零
 
 准备成功不保证当前仍可读取。人工 AI 实际领取还会验证云端共享资格、来源及跨模块留出内容；长篇阅读还需验证冻结指纹、计划撤销、来源内容与远端文件。这些规则由各自阅读入口负责，统计接口不发题，也不通过昂贵扫描或网络请求假装确认它们。
@@ -35,7 +37,7 @@
 `GET /api/admin/workspace/inventory` 使用统一管理员鉴权和已确认的 `db.read()` 快照。响应保留 `schema_version=1`、`snapshot_at` 和 `scope=admin_totals_and_session_reader`：
 
 - `standard`: `articles`、`possible_pairs`、任务状态、`personal`。
-- `human_ai`: `prepared`、任务状态、`personal.prepared`、`personal.pending_validation`。
+- `human_ai`: `prepared`、`plan_prepared`、`other_prepared`、`plan_mode=singleton`、任务状态、`personal.prepared`、`personal.pending_validation`。
 - `long_form`: `groups`、`versions`、`standalone_versions`、`generated_chapters`、`published_groups`、组/版本状态、历史异常数量、`personal`。
 - 每类 `state=ok` 或 `unavailable`；`unavailable` 不返回伪造零值。
 
@@ -54,5 +56,7 @@
 验证结果：新增 Python 9/9，工作台/人工 AI/库存/长篇相关回归共 51/51（80.839 秒）；Node 全量 99/99；上述浏览器检查通过。功能提交为 `7d1139c`。
 
 对齐 `80fb083` 后：工作台库存＋长篇进度/任务/真实 worker 用户链定向 Python **29/29**（44.585 秒），Node 全量 **103/103**；两页四屏宽及站内切换浏览器复验通过。新增浏览器检查直接使用 arena 组件读取合成 `execution`（持久 waiting、实时 running，第 2 章/已完成 1/3），并从工作台→长篇任务→管理员已保存正文完成点击；此浏览器验证使用模拟接口，不称真实 worker 或生产验收。无本范围兼容阻塞，未重复实现阶段状态映射。
+
+对齐 `385ab77` 后：库存统计、人工 AI 库存及真实 worker 用户链定向 Python **18/18**（16.097 秒），Node 全量 **106/106**。浏览器两页四屏宽、SPA、编辑保留、错误/空态及三类入口通过；库存页落点验证 `can_edit=false` 只读控件、单计划说明及默认提炼模型显示。该浏览器使用合成 API，未覆盖真实库存页保存和无人 warm 补货全流程，也不是生产验收。库存页源码保持 arena 原样，多独立计划仍未实现。
 
 已实现和本地验收；待总控合并、发布、部署和真实站点验收。未修改版本元数据，未新增发布说明、标签或 Release。

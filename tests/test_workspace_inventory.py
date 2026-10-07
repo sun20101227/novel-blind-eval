@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import test_studio_api as fixture
 from novel_blind_eval import auth, cloud_books, config, db, llm
-from novel_blind_eval import blind_protocol, human_ai_tasks, long_context_arena, long_context_review, long_context_supply
+from novel_blind_eval import blind_protocol, human_ai_tasks, human_ai_inventory, long_context_arena, long_context_review, long_context_supply
 from novel_blind_eval import workspace_inventory as inventory
 
 
@@ -15,7 +15,7 @@ class InventoryTest(unittest.TestCase):
         self.c = sqlite3.connect(':memory:')
         self.c.row_factory = sqlite3.Row
         self.addCleanup(self.c.close)
-        for module in (db, blind_protocol, human_ai_tasks, long_context_arena, long_context_review, long_context_supply):
+        for module in (db, blind_protocol, human_ai_tasks, human_ai_inventory, long_context_arena, long_context_review, long_context_supply):
             self.c.executescript(module.SCHEMA)
         self.c.execute("INSERT INTO premises(id,text,source) VALUES(1,'SYNTHETIC PREMISE','book#1')")
         self.spec = llm.spec(dict(self.c.execute('SELECT * FROM premises').fetchone()))
@@ -111,6 +111,21 @@ class InventoryTest(unittest.TestCase):
         for name in ('standard', 'human_ai', 'long_form'):
             self.assertEqual(data[name]['personal']['state'], 'no_reader')
             self.assertIsNone(data[name]['personal']['available'])
+
+    def test_singleton_inventory_scope_not_recent_fifty_or_reader_warm(self):
+        for i in range(51):
+            tid = 'plan-' + str(i)
+            self.human(tid)
+            self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES(?,1,'now')", (tid,))
+        self.human('warm')
+        # Legacy duplicate task pointing at the same case must not duplicate stock.
+        self.c.execute("INSERT INTO human_ai_tasks SELECT 'duplicate',owner,status,stage,target,case_id,error,error_code,created_at,updated_at,started FROM human_ai_tasks WHERE id='plan-0'")
+        self.human('already-claimed', state='claimed')
+        self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES('already-claimed',1,'now')")
+        data = self.read()['human_ai']
+        self.assertEqual(data['plan_mode'], 'singleton')
+        self.assertEqual((data['prepared'], data['plan_prepared'], data['other_prepared']), (52, 51, 1))
+        self.assertEqual(data['personal']['prepared'], 52)
 
     def test_long_units_two_arms_not_two_books_scores_never_counted(self):
         self.add_run(1); self.add_run(2); self.add_run(3, cid=None, state='running', chapters=1)
