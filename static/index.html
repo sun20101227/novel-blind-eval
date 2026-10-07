@@ -5,16 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>阅读打分 · novel-blind-eval</title>
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/annotations.css">
 <style>
 .readwrap{max-width:52rem; margin:0 auto; padding:1rem 1.25rem 2rem}
 .status{display:flex; gap:1rem; align-items:center; flex-wrap:wrap; margin-bottom:.7rem}
 .sheet{background:var(--sheet); border:1px solid var(--rule); border-radius:4px 4px 0 0; padding:2rem 2.4rem 2.2rem}
 .text{font-family:var(--serif); font-size:1.1rem; line-height:2.05}
 .text p{margin:0 0 1em; text-indent:2em}
-mark.hl{color:inherit; border-radius:2px; cursor:pointer; padding:.1em 0}
-mark.ai{background:var(--bad-bg); box-shadow:inset 0 -2px 0 var(--bad)}
-mark.human{background:var(--good-bg); box-shadow:inset 0 -2px 0 var(--good)}
-mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 .tray{background:var(--sheet); border:1px solid var(--rule); border-top:1px dashed var(--rule); border-radius:0 0 4px 4px; padding:.55rem .8rem; display:grid; gap:.35rem}
 .trow{display:flex; flex-wrap:wrap; gap:.3rem; align-items:center}
 .trow > b{font-size:.78rem; width:2.6em; flex:none}
@@ -27,14 +24,10 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 .scale button.weak[aria-pressed="true"]{background:var(--pick-soft); color:var(--ink)}
 .scale button.mid[aria-pressed="true"]{background:var(--tie); border-color:var(--tie); color:var(--pick-ink)}
 .actions{display:flex; gap:.6rem; justify-content:flex-end; margin-top:1rem; flex-wrap:wrap}
-#pop{position:fixed; z-index:20; width:min(24rem,92vw); background:var(--sheet); border:1px solid var(--rule); border-radius:6px; box-shadow:0 8px 28px rgba(0,0,0,.18); padding:.75rem}
-#pop blockquote{margin:0 0 .5rem; padding-left:.6rem; border-left:3px solid var(--rule); font-family:var(--serif); font-size:.9rem; color:var(--muted); max-height:4.5em; overflow:hidden}
-.kinds{display:grid; grid-template-columns:1fr 1fr; gap:.4rem}
-.kinds button{border:1px solid var(--rule); background:transparent; border-radius:4px; padding:.45rem; cursor:pointer; font-weight:600}
-.kinds button[data-k="human"][aria-pressed="true"]{background:var(--good); border-color:var(--good); color:var(--sheet)}
-.kinds button[data-k="ai"][aria-pressed="true"]{background:var(--bad); border-color:var(--bad); color:var(--sheet)}
-#popChips{display:flex; flex-wrap:wrap; gap:.3rem; margin:.5rem 0}
 .reveal li{margin-bottom:.45rem}
+.reveal details{margin:.3rem 0 .2rem}
+.reveal details summary{font-size:.85rem; color:var(--muted)}
+.reveal .ann-card{margin-top:.4rem}
 .ok{color:var(--good)} .no{color:var(--bad)}
 @media (max-width:720px){
   .sheet{padding:1.5rem 1.1rem}
@@ -83,17 +76,6 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
   </section>
 </main>
 
-<div id="pop" hidden>
-  <blockquote id="popQuote"></blockquote>
-  <div class="kinds"><button data-k="human" aria-pressed="false">✍️ 这里像人写的</button><button data-k="ai" aria-pressed="false">🤖 这里像AI</button></div>
-  <p class="meta" style="margin:.35rem 0 0">两个都可以不选，直接写评语也行</p>
-  <div id="popChips" hidden></div>
-  <textarea id="popNote" rows="3" placeholder="想说什么就写在这里（可不填）"></textarea>
-  <div style="display:flex;gap:.4rem;margin-top:.5rem;align-items:center">
-    <button class="link danger" id="popDel" hidden>删除这条</button><span class="grow"></span>
-    <button class="ghost" id="popCancel">取消</button><button class="solid" id="popSave">保存</button>
-  </div>
-</div>
 
 <dialog id="commentDlg">
   <h2 style="margin-top:0">备注</h2>
@@ -104,7 +86,7 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
 <dialog id="howDlg">
   <h2 style="margin-top:0">怎么判断</h2>
   <p>凭第一感觉就好，不用猜比例。拿不准就选"可能是……"，真分不出来再选"说不准"。</p>
-  <p>选中一句话可以标"像AI"或"像人写的"，也可以只写评语。下面的标签点一下就是给整篇打上。</p>
+  <p>选中一句话，会出现一条小工具条：可以标"像 AI""像人写的"，或者写批注。所有批注都在右边的批注栏里，提交前随时可以修改、删除；每次揭晓答案时还能看到其他读者在这些文章上的批注。下面的标签点一下就是给整篇打上。</p>
   <p>你判断的不是"写得好不好"，而是"像不像真人写的"。人也会写得很烂，AI 也可能写得很顺。</p>
   <p style="text-align:right;margin:0"><button class="solid" id="howOk">知道了</button></p>
 </dialog>
@@ -116,29 +98,18 @@ mark.note{background:var(--note-bg); box-shadow:inset 0 -2px 0 var(--note)}
   <p style="text-align:right;margin:0"><button class="solid" id="revealOk">继续读</button></p>
 </dialog>
 
-<script src="/static/motion.js"></script><script src="/static/app.js"></script>
+<script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/annotations.js"></script>
 <script>App.mount(({ $, api, document, header, sessionReady, setInterval, setTimeout, toast, on, signal }) => {
 
 header("/read");
-let CFG = {good:[], bad:[]}, cur = null, choice = {}, hls = [], tags = {good:[], bad:[]}, shownAt = 0, pop = null, comment = "";
+let CFG = {good:[], bad:[]}, cur = null, choice = {}, tags = {good:[], bad:[]}, shownAt = 0, comment = "";
 let sending = false, loading = false;   // 正在提交 / 正在取下一篇：这期间不能改选、不能重复提交
 
-const paras = t => t.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
-
-function renderText(){
-  const ps = paras(cur.content);
-  $("#text").innerHTML = ps.map((p, pi) => {
-    const mine = hls.filter(h => h.p === pi);
-    const pts = [...new Set([0, p.length, ...mine.flatMap(h => [h.s, h.e])])].sort((a, b) => a - b);
-    let html = "";
-    for(let k = 0; k < pts.length - 1; k++){
-      const a = pts[k], b = pts[k + 1], t = esc(p.slice(a, b));
-      const cov = mine.filter(h => h.s <= a && h.e >= b).pop();
-      html += cov ? `<mark class="hl ${cov.kind}" data-i="${hls.indexOf(cov)}">${t}</mark>` : t;
-    }
-    return `<p data-p="${pi}">${html}</p>`;
-  }).join("");
-}
+// 划线批注：宽屏时批注栏默认展开在右边
+const ann = Annotations.create({
+  sources: [{key: "t", el: $("#text")}], host: $("main").parentElement, slot: $("#reader .status"), on, signal, toast, max: 30, defaultOpen: true,
+  tags: () => ({good: CFG.good, bad: CFG.bad}),
+});
 function renderTray(){
   const row = (cls, label, list) => `<div class="trow ${cls}"><b>${label}</b>` +
     list.map(n => `<button class="chip" data-kind="${cls}" aria-pressed="${tags[cls].includes(n)}">${esc(n)}</button>`).join("") + "</div>";
@@ -156,12 +127,12 @@ async function next(){
   loading = true;
   try{
     const r = await api("/api/next");
-    closePop(); getSelection().removeAllRanges();                 // 上一篇没存的划线不能带到这一篇
+    ann.clear(); getSelection().removeAllRanges();                // 上一篇没存的划线不能带到这一篇
     sending = false;
     if(r.done){ $("#reader").hidden = true; $("#done").hidden = false; App.motion.enter($("#done")); return; }
-    cur = r.text; choice = {}; hls = []; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
+    cur = r.text; choice = {}; tags = {good:[], bad:[]}; comment = ""; shownAt = Date.now();
     $("#reader").hidden = false; $("#done").hidden = true;
-    renderText(); renderTray(); paint(); App.motion.enter($("#text"));
+    ann.load({t: cur.content}); renderTray(); paint(); App.motion.enter($("#text"));
     const me = await api("/api/me");
     $("#progress").textContent = `你已经读了 ${me.judged} 篇` + (r.remaining ? `，还有 ${r.remaining} 篇没读` : "");
     window.scrollTo(0, 0);
@@ -170,11 +141,11 @@ async function next(){
 
 async function submit(){
   if(sending || !cur) return;
-  flushPop();                                                   // 键盘提交不经过 mousedown，还开着的划线先存下来
+  ann.flush();                                                  // 还在编辑的批注先存下来
   sending = true; paint();
   const body = {text_id: cur.id, human: choice.human, read: choice.read, tags, comment,
     seconds: Math.round((Date.now() - shownAt) / 1000),
-    highlights: hls.map(h => ({quote: h.quote, kind: h.kind, tags: h.tags, comment: h.comment}))};
+    highlights: ann.items().map(h => ({quote: h.quote, kind: h.kind, tags: h.tags, comment: h.comment}))};
   let r;
   try{ r = await api("/api/judge", {method: "POST", body}); }
   catch(e){
@@ -190,87 +161,25 @@ function showReveal(items){
   const g = v => ({"-2":"肯定是AI","-1":"可能是AI","0":"说不准","1":"可能是人","2":"肯定是人"})[String(v)];
   $("#revealList").innerHTML = items.map(it => `<li><span class="meta">"${esc(it.start)}……"</span><br>
     你选的是 <b>${g(it.guess)}</b>，其实是 <b>${esc(it.truth)}</b>
-    ${it.right === null ? "" : it.right ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}</li>`).join("");
+    ${it.right === null ? "" : it.right ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}
+    ${it.text_id ? `<details data-tid="${+it.text_id}" hidden><summary></summary><div></div></details>` : ""}</li>`).join("");
+  // 揭晓了才能看其他读者在这几篇上的批注
+  const ids = items.map(i => +i.text_id).filter(Boolean);
+  if(ids.length) api("/api/annotations?texts=" + ids.join(",")).then(o => {
+    for(const d of document.querySelectorAll("#revealList details[data-tid]")){
+      const list = o?.items?.[d.dataset.tid] || [];
+      if(!list.length) continue;
+      d.querySelector("summary").textContent = `其他读者的批注（${list.length}）`;
+      d.querySelector("div").innerHTML = Annotations.othersHTML(list);
+      d.hidden = false;
+    }
+  }).catch(() => {});
   const dec = items.filter(i => i.right !== null), right = dec.filter(i => i.right).length;
   $("#revealSum").textContent = dec.length ? `这一批你判对了 ${right} / ${dec.length} 篇。` : "";
   App.motion.openDialog($("#revealDlg"));
 }
 
-/* ---------- 划线 ---------- */
-function offsetIn(p, node, off){
-  const r = document.createRange(); r.setStart(p, 0); r.setEnd(node, off); return r.toString().length;
-}
-function onSelectEnd(){
-  setTimeout(() => {
-    const sel = getSelection();
-    if(!sel.rangeCount || sel.isCollapsed) return;
-    const rg = sel.getRangeAt(0);
-    const pa = (rg.startContainer.nodeType === 1 ? rg.startContainer : rg.startContainer.parentElement).closest("#text p");
-    if(!pa) return;
-    const pi = +pa.dataset.p, ptext = paras(cur.content)[pi];
-    const s = offsetIn(pa, rg.startContainer, rg.startOffset);
-    const pb = (rg.endContainer.nodeType === 1 ? rg.endContainer : rg.endContainer.parentElement).closest("#text p");
-    const e = pb === pa ? offsetIn(pa, rg.endContainer, rg.endOffset) : ptext.length;   // 跨段的话只取第一段
-    if(e - s < 2) return;
-    openPop({p: pi, s, e, quote: ptext.slice(s, e), kind: null, tags: [], comment: ""}, rg.getBoundingClientRect(), -1);
-  }, 10);
-}
-function openPop(h, rect, idx){
-  pop = {h: {...h, tags: [...h.tags]}, idx};
-  $("#popQuote").textContent = h.quote.length > 80 ? h.quote.slice(0, 80) + "…" : h.quote;
-  $("#popNote").value = h.comment || ""; $("#popDel").hidden = idx < 0;
-  paintPop();
-  const el = $("#pop"); el.hidden = false;
-  let top = rect.bottom + 8; if(top + el.offsetHeight > innerHeight - 8) top = Math.max(8, rect.top - el.offsetHeight - 8);
-  el.style.top = top + "px"; el.style.left = Math.min(Math.max(8, rect.left), innerWidth - el.offsetWidth - 8) + "px";
-}
-function paintPop(){
-  const k = pop.h.kind;
-  document.querySelectorAll(".kinds button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.k === k)));
-  $("#popChips").hidden = !k;
-  if(k){
-    $("#popChips").className = k === "ai" ? "bad" : "good";
-    $("#popChips").innerHTML = (k === "ai" ? CFG.bad : CFG.good).map(n => `<button class="chip" aria-pressed="${pop.h.tags.includes(n)}">${esc(n)}</button>`).join("");
-  }
-}
-function closePop(){ $("#pop").hidden = true; pop = null; }
-// 还开着的划线弹层：写了东西就存，空的就关掉。点到别处和提交（包括键盘提交）都走这里
-function flushPop(){
-  if(!pop) return;
-  if(pop.h.kind || $("#popNote").value.trim()) savePop(); else closePop();
-}
-function savePop(){
-  if(!pop) return;
-  pop.h.comment = $("#popNote").value.trim();
-  if(!pop.h.kind && !pop.h.comment){ toast("选一个类型，或者写几句评语再保存"); return; }
-  pop.h.kind = pop.h.kind || "note";
-  if(pop.idx < 0) hls.push(pop.h); else hls[pop.idx] = pop.h;
-  getSelection().removeAllRanges(); closePop(); renderText();
-}
-
 /* ---------- 事件 ---------- */
-$("#text").addEventListener("mouseup", onSelectEnd);
-$("#text").addEventListener("touchend", onSelectEnd);
-$("#text").addEventListener("click", e => {
-  const m = e.target.closest("mark.hl"); if(!m || !getSelection().isCollapsed) return;
-  const i = +m.dataset.i; openPop(hls[i], m.getBoundingClientRect(), i);
-});
-document.querySelectorAll(".kinds button").forEach(b => b.addEventListener("click", () => {
-  if(pop.h.kind === b.dataset.k){ pop.h.kind = null; pop.h.tags = []; } else { pop.h.kind = b.dataset.k; pop.h.tags = []; }
-  paintPop();
-}));
-$("#popChips").addEventListener("click", e => {
-  const b = e.target.closest(".chip"); if(!b) return; const n = b.textContent;
-  pop.h.tags = pop.h.tags.includes(n) ? pop.h.tags.filter(x => x !== n) : [...pop.h.tags, n]; paintPop();
-});
-$("#popSave").addEventListener("click", savePop);
-$("#popCancel").addEventListener("click", () => { getSelection().removeAllRanges(); closePop(); });
-$("#popDel").addEventListener("click", () => { hls.splice(pop.idx, 1); closePop(); renderText(); });
-$("#popNote").addEventListener("keydown", e => { if(e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); savePop(); } });
-document.addEventListener("mousedown", e => {
-  if(!pop || $("#pop").contains(e.target)) return;
-  flushPop();
-});
 $("#tray").addEventListener("click", e => {
   const b = e.target.closest(".chip"); if(!b) return; const k = b.dataset.kind, n = b.textContent;
   tags[k] = tags[k].includes(n) ? tags[k].filter(x => x !== n) : [...tags[k], n]; renderTray();

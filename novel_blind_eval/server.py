@@ -817,6 +817,7 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "battle"): self.api_battle_vote,
             ("POST", "human-ai"): self.api_human_ai,
             ("GET", "arena"): self.api_arena,
+            ("GET", "annotations"): self.api_annotations,
         }
         if parts == ['long-context', 'next'] and method == 'POST':
             from . import long_context_review
@@ -960,10 +961,10 @@ class Handler(BaseHTTPRequestHandler):
         out = {"ok": True, "judged": seq, "counted": not fast}
         n = config.REVEAL_AFTER
         if not batch_id and n > 0 and seq and seq % n == 0:
-            rs = c.execute("SELECT j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
+            rs = c.execute("SELECT j.text_id, j.human, t.content, v.kind, v.name FROM judgments j JOIN texts t ON t.id=j.text_id "
                            "JOIN variants v ON v.id=t.variant_id WHERE j.participant_id=? AND j.seq<=? ORDER BY j.seq DESC LIMIT ?",
                            (pid, seq, n)).fetchall()
-            items = [dict(start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else
+            items = [dict(text_id=r["text_id"], start=r["content"][:40], truth="真人写的" if r["kind"] == "human" else
                           f"AI 写的（{r['name']}）" if config.REVEAL_DETAIL == "name" else "AI 写的",
                           guess=r["human"], right=(None if r["human"] == 0 else (r["human"] > 0) == (r["kind"] == "human")))
                      for r in reversed(rs)]
@@ -990,6 +991,40 @@ class Handler(BaseHTTPRequestHandler):
                                "FROM variants WHERE status='approved' AND kind='prompt' AND COALESCE(internal,0)=0 ORDER BY id").fetchall())
         pending = c.execute("SELECT COUNT(*) n FROM variants WHERE status='pending'").fetchone()["n"]
         return dict(variants=vs, pending=pending)
+
+    def api_annotations(self, c, parts, q):
+        """揭晓之后，读者可以看到其他读者在同一篇上的划线和评语。
+        还没投票、还没揭晓、实验批次里的文章一律不给，免得影响盲评；不返回读者身份。"""
+        pid = self.participant(c)
+        ids = list(dict.fromkeys(i for i in (to_int(x) for x in (q.get("texts") or [""])[0].split(",")[:10]) if i))
+        need(ids, "缺少文章编号")
+        marks = ",".join("?" * len(ids))
+        allowed = set()
+        if config.ARENA_REVEAL:
+            for r in c.execute(f"SELECT text_a, text_b FROM battles WHERE participant_id=? AND batch_id IS NULL "
+                               f"AND (text_a IN ({marks}) OR text_b IN ({marks}))", (pid, *ids, *ids)):
+                allowed.update((r["text_a"], r["text_b"]))
+        n = config.REVEAL_AFTER
+        if n > 0:
+            last = c.execute("SELECT MAX(seq) m FROM judgments WHERE participant_id=?", (pid,)).fetchone()["m"] or 0
+            allowed.update(r["text_id"] for r in c.execute(
+                f"SELECT text_id FROM judgments WHERE participant_id=? AND batch_id IS NULL AND seq<=? AND text_id IN ({marks})",
+                (pid, last // n * n, *ids)))
+        ids = [i for i in ids if i in allowed]
+        items = {str(i): [] for i in ids}
+        if ids:
+            marks = ",".join("?" * len(ids))
+            for r in c.execute(
+                    "SELECT h.text_id, h.quote, h.kind, h.tags, h.comment FROM highlights h "
+                    "LEFT JOIN judgments j ON j.id=h.judgment_id LEFT JOIN battles b ON b.id=h.battle_id "
+                    f"WHERE h.text_id IN ({marks}) AND h.participant_id<>? "
+                    "AND COALESCE(j.fast, b.fast, 1)=0 AND COALESCE(j.batch_id, b.batch_id) IS NULL "
+                    "ORDER BY h.id DESC LIMIT 400", (*ids, pid)):
+                group = items[str(r["text_id"])]
+                if len(group) < 100:
+                    group.append({"quote": r["quote"], "kind": r["kind"], "tags": json.loads(r["tags"] or "[]"),
+                                  "comment": r["comment"] or ""})
+        return {"items": items}
 
     def api_variant_highlights(self, c, vid):
         return dict(items=stats.highlights(c, vid, only_retired=True))

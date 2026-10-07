@@ -640,6 +640,59 @@ class FlowTest(unittest.TestCase):
             with db.write(), db.connect() as conn:
                 conn.execute("UPDATE variants SET screening=0 WHERE id=?", (vid,))
 
+    def test_9b_annotations_only_after_reveal(self):
+        """其他读者的批注：投票揭晓前拿不到；揭晓后只给有效、非实验、别人的批注，不带读者身份。"""
+        me = Client(self.base)
+        with db.connect() as conn:
+            t1, t2, t3 = [r[0] for r in conn.execute("SELECT id FROM texts WHERE active=1 ORDER BY id LIMIT 3")]
+        others = ["ann-other-" + str(i) for i in range(3)]
+        try:
+            with db.write(), db.connect() as conn:
+                def judged(pid, tid, fast=0, batch=None, seq=1):
+                    jid = conn.execute("INSERT INTO judgments(participant_id,text_id,human,read,seq,fast,batch_id,created_at) "
+                                       "VALUES(?,?,0,0,?,?,?,?)", (pid, tid, seq, fast, batch, db.now())).lastrowid
+                    return jid
+                for pid, fast, batch, quote in ((others[0], 0, None, "有效批注"), (others[1], 1, None, "太快的批注"),
+                                                (others[2], 0, 7, "实验批注")):
+                    jid = judged(pid, t1, fast, batch)
+                    conn.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
+                                 (jid, t1, pid, quote, "ai", '["AI腔"]', "评语"))
+                mine = judged(me.pid, t3, seq=1)
+                conn.execute("INSERT INTO highlights(judgment_id,text_id,participant_id,quote,kind,tags,comment) VALUES(?,?,?,?,?,?,?)",
+                             (mine, t1, me.pid, "我自己的", "note", "[]", ""))
+            s, r = me.call("GET", f"/api/annotations?texts={t1},{t2}")
+            self.assertEqual(s, 200, r)
+            self.assertEqual(r["items"], {}, "还没对这两篇投票，不能看别人的批注")
+            with db.write(), db.connect() as conn:
+                conn.execute("INSERT INTO battles(participant_id,text_a,text_b,winner,seq,fast,created_at) VALUES(?,?,?,?,?,?,?)",
+                             (me.pid, t1, t2, "a", 1, 0, db.now()))
+            s, r = me.call("GET", f"/api/annotations?texts={t1},{t2},{t3}")
+            self.assertEqual(s, 200, r)
+            self.assertEqual(set(r["items"]), {str(t1), str(t2)}, "单篇打分还没到揭晓的篇数")
+            got = r["items"][str(t1)]                         # 前面的用例也可能在这篇上留过批注
+            self.assertIn({"quote": "有效批注", "kind": "ai", "tags": ["AI腔"], "comment": "评语"}, got)
+            self.assertFalse({"太快的批注", "实验批注", "我自己的"} & {h["quote"] for h in got})
+            self.assertNotIn("ann-other", json.dumps(r))
+            with db.write(), db.connect() as conn:          # 读满一批（REVEAL_AFTER=3）才算揭晓
+                for i, tid in enumerate((t1, t2), start=2):
+                    conn.execute("INSERT INTO judgments(participant_id,text_id,human,read,seq,created_at) VALUES(?,?,0,0,?,?)",
+                                 (me.pid, tid, i, db.now()))
+            s, r = me.call("GET", f"/api/annotations?texts={t3}")
+            self.assertEqual(set(r["items"]), {str(t3)})
+            s, r = me.call("GET", "/api/annotations")
+            self.assertEqual(s, 400)
+            req = urllib.request.Request(self.base + f"/api/annotations?texts={t1}")
+            with self.assertRaises(urllib.error.HTTPError) as anon:
+                urllib.request.urlopen(req)
+            self.assertEqual(anon.exception.code, 401)
+            anon.exception.close()
+        finally:
+            with db.write(), db.connect() as conn:
+                for pid in [*others, me.pid]:
+                    conn.execute("DELETE FROM highlights WHERE participant_id=?", (pid,))
+                    conn.execute("DELETE FROM judgments WHERE participant_id=?", (pid,))
+                    conn.execute("DELETE FROM battles WHERE participant_id=?", (pid,))
+
     def test_9c_bradley_terry(self):
         from novel_blind_eval import arena
         games = [("A", "B", 1.0)] * 80 + [("A", "B", 0.0)] * 20 + [("B", "H", 0.5)] * 50

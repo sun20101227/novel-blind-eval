@@ -64,6 +64,7 @@
 | codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 | codex/long-context-arena | 长篇生成擂台研究版：固定模型快照、三种有界上下文压缩策略、多轮续写、逐轮上下文/提示/结果快照，失败后从已保存轮次恢复；与公开擂台分离 | 长上下文专项 2 通过；Node 全量待总控合并后验证；diff-check 通过；未改版本/Release/main | Codex |
 | codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
+| claude/reader-annotations | 擂台与单篇打分的划线批注改为小说阅读式交互：选中文字只出小工具条（像 AI / 像人写的 / 写批注），正文高亮与段末计数，可收起的右侧批注栏（宽屏推开正文、窄屏底部弹出）可改类型/标签/评语或删除；新增 `GET /api/annotations`，仅在本人投票揭晓后（单篇按揭晓批次）返回其他读者的有效、非实验批注，不含读者身份；长篇盲评未改，待确认数据用途 | Node 83 通过；test_api 18 通过（新增揭晓前后权限、快票/实验/本人过滤、未登录 401）；本地演示服务器桌面与 375px 手机人工验收 | Claude |
 
 
 ## 已合并功能记录
