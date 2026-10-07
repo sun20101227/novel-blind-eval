@@ -4,6 +4,7 @@ Every commit is uploaded before success is returned. An uncertain network outcom
 locks the store until a fresh download reconciles it. No disk fallback exists.
 """
 import json
+import hashlib
 import os
 import sqlite3
 import time
@@ -40,6 +41,9 @@ class Store:
         self.account_sync = False
         self.account_baseline = None
         self.connections = 0
+        self.pending_write = None
+        from .storage_recovery import Coordinator
+        self.recovery = Coordinator(self)
 
     def begin_task(self):
         with self.lock:
@@ -80,6 +84,9 @@ class Store:
             raise
 
     def attach(self, client):
+        return self.recovery.reconnect(client)
+
+    def _attach(self, client, *, automatic=False, check=lambda: None):
         from . import auth, db, seed
         with self.lock:
             if self.active_tasks:
@@ -91,6 +98,17 @@ class Store:
             self.read_epoch += 1
             try:
                 data = client.open()
+                check()
+                if automatic:
+                    if not data:
+                        raise drive.DriveError('自动恢复未核对到主文件，请在网页确认后重连', category='not_found')
+                    pending = self.pending_write
+                    if pending:
+                        actual = hashlib.sha256(data).hexdigest()
+                        if ((pending['file_id'] and pending['file_id'] != getattr(client, 'file_id', '')) or
+                                actual not in (pending['before'], pending['after'])):
+                            raise drive.Conflict('未确认写入期间远端内容或身份变化，请人工核对')
+                        self.recovery.reconciliation = 'confirmed' if actual == pending['after'] else 'not_applied'
             except Exception as exc:
                 self.error = str(exc) if isinstance(exc, drive.DriveError) else '读取云盘失败，请重新连接核对'
                 raise
@@ -108,6 +126,7 @@ class Store:
             if self.memory is not None:
                 self.memory.close()
             self.memory, self.client, self.durable = memory, client, data or b""
+            self.pending_write = None
             self.error = ""
             self.maintenance = False
             self.account_sync = False
@@ -126,10 +145,13 @@ class Store:
                 from . import maintenance
                 admins = maintenance.snapshot(self.memory)
                 maintenance.confirmed(self.memory, admins)
+                check()
                 self.read_available = True
             except Exception as exc:
                 self.error = str(exc) if isinstance(exc, (auth.AuthError, drive.DriveError, Unavailable)) else "加载云盘数据失败，请重新连接或检查备份"
-                raise Unavailable(self.error) from None
+                error = Unavailable(self.error)
+                error.storage_failure = getattr(exc, 'storage_failure', exc)
+                raise error from None
 
     def connect(self):
         if getattr(self.read_local, "depth", 0):
@@ -207,16 +229,22 @@ class Store:
             self.restore_memory()
             raise Unavailable('管理员恢复凭据无法安全更新，请检查服务器凭据目录的写入权限') from None
         started = time.monotonic()
+        pending = dict(before=hashlib.sha256(self.durable).hexdigest(), after=hashlib.sha256(data).hexdigest(),
+                       file_id=getattr(self.client, 'file_id', ''))
         try:
             self.client.save_primary(data)
             logs.event("drive.commit", elapsed=time.monotonic() - started)
         except Exception as exc:
             number = logs.event("drive.commit", error=exc, elapsed=time.monotonic() - started)
             self.restore_memory()
+            self.pending_write = pending
             self.error = "云盘保存未确认成功，读写已暂停；请点击重新连接核对云端状态（错误编号 " + number + "）"
             if isinstance(exc, drive.DriveError):
                 self.error += "。" + str(exc)
-            raise Unavailable(self.error) from None
+            self.recovery.notify(exc)
+            error = Unavailable(self.error)
+            error.storage_failure = exc
+            raise error from None
         self.durable = data
         self.saved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         if self.account_sync:
@@ -252,7 +280,7 @@ class Store:
                     backup_error=self.backup_error, last_backup=self.last_backup,
                     recovery_available=bool(client and client.folder), active_tasks=self.active_tasks,
                     folder_url=(f"https://drive.google.com/drive/folders/{client.folder}" if client else ""),
-                    authorized=bool(credentials.get("google_refresh_token")))
+                    authorized=bool(credentials.get("google_refresh_token")), recovery=self.recovery.snapshot())
 
     def ready(self):
         """Lock contention is ordinary work, not an outage or maintenance mode."""
@@ -277,6 +305,7 @@ class Store:
             return item
 
     def restore(self, data):
+        self.recovery.cancel()
         from . import db
         candidate = self.database(data)
         try:
@@ -346,6 +375,7 @@ class Store:
                 maintenance.prepare(admins)
                 maintenance.confirmed(self.memory, admins)
                 self.read_available = True
+                self.recovery.succeeded()
             except Exception:
                 self.restore_memory()
                 if not self.error:

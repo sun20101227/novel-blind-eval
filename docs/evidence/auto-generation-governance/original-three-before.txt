@@ -1,0 +1,48 @@
+test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart (test_auto_generation.Supply.test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart) ... model.finish error=af40cca848fc
+generation_article error=5e117b779f35
+model.finish error=ba27cc7f88f7
+generation_article error=93640faa608f
+generation.paused
+FAIL
+test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate (test_auto_generation.Supply.test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate) ... model.finish error=291b1bd72b63
+generation_article error=6588c47ea4e2
+FAIL
+test_uncertain_result_requires_explicit_retry (test_auto_generation.Supply.test_uncertain_result_requires_explicit_retry) ... model.finish error=67c11aa1bd4b
+generation_article error=38e8810f6a99
+generation_article error=7b8fcabba8b8
+FAIL
+
+======================================================================
+FAIL: test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart (test_auto_generation.Supply.test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 102, in test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart
+    jid=control.retry(jid);self.assertEqual(self.wait(jid)['done'],1)
+                           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate (test_auto_generation.Supply.test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 402, in test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate
+    with db.connect() as c:self.assertEqual(c.execute('SELECT status FROM model_calls').fetchone()[0],'rejected')
+                           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'uncertain' != 'rejected'
+- uncertain
++ rejected
+
+
+======================================================================
+FAIL: test_uncertain_result_requires_explicit_retry (test_auto_generation.Supply.test_uncertain_result_requires_explicit_retry)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 293, in test_uncertain_result_requires_explicit_retry
+    resumed=control.retry(jid);self.assertEqual(self.wait(resumed)['done'],1)
+                               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 3 tests in 4.993s
+
+FAILED (failures=3)

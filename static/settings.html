@@ -17,7 +17,7 @@
 </nav>
 <section class="settings-section settings-active" data-panel="storage"><div class="section-heading"><div><h2>个人 Google Drive</h2><p class="section-caption">你的数据，保存在你的云盘。</p></div><span class="connection-badge" id="connectionBadge">检查连接</span></div>
 <div class="storage-overview"><div><span class="small-label">存储位置</span><strong>Google Drive</strong><span class="meta">个人云盘中的主数据文件</span></div><div><span class="small-label">服务器业务数据</span><strong>仅在内存</strong><span class="meta">磁盘仅保留授权凭据和程序</span></div></div>
-<p id="storageStatus" class="status" role="status"></p><p id="driveLink" class="drive-link"></p>
+<p id="storageStatus" class="status" role="status"></p><p id="storageRecovery" class="meta" role="status"></p><button id="cancelStorageRecovery" class="ghost" hidden>暂停自动恢复</button><p id="driveLink" class="drive-link"></p>
 <h3>数据怎样保存</h3>
 <div class="save-modes">
 <div class="mode-card selected"><span class="radio-mark" aria-hidden="true"></span><div><strong>修改后立即写入 <span class="mini-badge">当前方式</span></strong><p>每次投票、编辑和设置修改，都更新云盘主文件。收到云盘确认后，才显示保存成功。</p></div></div>
@@ -31,7 +31,7 @@
 <label class="f"><span>Client Secret（已配置时可留空）</span><input type="password" id="googleClientSecret" autocomplete="new-password"></label>
 <div class="actions"><button class="solid" id="authorize">授权 / 重新授权 Google</button><button class="ghost" id="reconnect">重新连接云盘</button><button class="ghost" id="refresh">刷新状态</button></div>
 </div></details></section>
-<div id="connected" hidden><section class="settings-section ready-only" data-panel="model" id="modelServices"></section>
+<div id="connected" hidden><section class="settings-section ready-only" data-panel="model" id="modelServices"></section><section class="settings-section ready-only" data-panel="model" id="modelGovernance"></section>
 <section class="settings-section ready-only" data-panel="site" data-unsaved>
 <h2>网站与评测</h2><div id="settingsFields" class="settings-grid"></div>
 <label class="f"><span>读者口令（留空表示不修改）</span><input type="password" id="readerToken" autocomplete="new-password"></label>
@@ -76,5 +76,5 @@
 </div>
 <section class="settings-section" data-panel="security"><div id="adminKeySettings"></div><details class="service-block"><summary>站点管理口令</summary><p>保留管理口令用于初始配置与云盘恢复。它独立于管理员 API 密钥和账号密码。</p><label class="f"><span>新管理口令（至少 24 位 ASCII 字符）</span><input type="password" id="newAdminToken" autocomplete="new-password" minlength="24"></label><button class="ghost" id="rotateAdmin">更换管理口令</button></details></section>
 </div></main>
-<script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/model-services.js"></script><script src="/static/admin-key.js"></script><script src="/static/settings.js"></script>
+<script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/mail-settings.js"></script><script src="/static/model-services.js"></script><script src="/static/admin-key.js"></script><script src="/static/model-governance.js"></script><script src="/static/settings.js"></script>
 </body></html>

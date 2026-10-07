@@ -559,7 +559,7 @@ class Handler(BaseHTTPRequestHandler):
                 (path in PAGES and path not in ("/account", "/login", "/settings")) or path in {
                     "/api/batches", "/api/results", "/api/results/catalog", "/api/arena",
                     "/api/admin/human-ai/inventory", "/api/admin/jobs", "/api/admin/generation-schedules",
-                    "/api/admin/workspace", "/api/admin/overview", "/api/admin/texts",
+                    "/api/admin/workspace", "/api/admin/workspace/inventory", "/api/admin/overview", "/api/admin/texts",
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
@@ -698,6 +698,7 @@ class Handler(BaseHTTPRequestHandler):
             auth = drive.oauth.finish((query.get("state") or [""])[0], (query.get("code") or [""])[0], browser,
                                       error=(query.get("error") or [""])[0])
             stage = "busy"
+            cloud.store.recovery.cancel()
             with cloud.store.lock:
                 if cloud.store.active_tasks or (cloud.store.memory is not None and not cloud.store.error and
                         cloud.store.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
@@ -1206,6 +1207,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, c, method, parts, q):
         from . import management
+        if parts and parts[0] == 'model-governance':
+            from . import model_governance as governance
+            if method == 'GET' and len(parts) == 1:
+                return {**governance.status(c), 'can_manage': self.is_super_admin(c)}
+            try:
+                with db.tx(c):
+                    need(self.is_super_admin(c), '全站资源治理需要主管理员会话', 403)
+                    if method == 'PUT' and len(parts) == 1:
+                        return governance.configure(c, self.body())
+                    if method == 'POST' and len(parts) == 3 and parts[2] == 'acknowledge':
+                        return governance.acknowledge(c, parts[1], self._user['id'], self.body().get('acknowledge_uncertain'))
+                    raise ApiError(404, '没有这个资源治理接口')
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from None
         if parts and parts[0] == 'evolution':
             from . import evolution
             body = self.body() if method in ('POST', 'PUT', 'DELETE') else {}
@@ -1219,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, RuntimeError) as e:
                 raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
-            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
+            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {}, reader=self._user)
         from . import model_diagnostics
         if parts == ['settings', 'model-test'] and method == 'GET':
             return model_diagnostics.get(q.get('task_id', [''])[0])
@@ -1912,6 +1927,8 @@ def serve():
     long_context_tasks.start()
     from . import downloads
     downloads.start_worker()
+    from . import storage_recovery
+    storage_recovery.start()
     from .runtime import Monitor
     monitor = Monitor(httpd)
     try:
@@ -1920,6 +1937,7 @@ def serve():
     except KeyboardInterrupt:
         pass
     finally:
+        storage_recovery.stop()
         monitor.close()
         httpd.server_close()
         logs.event('runtime.exit')

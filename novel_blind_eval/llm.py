@@ -49,6 +49,7 @@ def human_ai_max_chars():
 
 class Blocked(Exception):
     """模型没有返回可展示的正文；不推断服务商未提供的原因。"""
+    uncertain = False
 
 
 class LLMError(Exception):
@@ -159,6 +160,7 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
             with model_transport.open_request(req, timeout=timeout) as r:
                 content, finish, usage = _response_text(r, started + timeout)
             _usage.tokens = getattr(_usage, "tokens", 0) + int(usage.get("total_tokens") or 0)
+            _usage.last_result = dict(model=ep['model'], usage=usage, finish_reason=finish or 'stop', request_id='')
             text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
             logs.event("model_call", elapsed=time.monotonic() - started)
             if finish in ('length', 'max_tokens'):
@@ -175,6 +177,7 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
             if not e.retryable or attempt == attempts:
                 error = LLMError(str(e))
                 error.uncertain = e.uncertain
+                error.retryable, error.code = e.retryable, e.code
                 raise error from None
             time.sleep(min(2 ** (attempt - 1), 8))
         except Exception as e:
@@ -183,49 +186,81 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
             retry = (code == 429 or (code is not None and 500 <= code <= 599)
                      or (code is None and isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))))
             if not retry or attempt == attempts:
-                raise connection_error(e) from None
+                error = connection_error(e)
+                error.retryable = code == 429 or (code is not None and 500 <= code <= 599)
+                raise error from None
             time.sleep(min(2 ** (attempt - 1), 8))
     raise LLMError("模型调用失败")
 
 
 def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
-    from . import models, model_transport, generation_control as control
+    from . import models, model_transport, model_governance as governance, generation_control as control
     ep = ep or endpoint({"model": model} if model else None)
-    if not ep.get("protocol"):
-        # Keep already-issued legacy experiments on their original wire format.
-        with models.slot():
-            control.guard()
-            return _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, min(attempts, 3), stream)
+    legacy = not ep.get('protocol')
     if ep.get("group_id"):
         ep = models.resolve({"model_snapshot": {k:v for k,v in ep.items() if k != "key"}})
     options = ep.get("parameters", {})
-    stream = options.get("stream", True) if stream is None else stream
+    stream = options.get("stream", getattr(config, 'LLM_STREAM', True) if legacy else True) if stream is None else stream
     timeout = timeout or options.get("timeout", config.LLM_TIMEOUT)
     temperature = options.get("temperature", config.LLM_TEMPERATURE if temperature is None else temperature)
+    control.guard()
     digest = control.request_hash(ep, messages, max_tokens, temperature, stream)
-    previous = control.previous(digest)
+    previous = control.previous(digest) if not legacy else None
     if previous:
         _usage.last_result = previous[1]
         return previous[0]
+    scope = control.model_scope(digest)
+    fingerprint = governance.request_fingerprint(ep, messages, max_tokens, temperature, stream)
+    tokens = governance.reservation(ep, messages, max_tokens)
+    saved = governance.previous(scope, fingerprint)
+    if saved is not None:
+        _usage.last_result = {k: v for k, v in saved.items() if k != 'text'}
+        return saved['text']
+    if not legacy:
+        model_transport.request_body(ep, messages, max_tokens, temperature, stream)
     for attempt in range(min(3, max(1, attempts))):
-        with models.slot():
+        with models.slot(priority=scope['priority'], check=governance.check_pause):
             if ep.get('group_id'):
                 ep = models.resolve({'model_snapshot': {k:v for k,v in ep.items() if k != 'key'}})
-            cid = control.begin(digest)
-            _usage.calls = getattr(_usage, "calls", 0) + 1
+            cid = None
+            wire_started = False
+            def before_send():
+                nonlocal cid
+                control.guard(confirmed=True)
+                if not legacy:
+                    cid = control.begin(digest)
+                # Admission may wait for Drive. A rejection here is provably
+                # before transport; it must not become an unknown paid result.
+                control.guard(confirmed=True, reserved=bool(cid))
+            def send():
+                nonlocal wire_started
+                wire_started = True
+                if legacy:
+                    _usage.last_result = {}
+                    text = _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, 1, stream)
+                    meta = getattr(_usage, 'last_result', {})
+                    return model_transport.Result(text, meta.get('model', ep['model']), meta.get('usage', {}), meta.get('finish_reason', 'stop'))
+                _usage.calls = getattr(_usage, "calls", 0) + 1
+                return model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
             try:
-                result = model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
+                result, replay = governance.execute(scope, fingerprint, tokens, send, before_send)
                 control.finish(cid, result)
-                _usage.tokens = getattr(_usage, "tokens", 0) + int((result.usage or {}).get("total_tokens") or 0)
+                if not legacy and not replay:
+                    _usage.tokens = getattr(_usage, "tokens", 0) + int((result.usage or {}).get("total_tokens") or 0)
                 _usage.last_result = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id)
                 return result.text
-            except model_transport.ModelError as exc:
-                control.finish(cid, uncertain=exc.uncertain, error=exc)
-                if not exc.retryable or attempt+1 >= min(3, attempts):
+            except (model_transport.ModelError, LLMError) as exc:
+                uncertain = wire_started and getattr(exc, 'uncertain', False)
+                control.finish(cid, uncertain=uncertain, error=exc)
+                if uncertain or not getattr(exc, 'retryable', False) or attempt+1 >= min(3, attempts):
                     error = LLMError(str(exc))
-                    error.uncertain = exc.uncertain
-                    error.code = exc.code
+                    error.uncertain = uncertain
+                    error.code = getattr(exc, 'code', None)
                     raise error from None
+            except Exception as exc:
+                if cid:
+                    control.finish(cid, uncertain=wire_started and getattr(exc, 'uncertain', True), error=exc)
+                raise
         time.sleep(min(2**attempt, 8))
     raise LLMError("模型调用失败")
 

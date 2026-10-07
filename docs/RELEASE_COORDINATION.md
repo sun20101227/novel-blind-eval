@@ -15,6 +15,8 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
+| codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |
 | codex/long-arena-supply | 679e954 后续必需 UI 修复：补齐长篇管理页内联模板字符串结束符，解除整页初始化阻断；新增实际执行初始化/刷新 VM 回归、两条真实 HTTP 与后台调度用户链；验收边界见 ARENA_USER_ACCEPTANCE.md。须与679一起交付，不将旧静态文案测试视为页面可执行 | 定向 Python2/2、Node3/3；真实桌面浏览器登录、长篇页初始化、新增任务字段与保存停用双臂任务通过，0模型调用；VM使用mock DOM/API，不称视觉验收。未重跑全量，原临时适配组合42/42仍待原样固定验收；未改版本/标签/Release/main | Codex |
 | codex/long-arena-supply | 新候选双臂全新生成与匿名逐章/整体新票证据；具名计划自动供评；可选真实模型摘要/人物/事件记忆与共同历史指纹；主管理员明确账号的服务端有界人工 AI 库存；服务端派生整书来源、双向留出隔离及发送前资格检查；统一资源 scope 接入且安装异常禁止绕过。契约及依赖见 LONG_ARENA_SUPPLY_CONTRACT.md / LONG_ARENA_SUPPLY_VALIDATION.md | Python 相关99/99，最终来源改动定向29/29及DB锁外取消2/2；Node23/23；原样独立脚本工作树4/4；资源58734c1+writing716896a隔离组合42/42（writing夹具曾临时适配，非原样固定验收，待其更新SHA）；模拟模型/Drive，无真实付费调用。未改版本/标签/Release，未推main | Codex |
 | codex/human-ai-ready-pool | 人工 AI 每账号预热一份、领取后补充；空库存 202 持久任务、本人状态/取消/恢复及主管理员未知计费确认；页面轮询与迟到响应保护；旧请求兼容、预算、公共源/留出资格和隔离保持；见 HUMAN_AI_PREPARATION.md | Python 人工 AI/任务/公共池/HTTP 专项首轮 34/34；最终任务专项 14/14（新增 3 项，合计覆盖 37 项）；Node 人工 AI 10/10；diff-check 通过。合成正文、模拟模型/Drive，无真实模型调用；不重复全量测试；未改版本/标签/Release/main | Codex |
@@ -87,11 +89,33 @@
 
 | codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 基于 b1c489c 并同步 92c88d0 的下一批横向治理：统一模型调用/token 持久预留、步骤/账号范围与未知结果保护、3:1 有界队列、取消 Future 释放容量、主管理员网页预算与确认；公共契约 docs/RESOURCE_GOVERNANCE_CONTRACT.md；不属于 2.6.8 | 阶段治理/自动化/时段/救援 33/33，协议及 HTTP 12/12（有重叠），嵌套范围专项通过，Node 8/8；全量及 arena 独立验收待后续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
+
+| codex/global-resource-governance | 固定 arena 84bfca4 独立验收：新 run/票证据绑定、evaluation 不训练、撤销来源、HTTP 权限/CSRF/主管理员确认通过；发现同一本公共书不同片段跨 evaluation/training 未拦截，交 arena 修复，详见 docs/LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立 4 项 3 过 1 失败；正常无关书训练对照通过；只增加验收脚本/文档，不改 arena/总控目录；不属于 2.6.8 | Codex |
+
 | codex/global-resource-governance | 收尾交接：419e24c 统一模型调用/token 持久预算、公平队列、取消与未知结果保护、网页预算管理；612d1db 长篇独立验收。同步 origin/main；未实施 Drive 自动恢复；完整待办见 docs/RESOURCE_GOVERNANCE_CONTRACT.md；当前不可标为可合并 | 固定 58734c1：Python 全量 621 项，614 通过、5 失败、1 错误、1 跳过（重试/调用状态、槽位测试兼容、Drive 保存次数）；Node 93/93。arena 84bfca4 独立 3/4，实现方未固定树 4/4 仅交接，待新 SHA 复验。未改版本/标签/Release；main 仅追加本协调行 | Codex |
 
+| codex/global-resource-governance | 独立固定复验：resource 58734c1 + writing 1c273e5 + arena 最终 6ffef3d；原整书隔离问题关闭，真实槽位/回调/双层未知确认通过，保留 request_external 锁外读取及全部 schema/路由；679e954 页面解析失败已由 6ffef3d 修复，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 原脚本 4/4；原样后端组合 28/28、独立 2/2；最终新增 HTTP 后台流程 2/2、页面 3/3 及内联初始化/记忆引用探针通过。未重复无关全量；resource 原全量 5 失败/1 错误仍未修，统一 Drive 自动恢复尚未交付，不能宣布整体可发布；仅脚本/文档、未改版本/标签/Release/main | Codex |
+
+| codex/global-resource-governance | 按总控固定 resource 58734c1 + writing 8ea834a + arena 6ffef3d，再建原样组合（树 5877212）；与此前组合的业务/页面/测试无差异，未适配 callback。引用实现方桌面/390×844 投票和库存 JSON，记录文件 SHA256、预制正文/合成模型/临时本地库边界，未重跑浏览器 | 接入 17/17、零跳过，23.787 秒；保留既有后端和页面证据，不使用临时 42/42 放行。resource 原全量 5 失败/1 错误仍未关闭；统一 Drive 自动恢复无实现/固定提交。仅文档、未改版本/标签/Release/main | Codex |
 | codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
 
 | codex/long-arena-supply | 80fb083 长篇阶段/诊断/安全重试/管理员正文；385ab77 库存配置与冻结说明；7457c08 独立人工 AI 多计划：两模型选择、原子迁移、修订并发保护、独立启停预算、冲突归属、归档留账及未知取消不换身份。契约与边界见 HUMAN_AI_MULTI_PLANS.md | 长篇 Python20/20、Node13/13；多计划11/11（最终强化未知取消/重启/并发另1/1）、已有人工AI/任务/用户链34/34、库存7/7、治理适配与远端守卫5/5、库存页面9/9。合成模型；完整浏览器及全站资源组合待验，未称可发布；本次未改版本/标签/Release；按总控最新要求仅在功能分支登记、未推main | Codex |
+| codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
+
+| codex/global-resource-governance | bcdbfbb：关闭指定三项旧资源失败，仅将slot替身改真实队列并精确验证模型测试必要的Drive预算/结果写；8965b25：真实schema工作台独立验收。固定resource bcdbfbb + writing 8ea834a + arena 7457c08 + workspace 1b8bdd3，树d5febe7，详见 RESOURCE_BLOCKERS_REVIEW.md | 原样指定3项2失败1错误；修复后三相关模块36/36，工作台真实Drive快照/HTTP独立3/3，单页5/5，零跳过。默认计划子集/去重/状态/权限/路由与故障不伪零通过；另3项auto_generation归writing待纳入，完整浏览器和最终全量仍待总控。未改业务保护/版本/标签/Release；main仅追加本行 | Codex |
+| codex/workspace-inventory | 7d1139c：工作台与任务页分列普通 AI 文章/配对、人工 AI 未领取准备库存、长篇实验组/版本/累计章节；新增只读快照统计与会话个人范围，未知/待来源核验不报零；新增人工 vs AI 库存计划入口 /human-ai-inventory#inventoryForm（全站单例，普通管理员只读/主管理员配置）。基于 main 5ebe419 并包含 arena 6ffef3d 依赖；建议先合 arena，再挑取本功能提交；详见 docs/WORKSPACE_INVENTORY.md | Python 相关回归 51/51（含新增 9）；Node 99/99；工作台及任务页 320/390/768/1440px、SPA、未保存表单保留、错误/空数据、库存管理及长篇/普通擂台入口浏览器通过；只读临时库/模拟服务，无付费或生产写入。未改版本/标签/Release，待总控发布及线上验收；仅功能分支登记 | Codex |
+
+| codex/workspace-inventory | 对齐 arena 固定 80fb083（替代此前 6ffef3d 依赖）；三类数量功能仍为 7d1139c。本补丁明确长篇卡片是已保存状态，将实时进度/错误/正文/重试引向既有 /jobs#long-tasks 与 arena 组件；人工 AI 保留 /human-ai-inventory#inventoryForm 全站单例，未接入未实现的多计划 API；没有修改 long-tasks.js 或长篇业务后端 | 对齐后 Python 定向 29/29（44.585秒，库存/进度/任务/worker用户链）、Node全量103/103；两页四屏宽/SPA/编辑保护/错误空态和库存入口浏览器复验通过，追加工作台→长篇任务→已保存正文点击及 execution阶段显示（浏览器接口为合成，不称真实worker/线上验收）；无本范围兼容阻塞，未改版本/标签/Release/main | Codex |
+
+| codex/workspace-inventory | 对齐 arena 固定 385ab77（父80fb083）；核心三类数量修复7d1139c、进度入口对齐832b734保持。本补丁拆分人工 AI 全站未领取库存为单例计划 plan_prepared 与其他预热 other_prepared，按实际计划关联去重，不取最近50任务数；入口仍 /human-ai-inventory#inventoryForm 单例，不修改库存页或long-tasks.js，不声称多计划已完成 | Python 定向18/18（16.097秒，含库存/worker链及新增51份库存去重专项）、Node全量106/106；两页四屏宽/SPA/编辑/错误空态/三类入口浏览器通过，追加385ab77只读落点及单计划/提炼模型说明（合成API，不替代真实保存与无人warm全链或生产验收）；无本范围阻塞，待总控发布和线上验收，未改版本/标签/Release/main | Codex |
+
+| codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
+
+| codex/workspace-inventory | 对齐 arena 固定7457c08独立多计划（已同步main f2390ff）；工作台/任务入口去除硬编码单例，人工AI按唯一task_id及human_ai_plan_tasks汇总全部计划、默认计划子集及其他预热，不按目标账号或最近50项重复计数；旧schema显示单例、部分迁移/缺能力显示待核验，详见WORKSPACE_INVENTORY.md。保留7d1139c三类计数及832b734长篇入口；未修改arena库存页/long-tasks.js | Python组合30/30（35.041秒），补充部分schema保护后库存专项11/11；Node全量111/111；两页四屏宽/SPA/表单/错误空态/三类入口及多计划列表、指定计划深链、管理员只读/主管理员新增未保存草稿浏览器通过（合成API，零旧inventory请求，未提交真实计划或付费调用）。无本范围阻塞，最终组合/发布/生产验收归总控，未改版本/标签/Release/main | Codex |
+
+| codex/auto-generation-governance-repair | 指定 resource71fde45 + writing8ea834a + arena7457c08 原样复现并关闭三项 auto_generation 阻塞；经授权最小修缺 usage 保存、最后一次预留重复拒绝、校验拒绝缓存及发送前错误误记 unknown；真实主管理员 HTTP 全站确认、原预算/结果保留。浏览器独立补丁仍为 2764c79，见 docs/AUTO_GENERATION_GOVERNANCE_REPAIR.md | 定向 47 个不同测试分批最终通过、零跳过：44项首轮42通过/2旧文案失败；固定基底同样复现后修测试兼容，两项+Drive三项5/5。原三项和正常对照通过；未跑全量、无生产模型/Drive；未改 schema/路由/前端/版本/标签/Release/main | Codex |
+| codex/evolution-human-loop | 真实隔离浏览器验收后补齐已有独立演进计划入口、新票等待原因、独立启停和主管理员明确批准/启用；旧连续研究列表排除计划运行；提交幂等及单飞保护。保留旧固定提交，详见 docs/EVOLUTION_USER_ACCEPTANCE.md | Python 连续演进 11/11；Node 定向 12/12；浏览器创建甲乙、甲暂停恢复、甲 3/3 新票批准但未启用、乙仍 0/3、普通管理员只读通过，console error 为空；合成模型/临时库，未验生产；语法及 diff-check 通过，未改 schema/路由/版本/标签/Release/main | Codex |
 
 ## 已合并功能记录
 

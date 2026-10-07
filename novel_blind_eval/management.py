@@ -116,7 +116,7 @@ def jobs_response(snapshot):
     }}
 
 
-def handle(c, method, parts, body):
+def handle(c, method, parts, body, *, reader=None):
     from .server import Deferred, ApiError
     def checked(fn):
         try:
@@ -124,7 +124,7 @@ def handle(c, method, parts, body):
         except ValueError as exc:
             # This service raises sanitised validation/model errors, never provider bodies.
             raise ApiError(400, str(exc)) from None
-    result = checked(lambda: _handle(c, method, parts, body))
+    result = checked(lambda: _handle(c, method, parts, body, reader=reader))
     if isinstance(result, Deferred):
         # The inner action owns any cloud reservation. A wrapper must not
         # acquire the writer lock again for detached CPU-only responses.
@@ -132,7 +132,7 @@ def handle(c, method, parts, body):
     return result
 
 
-def _handle(c, method, parts, body):
+def _handle(c, method, parts, body, *, reader=None):
     from .server import Deferred, need, variant_fields, insert_variant
     root = parts[0]
     identifier = parts[1] if len(parts) > 1 else None
@@ -208,6 +208,11 @@ def _handle(c, method, parts, body):
         if action == 'cancel' and method == 'POST':
             return Deferred(lambda: (control.cancel(int(identifier)) or {'ok': True}))
     if root == 'workspace' and method == 'GET':
+        if parts == ['workspace', 'inventory']:
+            from . import workspace_inventory
+            saved = workspace_inventory.snapshot(c, reader['participant_id'] if reader else None)
+            return Deferred(lambda: workspace_inventory.response(saved), track=False)
+        need(parts == ['workspace'], '没有这个管理接口', 404)
         return {'configured': llm.enabled(), 'models': c.execute('SELECT COUNT(*) FROM model_profiles WHERE enabled=1').fetchone()[0],
                 'premises': c.execute('SELECT COUNT(*) FROM premises WHERE active=1').fetchone()[0],
                 'texts': c.execute('SELECT COUNT(*) FROM texts WHERE active=1 AND archived=0').fetchone()[0],

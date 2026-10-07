@@ -18,6 +18,10 @@ class Busy(Exception):
     pass
 
 
+class Paused(ValueError):
+    uncertain = False
+
+
 class Pool:
     def __init__(self, workers, waiting, name):
         self.workers, self.waiting = workers, waiting
@@ -45,7 +49,10 @@ class Pool:
                     self.active -= 1
                 lease.close()
         try:
-            return self.executor.submit(invoke)
+            future = self.executor.submit(invoke)
+            # A cancelled queued future never enters invoke()/finally.
+            future.add_done_callback(lambda result: lease.close() if result.cancelled() else None)
+            return future
         except BaseException:
             lease.close()
             raise
@@ -170,7 +177,8 @@ class BoundedHTTPServer(HTTPServer):
         if method == b'GET' and path == '/api/health':
             return 'health'
         if (method == b'GET' and path == '/api/admin/system') or path in {
-                '/api/admin/system/reconnect', '/api/admin/system/oauth/start', '/api/admin/system/oauth/callback'}:
+                '/api/admin/system/reconnect', '/api/admin/system/recovery/cancel',
+                '/api/admin/system/oauth/start', '/api/admin/system/oauth/callback'}:
             return 'control'
         if method in (b'POST', b'PUT') and path in {
                 '/api/admin/system/restore', '/api/admin/system/books', '/api/admin/system/import',

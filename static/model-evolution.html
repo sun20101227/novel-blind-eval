@@ -9,6 +9,14 @@
 </style></head>
 <body><main class="evo"><h1>离线策略候选评测</h1>
 <p class="meta"><a href="/admin">返回内容管理</a> · 这里的候选只用于离线比较，不会自动替换生产提示词。</p>
+<section class="evo-card" id="evolutionPlans"><h2>独立演进计划与真人复评</h2>
+<p id="planPermission" role="status">正在核对管理权限……</p>
+<h3>创建独立演进计划</h3><form id="planForm"><fieldset id="planFields" disabled style="border:0;padding:0">
+<div class="evo-actions"><label>计划名称 <input id="planName" required maxlength="100"></label><label>计划基础写法 <select id="planBase" required></select></label><label>模型评测留出集 <select id="planModelHoldout" required></select></label><label>真人复评留出集 <select id="planReaderHoldout" required></select></label><label>最多研究轮数 <input id="planCycles" type="number" value="3" min="1" max="100" required></label><label><input id="planEnabled" type="checkbox">创建后启动</label><button type="submit" id="planCreate">创建计划</button></div>
+<p class="meta">两类留出集必须来自不同书籍。每组至少 3 位独立读者完成双方全部章节；每轮最多 100 次调用、100 万预留 token，单计划每日最多 100 次、200 万预留 token，并受全站预算约束。正式启用需另行批准。</p>
+</fieldset></form>
+<p id="planState" role="status"></p><div id="planList" class="evo-list"></div><section id="planDetail" aria-live="polite"></section>
+</section>
 <section class="evo-card" id="continuousEvolution"><h2>连续候选研究与正式启用</h2>
 <p>配置一次后，新的有效读者反馈会自动进入候选提议、写作与隔离比较。模型评分只是代理信号；正式启用需要主管理员审核。</p>
 <div class="evo-actions"><label>基础写法 <select id="loopBase"></select></label><label>留出集 <select id="loopHoldout"></select></label><label>每日调用上限 <input id="loopDaily" type="number" min="1" max="1000" value="100"></label><label><input id="loopEnabled" type="checkbox">持续研究</label><button id="loopSave">保存配置</button></div>
@@ -19,9 +27,11 @@
 <section class="evo-card"><h2 id="detailTitle">候选与审计</h2><div id="detail" class="meta">选择左侧运行查看候选。</div></section></div>
 </main><script src="/static/motion.js"></script><script src="/static/app.js"></script>
 <script src="/static/continuous-evolution.js"></script>
+<script src="/static/evolution-plans.js"></script>
 <script>App.mount(({ $, api, header, sessionReady, toast, poll }) => {
 header("/admin"); let current = null;
 if(globalThis.EvolutionLoop) EvolutionLoop.setup({$,api,header,sessionReady,toast,poll});
+if(globalThis.EvolutionPlans) EvolutionPlans.setup({$,api,sessionReady,toast,poll});
 const escText = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => Number(n || 0).toFixed(2);
 async function loadRuns(){

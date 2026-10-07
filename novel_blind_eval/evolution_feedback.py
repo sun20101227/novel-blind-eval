@@ -36,7 +36,17 @@ def holdout_material(c):
         material.add(llm.task_message(p))
         material.update(value for t in c.execute('SELECT content,full_content FROM texts WHERE premise_id=?', (p['id'],)) for value in t)
     for r in c.execute("SELECT request FROM long_context_runs WHERE json_valid(request) AND COALESCE(json_extract(request,'$.split'),'evaluation')!='training'"):
-        material.add(decoded(r[0]).get('source') or '')
+        request = decoded(r[0])
+        if not isinstance(request, dict):
+            continue
+        source = request.get('source')
+        if isinstance(source, str):
+            material.add(source)
+        references = request.get('reference_chapters')
+        if isinstance(references, list):
+            # Only chapter strings are material; legacy/malformed fields must
+            # neither crash collection nor turn a string into single letters.
+            material.update(text for text in references if isinstance(text, str))
     material = {str(value).strip() for value in material if value}
     hashes = {hashlib.sha256(value.encode()).hexdigest() for value in material}
     # Other channels (public-blind) use canonical JSON hashes for source bodies.

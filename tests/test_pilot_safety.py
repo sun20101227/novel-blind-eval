@@ -116,6 +116,10 @@ class CloudTaskTest(unittest.TestCase):
 
 
 class ModelRetryTest(unittest.TestCase):
+    def setUp(self):
+        from model_budget_fixture import isolate_model_budget
+        isolate_model_budget(self)
+
     def test_only_transient_errors_retry_without_payload_leak(self):
         from novel_blind_eval import logs
         for code, attempts in ((400, 1), (401, 1), (422, 1), (429, 3), (503, 3)):
