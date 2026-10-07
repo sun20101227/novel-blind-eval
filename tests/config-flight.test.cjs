@@ -66,12 +66,21 @@ test('invalid JSON is an error; Retry-After seconds and dates remain available t
   assert.equal(f.retryAfter(null),0);assert.equal(f.retryAfter('bad'),0);assert.equal(f.retryAfter('0'),0);
   const future=new Date(Date.now()+60000).toUTCString();assert.ok(f.retryAfter(future)>58000);
 });
-test('503 session lookup remains unconfirmed; a later manual write refreshes auth before sending exactly once',async()=>{
+test('503 session lookup remains unconfirmed; a later protected write refreshes auth before sending exactly once',async()=>{
   const f=fixture({authBusy:true});await tick();assert.equal(f.state().confirmed,false);
-  await assert.rejects(f.api('/api/auth/login',{method:'POST',body:{password:'synthetic'}}),{status:503});
+  await assert.rejects(f.api('/api/admin/settings',{method:'PUT',body:{value:1}}),{status:503});
   assert.equal(f.calls.length,0);f.setAuthBusy(false);
-  const login=f.api('/api/auth/login',{method:'POST',body:{password:'synthetic'}});await tick();
+  const login=f.api('/api/admin/settings',{method:'PUT',body:{value:1}});await tick();
   assert.equal(f.calls.length,1);assert.equal(f.calls[0].opts.headers['X-CSRF-Token'],'confirmed-csrf');f.calls[0].resolve(ok({ok:true}));await login;
+});
+test('login write is sent while the initial session lookup is still slow',async()=>{
+  const f=fixture({holdAuth:true});
+  const login=f.api('/api/auth/login',{method:'POST',body:{username:'admin',password:'synthetic'}});
+  await tick();
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].path,'/api/auth/login');
+  assert.equal(f.calls[0].opts.headers['X-CSRF-Token'],'');
+  f.calls[0].resolve(ok({ok:true}));await login;
+  assert.equal(f.authCalls(),1);
 });
 test('late initial auth lookup cannot erase a newer confirmed navigation session',async()=>{
   const f=fixture({holdAuth:true});f.accept({user:{username:'new-session'},csrf:'new'});f.auth();await tick();

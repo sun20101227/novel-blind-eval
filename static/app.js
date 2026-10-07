@@ -99,8 +99,11 @@ async function requestApi(path, opts = {}){
   checkActive(opts.signal);
   const read=(opts.method||'GET').toUpperCase()==='GET';
   // Cookie authentication remains authoritative on the server. Only writes
-  // need to wait for CSRF, so independent reads can start together.
-  if(!read&&!sessionConfirmed)await refreshSession();
+  // need to wait for CSRF, so independent reads can start together. Auth
+  // endpoints establish or verify the session themselves; waiting for the
+  // initial /api/auth/me would make login depend on a slow Drive/account read.
+  const authBootstrap=['/api/auth/login','/api/auth/register','/api/auth/verify','/api/auth/forgot','/api/auth/resend'].includes(path);
+  if(!read&&!authBootstrap&&!sessionConfirmed)await refreshSession();
   checkActive(opts.signal);
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
