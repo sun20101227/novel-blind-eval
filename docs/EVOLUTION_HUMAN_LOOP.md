@@ -88,6 +88,8 @@ arena 拥有长篇生成和读者分发，evolution 通过 `long_context_supply.
 
 隔离组合：资源固定 `58734c174b098d826ae5b87689d7abd073e192c9` + writing 本分支 + arena 工作树快照（基于 `81f20ae`）。`db.py` 只在临时组合副本合并双方既有 schema 注册；没有修改 arena/resource 原工作树。演进专项命令为 `python -B -m unittest test_evolution_plans -v`，15/15 通过、零跳过（20.488 秒）；临时库、模拟传输，无真实模型请求。快照文件 SHA256 清单及原始日志在隔离目录 `fixture-manifest.json`、`evolution-plans-regression.log`。arena 尚非固定提交，因此本结果不等于最终发布或全仓验收。
 
+固定夹具提交 `8ea834a81ba912ad5f81dd89810a66aca2f64510` 已通过 `git show` 原样提取并逐字节校验后复验：`python -B -m unittest test_evolution_plans test_arena_resource_integration -v`，17/17 通过、零跳过（24.295 秒）。包含额外的 arena/资源嵌套记忆计费与双层未知确认测试；原始日志为同一隔离目录下 `evolution-plans-fixed-sha.log`。后续最终组合必须使用此夹具提交及 arena 的固定 SHA，不能沿用临时适配副本。
+
 ## 真人证据与隔离
 
 - 每轮每个真人留出案例新建两条独立长篇运行；执行各自冻结的单步提示词，不能只把策略名写到元数据中。
