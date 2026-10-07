@@ -304,6 +304,17 @@ SCHEMA += "\n" + EXPERIMENT_SCHEMA
 
 # 老数据库升级：缺哪列补哪列
 MIGRATIONS = [
+    ("download_sources", "revision", "INTEGER NOT NULL DEFAULT 1"),
+    ("download_sources", "archived_at", "TEXT NOT NULL DEFAULT ''"),
+    ("download_sources", "last_success_at", "REAL NOT NULL DEFAULT 0"),
+    ("download_sources", "last_import_at", "TEXT NOT NULL DEFAULT ''"),
+    ("download_sources", "last_discovered", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_sources", "last_queued", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_sources", "last_skipped", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_jobs", "source_revision", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_jobs", "auto_retry_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("download_jobs", "retry_at", "REAL NOT NULL DEFAULT 0"),
+    ("download_jobs", "last_success_at", "TEXT NOT NULL DEFAULT ''"),
     ("download_jobs", "rights_confirmed", "INTEGER NOT NULL DEFAULT 0"),
     ("download_jobs", "rights_confirmed_at", "TEXT NOT NULL DEFAULT ''"),
     ("download_jobs", "checkpoint", "TEXT NOT NULL DEFAULT 'queued'"),
@@ -477,6 +488,8 @@ def init():
                       "WHEN 'cancelled' THEN 'cancelled' WHEN 'interrupted' THEN 'interrupted' WHEN 'running' THEN 'collecting' "
                       "ELSE checkpoint END WHERE checkpoint='queued' AND status!='queued'")
         c.execute('CREATE INDEX IF NOT EXISTS ix_generation_job ON generation_runs(last_job_id)')
+        c.execute('CREATE INDEX IF NOT EXISTS ix_download_source_status ON download_jobs(source_id,status)')
+        c.execute('CREATE INDEX IF NOT EXISTS ix_download_retry ON download_jobs(status,retry_at)')
         c.execute("UPDATE generation_runs SET blocked_window='',error='' WHERE status='finished' AND (blocked_window!='' OR error!='')")
         if not c.execute("SELECT 1 FROM variants WHERE kind='human'").fetchone():
             c.execute("INSERT INTO variants(kind,name,description,status,created_at) VALUES('human','真人作者',"

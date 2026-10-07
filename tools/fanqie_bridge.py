@@ -14,9 +14,9 @@ import stat
 import time
 
 try:
-    from . import upload_text
+    from . import upload_text, upload_user_book
 except ImportError:
-    import upload_text
+    import upload_text, upload_user_book
 
 MAX_BYTES = 16 * 1024 * 1024
 
@@ -78,9 +78,14 @@ def payload(file, raw, args):
 
 
 class Bridge:
-    def __init__(self, args, sender=upload_text.send, emit=print, clock=time.monotonic):
-        self.args, self.sender, self.emit, self.clock = args, sender, emit, clock
+    def __init__(self, args, sender=None, emit=print, clock=time.monotonic):
+        self.mode = getattr(args, 'mode', 'learn')
+        self.args, self.emit, self.clock = args, emit, clock
+        self.sender = sender or (upload_user_book.send_text if self.mode == 'library' else upload_text.send)
         self.base = upload_text.endpoint(args.url)
+        if self.mode == 'library':
+            self.base = self.base.removesuffix('/api/automation/v1/texts') + '/api/user/texts'
+        self.cooldown_until = 0
         self.directory = Path(args.directory).resolve(strict=True)
         if not self.directory.is_dir():
             raise ValueError('请选择下载器的 TXT 导出目录')
@@ -91,6 +96,8 @@ class Bridge:
 
     def scan(self):
         now, attempted = self.clock(), 0
+        if now < self.cooldown_until:
+            return 0
         files = sorted(p for p in self.directory.iterdir() if p.suffix.lower() == '.txt')
         current = set(files)
         for table in (self.observed, self.delivered, self.errors, self.retry_after):
@@ -131,16 +138,22 @@ class Bridge:
                     if not re.fullmatch(rb'[0-9a-fA-F]{64}\s*', marker) or marker.decode().strip().lower() != hashlib.sha256(raw).hexdigest():
                         raise ValueError('完成标记中的 SHA-256 与 TXT 不一致，等待导出完成')
                 body = payload(file, raw, self.args)
+                if self.mode == 'library':
+                    if body['source_kind'] != 'human':
+                        raise ValueError('书库桥接只接收声明为 human 的原文；AI 内容请使用 learn 模式')
+                    body = dict(name=str(body['title']) + '.txt', text=body['text'])
                 if signature(file) != sig or (signature(meta) if meta.exists() else None) != meta_sig:
                     raise ValueError('正文或书籍信息发生变化，稍后重新读取')
                 key = 'txt-' + hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
                 attempted += 1
                 if self.args.dry_run:
-                    self.output(file=file.name, status='preview', request_key=key, initial_calls=2+2*self.args.samples)
+                    self.output(file=file.name, status='preview', mode=self.mode, request_key=key,
+                                initial_calls=0 if self.mode == 'library' else 2+2*self.args.samples)
                 else:
-                    token = os.environ.get('NOVEL_UPLOAD_TOKEN', '')
+                    token_name = 'NOVEL_USER_API_KEY' if self.mode == 'library' else 'NOVEL_UPLOAD_TOKEN'
+                    token = os.environ.get(token_name, '')
                     if not token:
-                        raise ValueError('缺少 NOVEL_UPLOAD_TOKEN 环境变量')
+                        raise ValueError('缺少 ' + token_name + ' 环境变量')
                     sending = True
                     result = self.sender(self.base, token, body, key)
                     self.output(file=file.name, status='accepted', **result)
@@ -156,7 +169,12 @@ class Bridge:
                 # One failed upstream request per scan avoids hammering a full/offline site.
                 if sending:
                     # Allow later files through on the next scan, even if this input is rejected.
-                    self.retry_after[file] = now + 60
+                    if isinstance(exc, upload_user_book.DeliveryError):
+                        self.retry_after[file] = now + exc.retry_seconds if exc.retry_seconds else float('inf')
+                        if exc.retry_seconds:
+                            self.cooldown_until = now + exc.retry_seconds
+                    else:
+                        self.retry_after[file] = now + 60
                     break
         return attempted
 
@@ -165,6 +183,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', help='下载器的 TXT 导出目录；不递归，不修改输入文件')
     parser.add_argument('--url', required=True, help='网站 HTTPS 根地址')
+    parser.add_argument('--mode', choices=['learn', 'library'], default='learn',
+                        help='library 只入公共书库，零模型调用；默认 learn 保留自动文本学习行为')
     parser.add_argument('--source-prefix', default='fanqie-export', help='无书籍元信息时使用的稳定来源前缀')
     parser.add_argument('--source-kind', required=True, choices=['human', 'ai'])
     parser.add_argument('--genre', default='')
@@ -183,11 +203,13 @@ def main():
     try:
         if args.settle_seconds < 1 or not 5 <= args.poll_seconds <= 3600 or not 1 <= args.batch_size <= 100:
             raise ValueError('稳定窗口须大于 0，扫描间隔为 5–3600 秒，每轮 1–100 本')
-        if not args.dry_run and not os.environ.get('NOVEL_UPLOAD_TOKEN'):
-            raise ValueError('请先设置 NOVEL_UPLOAD_TOKEN 环境变量')
+        token_name = 'NOVEL_USER_API_KEY' if args.mode == 'library' else 'NOVEL_UPLOAD_TOKEN'
+        if not args.dry_run and not os.environ.get(token_name):
+            raise ValueError('请先设置 ' + token_name + ' 环境变量')
         bridge = Bridge(args)
-        bridge.output(status='watching', max_rounds=args.max_rounds, strict=args.require_ready,
-                      message='只桥接 TXT 导出，不控制下载器。Ctrl+C 停止；不会删除原文件。')
+        bridge.output(status='watching', mode=args.mode, max_rounds=args.max_rounds if args.mode == 'learn' else 0,
+                      strict=args.require_ready, message=('仅入公共书库，零模型调用。' if args.mode == 'library' else '自动学习可能调用模型。') +
+                      '只桥接 TXT 导出，不控制下载器。Ctrl+C 停止；不会删除原文件。')
         bridge.scan()
         if args.once:
             time.sleep(args.settle_seconds)
