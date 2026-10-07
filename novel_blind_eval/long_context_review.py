@@ -32,6 +32,15 @@ def publish(c, comparison_id):
     require(comparison_id and len(runs) >= 2, '比较实验不存在')
     identity = lambda r: json.dumps([r[2], *[r[1].get(k) for k in ('model_snapshot', 'seed', 'task', 'turns', 'output_tokens', 'max_calls', 'max_tokens', 'split')]], sort_keys=True)
     require(len({identity(r) for r in runs}) == 1 and all(r[1].get('split') in ('training', 'evaluation') for r in runs), '只有同源、同模型、同预算、同用途的比较可以送评')
+    from . import long_context_supply as supply
+    for rid, req, _ in runs:
+        supply.source_gate(c, req['source'], req['split'], req.get('source_evidence', {}))
+        if req.get('review_id'):
+            supply.check_request(c, rid)
+            manifest = c.execute('SELECT manifest,baseline_run,candidate_run FROM long_context_reviews WHERE id=? AND comparison_id=?', (req['review_id'], comparison_id)).fetchone()
+            require(manifest and rid in (manifest['baseline_run'], manifest['candidate_run']), '复评绑定不正确', 409)
+            expected = json.loads(manifest['manifest'])['baseline' if rid == manifest['baseline_run'] else 'candidate']
+            require(req.get('writing_revision') == expected, '写法修订与冻结复评不一致', 409)
     require(all(c.execute("SELECT 1 FROM long_context_steps WHERE run_id=? AND turn=0 AND status='succeeded'", (r[0],)).fetchone() for r in runs), '所有对照至少完成第一章后才能送评')
     with db.tx(c):
         c.execute('INSERT OR IGNORE INTO long_context_publications VALUES(?,?,?)', (comparison_id, json.dumps([r[0] for r in runs]), db.now()))
@@ -39,9 +48,18 @@ def publish(c, comparison_id):
 
 
 def _public(c, issue):
-    out = {'id': issue['id'], 'chapter': issue['turn'] + 1, 'dimensions': list(arena.DIMENSIONS)}
+    from . import long_context_supply as supply
+    out = {'id': issue['id'], 'chapter': issue['turn'] + 1, 'scope': 'overall' if issue['turn'] == -1 else 'chapter', 'dimensions': list(arena.DIMENSIONS)}
     for side in ('a', 'b'):
         run_id = issue['run_' + side]
+        req = json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (run_id,)).fetchone()[0])
+        supply.source_gate(c, req['source'], req['split'], req.get('source_evidence', {}))
+        supply.check_request(c, run_id)
+        if issue['turn'] == -1:
+            chapters = c.execute("SELECT turn,response FROM long_context_steps WHERE run_id=? AND status='succeeded' ORDER BY turn", (run_id,)).fetchall()
+            require(len(chapters) == req['turns'], '整体对照尚未完成', 409)
+            out[side] = {'previous': req['source'][-2000:], 'content': '\n\n'.join(f'第 {r["turn"] + 1} 章\n{r["response"]}' for r in chapters)}
+            continue
         step = c.execute("SELECT response,context_snapshot FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (run_id, issue['turn'])).fetchone()
         require(step, '评测章节暂不可用', 409)
         # Only necessary prose; no source names, hidden prompts, strategy or model identity.
@@ -51,9 +69,11 @@ def _public(c, issue):
 
 def next_pair(c, participant):
     with db.tx(c):
-        old = c.execute("SELECT * FROM long_context_review_issues WHERE participant=? AND ballot='' ORDER BY created_at LIMIT 1", (participant,)).fetchone()
-        if old:
-            return _public(c, old)
+        for old in c.execute("SELECT * FROM long_context_review_issues WHERE participant=? AND ballot='' ORDER BY created_at", (participant,)).fetchall():
+            try:
+                return _public(c, old)
+            except (auth.AuthError, arena.generation_control.Paused):
+                continue
         for publication in c.execute('SELECT * FROM long_context_publications ORDER BY created_at'):
             ids = json.loads(publication['run_ids'])
             answered = {r[0] for r in c.execute('SELECT turn FROM long_context_review_issues WHERE participant=? AND comparison_id=?', (participant, publication['comparison_id']))}
@@ -63,12 +83,26 @@ def next_pair(c, participant):
             # Keep this reader's pair and A/B ordering through later chapters.
             prior = c.execute('SELECT run_a,run_b FROM long_context_review_issues WHERE participant=? AND comparison_id=? ORDER BY turn LIMIT 1', (participant, publication['comparison_id'])).fetchone()
             chosen = list(prior) if prior else secrets.SystemRandom().sample(ids, 2)
-            if not all(c.execute("SELECT 1 FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (r, turn)).fetchone() for r in chosen):
+            req = json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (chosen[0],)).fetchone()[0])
+            scope = req.get('review_scope', 'chapter')
+            if scope == 'overall' or turn >= req['turns']:
+                if scope == 'chapter' or -1 in answered:
+                    continue
+                turn = -1
+            if turn == -1:
+                if not all(c.execute("SELECT 1 FROM long_context_runs WHERE id=? AND status='finished'", (r,)).fetchone() for r in chosen):
+                    continue
+            elif not all(c.execute("SELECT 1 FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (r, turn)).fetchone() for r in chosen):
                 continue
             issue_id = uuid.uuid4().hex
+            candidate = dict(id=issue_id, participant=participant, comparison_id=publication['comparison_id'], run_a=chosen[0], run_b=chosen[1], turn=turn)
+            try:
+                out = _public(c, candidate)
+            except (auth.AuthError, arena.generation_control.Paused):
+                continue
             c.execute('INSERT INTO long_context_review_issues(id,participant,comparison_id,run_a,run_b,turn,created_at) VALUES(?,?,?,?,?,?,?)',
                       (issue_id, participant, publication['comparison_id'], *chosen, turn, db.now()))
-            return _public(c, c.execute('SELECT * FROM long_context_review_issues WHERE id=?', (issue_id,)).fetchone())
+            return out
     return {'done': True}
 
 
@@ -85,8 +119,34 @@ def vote(c, participant, data):
         if issue['ballot']:
             require(issue['ballot'] == ballot, '已提交的评分不能重复修改', 409)
             return {'counted': True}
+        _public(c, issue)  # Recheck source and revocation before accepting a new vote.
         for side in ('a', 'b'):
             values = [data[side][d] for d in arena.DIMENSIONS]
             c.execute('INSERT INTO long_context_reader_scores VALUES(?,?,?,?,?,?,?,?)', (issue['id'], issue['run_' + side], issue['turn'], *values, sum(values) / 4))
         c.execute('UPDATE long_context_review_issues SET ballot=?,voted_at=? WHERE id=?', (ballot, db.now(), issue['id']))
     return {'counted': True}
+
+
+def check_remote_issue(issue_id, participant):
+    from . import long_context_supply
+    with db.read() as c:
+        row = c.execute('SELECT * FROM long_context_review_issues WHERE id=? AND participant=?', (issue_id, participant)).fetchone()
+        require(row, '这份评测未分配给当前读者', 403)
+        requests = [json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (row['run_' + side],)).fetchone()[0]) for side in ('a', 'b')]
+    for req in requests:
+        long_context_supply.remote_source(req)
+
+
+def issue_next(participant):
+    with db.write(), db.connect() as c:
+        out = next_pair(c, participant)
+    if not out.get('done'):
+        check_remote_issue(out['id'], participant)
+    return out
+
+
+def submit_vote(participant, data):
+    require(isinstance(data, dict), '评分格式不正确')
+    check_remote_issue(str(data.get('id', '')), participant)
+    with db.write(), db.connect() as c:
+        return vote(c, participant, data)

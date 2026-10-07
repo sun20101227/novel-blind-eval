@@ -189,6 +189,8 @@ def check_request(run_id, c=None):
             return check_request(run_id, conn)
     row = c.execute('SELECT t.*,r.revision run_revision FROM long_context_tasks t JOIN long_context_task_runs r ON t.id=r.task_id WHERE r.run_id=?', (run_id,)).fetchone()
     if row is None:
+        from . import long_context_supply
+        long_context_supply.check_request(c, run_id)
         return None
     spec = json.loads(row['spec'])
     if not row['enabled'] or row['status'] == 'archived' or row['revision'] != row['run_revision']:
@@ -204,6 +206,8 @@ def check_request(run_id, c=None):
 def reserve_check(c, run_id, tokens):
     checked = check_request(run_id, c)
     if not checked:
+        from . import long_context_supply
+        long_context_supply.reserve_check(c, run_id, tokens)
         return
     row, spec = checked
     day = db.now()[:10]
@@ -355,8 +359,20 @@ def tick():
     try:
         control.guard()
         with db.read() as c:
-            rows = c.execute("SELECT id,spec FROM long_context_tasks WHERE enabled=1 AND status IN ('waiting','running','budget_wait') AND next_due<=? ORDER BY last_served,id", (time.time(),)).fetchall()
+            rows = c.execute("SELECT id,spec,last_served FROM long_context_tasks WHERE enabled=1 AND status IN ('waiting','running','budget_wait') AND next_due<=? ORDER BY last_served,id", (time.time(),)).fetchall()
+            review = c.execute("SELECT id,last_served FROM long_context_reviews WHERE enabled=1 AND status='queued' ORDER BY last_served,id LIMIT 1").fetchone()
         sid = next((r['id'] for r in rows if not json.loads(r['spec'])['schedule'] or schedules.current_window(json.loads(r['spec'])['schedule'])), None)
+        if review and (sid is None or review['last_served'] <= next(r['last_served'] for r in rows if r['id'] == sid)):
+            from . import long_context_supply
+            pool = runtime.background()
+            lease = pool.reserve()
+            try:
+                with db.write(), db.connect() as c:
+                    c.execute('UPDATE long_context_reviews SET last_served=? WHERE id=?', (time.time(), review['id']))
+                pool.run(lease, long_context_supply.unit, review['id']).result()
+            finally:
+                lease.close()
+            return True
         if sid is None:
             return False
         pool = runtime.background()
