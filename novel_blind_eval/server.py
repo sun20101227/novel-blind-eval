@@ -26,7 +26,7 @@ BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "�
 PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
-         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html"}
+         "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
 
 _rate = defaultdict(list)
 INSTANCE_ID = uuid.uuid4().hex
@@ -522,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                } or path.startswith('/api/admin/evolution/'))
+                } or path.startswith(('/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -533,7 +533,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html"):
+                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -1009,67 +1009,19 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 擂台
     def api_human_ai(self, c, parts, q):
-        """Create a source-blind battle from the public reader-upload pool."""
+        """Create a private human-vs-AI battle from a server-selected public fragment."""
         pid = self.participant(c)
         b = self.body()
-        need(set(b).issubset({'mode', 'request_key'}), "公共盲测不接受正文、来源或上传者字段")
+        need(isinstance(b, dict) and set(b) <= {"mode", "request_key"}, "盲测协议不接受用户文本或来源字段")
         need(b.get('mode', 'shared') == 'shared', "人工 AI 擂台只支持公共书库盲测")
-        request_key = b.get('request_key', '')
-        need(isinstance(request_key, str) and len(request_key) <= 128 and request_key.isascii(),
-             "request_key 不正确")
         need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
-        need(config.STORAGE_BACKEND == 'drive', "公共书库盲测需要云盘存储", 409)
         need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
-        ep = llm.endpoint()
-        if request_key:
-            seed = int.from_bytes(hashlib.sha256(f"{pid}:{request_key}".encode()).digest()[:8], 'big') % (2 ** 63)
-        else:
-            seed = random.SystemRandom().getrandbits(63)
-
-        def generate():
-            source_info = None
-            try:
-                from . import cloud_books
-                source_info = cloud_books.random_shared_fragment(seed)
-                prompt, full, target = llm.generate_human_ai(source_info['content'], ep=ep)
-            except llm.Blocked as e:
-                raise ApiError(422, str(e) or "模型没有返回可展示的正文，请重试") from None
-            except llm.LLMError as e:
-                raise ApiError(502, str(e)) from None
-
-            with db.write(), db.connect() as target_db:
-                human_vid = db.human_variant_id(target_db)
-                ai_vid = db.human_ai_variant_id(target_db)
-                premise_id = target_db.execute(
-                    "INSERT INTO premises(text,genre,mode,source,target_chars,active,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (prompt, "", "human_ai", "", target, 0, db.now())).lastrowid
-                target_db.execute("UPDATE premises SET source='public_library',source_file_id=?,uploaded_by=? WHERE id=?",
-                                  (source_info['file_id'], json.dumps({'user_id': source_info.get('uploader_id', ''),
-                                   'username': source_info.get('uploader_name', ''), 'seed': seed}, ensure_ascii=False), premise_id))
-                human_id = target_db.execute(
-                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (premise_id, human_vid, source_info['content'], source_info['content'],
-                     "公共书库盲测：来源由服务端审计", textutil.nchars(source_info['content']), db.now())).lastrowid
-                ai_id = target_db.execute(
-                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,model,chars,short,generation,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (premise_id, ai_vid, full, full, "人工仿写模式：模型根据情境提示生成",
-                     ep.get("model", ""), textutil.nchars(full), 0,
-                     json.dumps({"mode": "human_ai", "blind": True, "prompt": prompt,
-                                 "preset": llm.HUMAN_AI_PRESET, "target_chars": target,
-                                 "seed": seed, "source_file_id": source_info['file_id']}, ensure_ascii=False), db.now())).lastrowid
-                x, y = (human_id, ai_id) if random.random() < 0.5 else (ai_id, human_id)
-                db.issue(target_db, pid, "battle", x, y)
-                played = target_db.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
-                content = {r["id"]: r["content"] for r in target_db.execute(
-                    "SELECT id,content FROM texts WHERE id IN (?,?)", (x, y))}
-            return {"mode": "human_ai", "blind": True,
-                    "battle": {"premise_id": None,
-                               "intro": "公共书库片段盲测；请只按两篇正文判断。", "continuation": False,
-                               "a": {"id": x, "content": content[x]}, "b": {"id": y, "content": content[y]}},
-                    "played": played}
-
-        return Deferred(generate)
+        from . import blind_protocol
+        generator = blind_protocol.snapshot(llm.endpoint())
+        key = b.get("request_key") or uuid.uuid4().hex
+        need(isinstance(key, str), "request_key格式不正确")
+        need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
+        return Deferred(lambda: blind_protocol.human_request(pid, key, generator))
 
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
@@ -1237,6 +1189,13 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body() if method in ("POST", "PUT") else {}
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if parts == ['long-context', 'dashboard'] and method == 'GET':
+                return long_context_arena.dashboard(c)
+            if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'dashboard' and method == 'GET':
+                return long_context_arena.dashboard(c, int(parts[2]))
+            if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
+                return long_context_arena.score(c, int(parts[2]), int(parts[4]), b,
+                                                scorer=self._user['username'] if self._user else 'admin-token')
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
             if parts == ['long-context', 'runs'] and method == 'POST':
@@ -1246,14 +1205,43 @@ class Handler(BaseHTTPRequestHandler):
                 run_id = int(parts[2])
                 if method == 'GET':
                     return long_context_arena.get(run_id)
-                if method == 'POST' and parts[2].endswith('/retry'):
-                    long_context_arena.retry(c, run_id)
-                    return Deferred(lambda: long_context_arena.run(run_id))
             if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'retry' and method == 'POST':
                 run_id = int(parts[2]); long_context_arena.retry(c, run_id)
                 return Deferred(lambda: long_context_arena.run(run_id))
             raise ApiError(404, '长上下文研究接口不存在')
         from . import experiments
+        if parts and parts[0] == "self-evolution":
+            from . import self_evolution
+            actor = self._user["username"] if self._user else "admin"
+            if parts == ["self-evolution"] and method == "GET":
+                return self_evolution.list_runs(c)
+            if parts == ["self-evolution", "runs"] and method == "POST":
+                return self_evolution.create(c, b, actor=actor)
+            if len(parts) == 3 and parts[1] == "runs" and method == "GET":
+                return self_evolution.get(c, parts[2], detail=True)
+            if len(parts) == 5 and parts[1] == "runs" and parts[3] in ("approve", "rollback") and method == "POST":
+                return self_evolution.transition(c, parts[2], parts[4], parts[3], actor=actor)
+            raise ApiError(404, "离线策略评测接口不存在")
+        if parts and parts[0] == "plot-logic":
+            from . import blind_protocol, plot_logic
+            if parts == ["plot-logic"] and method == "GET":
+                return plot_logic.leaderboard(c, (q.get("candidate", [""])[0] or "").strip())
+            if parts == ["plot-logic", "runs"] and method == "POST":
+                need(isinstance(b, dict), "剧情逻辑评测参数不正确")
+                forbidden = {"context", "source", "source_id", "source_hash", "hidden_prompt", "fragment"}
+                need(not forbidden & set(b), "剧情逻辑评测不接受来源文本或隐藏提示")
+                pid = self.participant(c)
+                key = str(b.get("request_key") or uuid.uuid4().hex)
+                need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
+                snapshot = b.get("model_snapshot") or blind_protocol.snapshot(llm.endpoint())
+                case = blind_protocol.choose(c, pid, key, snapshot)
+                created = plot_logic.create_public(c, dict(b, model_snapshot=snapshot), case)
+                return Deferred(lambda: plot_logic.run(created["id"]))
+            if len(parts) == 3 and parts[1] == "runs" and method == "GET":
+                return plot_logic.get(int(parts[2]), expose_context=False)
+            if len(parts) == 6 and parts[1] == "runs" and parts[3] == "samples" and parts[5] == "score" and method == "POST":
+                return plot_logic.score(c, int(parts[2]), int(parts[4]), b, scorer="admin")
+            raise ApiError(404, "剧情逻辑榜单接口不存在")
         if parts and parts[0] == "batches":
             if len(parts) == 1 and method == "GET":
                 return {"batches": db.rows(c.execute("SELECT * FROM batches ORDER BY id DESC"))}

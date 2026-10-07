@@ -10,7 +10,7 @@
 </style>
 </head>
 <body><main class="lc"><h1>长上下文评分仪表盘</h1>
-<p class="meta"><a href="/admin">返回内容管理</a> · 比较三种压缩策略的剧情逻辑、前后文一致性和失败恢复。</p>
+<p class="meta"><a href="/admin">返回内容管理</a> · 比较六种上下文策略的剧情逻辑、前后文一致性和失败恢复。</p>
 <p class="lc-note"><b>脱敏研究视图：</b>这里仅返回聚合指标和轮次编号，不返回小说正文、上下文、提示词、来源哈希、模型快照、模型输出或错误原文。出现重试时会显示恢复告警，未恢复的运行需要人工核对。</p>
 <section class="lc-card"><div class="lc-actions"><h2>策略对比</h2><span class="grow"></span><button class="ghost" id="refresh">刷新</button></div><div id="strategies" class="lc-grid" aria-live="polite"><p class="lc-muted">正在读取……</p></div></section>
 <section class="lc-card"><h2>运行与失败恢复</h2><div id="runs" class="lc-muted">正在读取……</div></section>
@@ -20,7 +20,7 @@
 <script>App.mount(({ $, api, header, sessionReady, toast }) => {
 header('/long-context');
 const dims=[['causality','因果性'],['motivation','人物动机'],['foreshadowing','伏笔回收'],['timeline','时间线 / 设定']];
-const labels={tail:'保留末段（tail）',rolling_summary:'滚动上下文（rolling_summary）',hierarchical:'分层压缩（hierarchical）'};
+const labels={tail:'保留末段（tail）',rolling_summary:'滚动上下文（rolling_summary）',hierarchical:'分层压缩（hierarchical）',character_memory:'人物记忆（character_memory）',event_memory:'事件记忆（event_memory）',retrieval:'相关片段检索（retrieval）'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=v=>v===null||v===undefined?'—':`${(Number(v)*100).toFixed(1)}%`;
 const num=v=>v===null||v===undefined?'—':Number(v).toFixed(2);

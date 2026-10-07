@@ -24,8 +24,9 @@ CREATE TABLE IF NOT EXISTS blind_cases(
  id TEXT PRIMARY KEY, owner TEXT NOT NULL, request_key TEXT NOT NULL,
  source_id INTEGER NOT NULL, source_hash TEXT NOT NULL, source_ref TEXT NOT NULL,
  source_text TEXT NOT NULL, fragment_start INTEGER NOT NULL, fragment TEXT NOT NULL,
+ source_file_id TEXT DEFAULT '', source_uploader TEXT DEFAULT '{}',
  protocol TEXT NOT NULL, prompt_version TEXT NOT NULL, context_version TEXT NOT NULL,
- generator TEXT NOT NULL, hidden_prompt TEXT DEFAULT '', created_at TEXT,
+ generator TEXT NOT NULL, target TEXT DEFAULT '', hidden_prompt TEXT DEFAULT '', created_at TEXT,
  UNIQUE(owner,request_key));
 CREATE TABLE IF NOT EXISTS blind_outputs(
  id TEXT PRIMARY KEY, case_id TEXT NOT NULL, target TEXT NOT NULL,
@@ -109,25 +110,37 @@ def reserved(c, participant, source_hash):
         "LIMIT 1", (participant, source_hash)).fetchone()
 
 
-def choose(c, owner, request_key, generator):
+def choose(c, owner, request_key, generator, external=None):
     old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
     if old:
         return dict(old)
     heldout = {experiments.book_key(x) for x in experiments.heldout_books(c)}
     chosen, count = None, 0
+    if external:
+        body = str(external.get('content') or '').strip()
+        source_id = 'drive:' + str(external.get('file_id') or '')
+        require(external.get('file_id') and textutil.nchars(body) >= 200, '公共书库暂无符合长度要求的片段', 409)
+        source = dict(source_id=source_id, source_hash=external.get('source_hash') or digest(body))
+        require(unseen(c, owner, source) and not reserved(c, owner, source['source_hash']),
+                '公共书库暂无未读且可用于盲测的真人片段', 409)
+        chosen = (dict(id=source_id, source=str(external.get('name') or 'public-library'),
+                       uploaded_by=json.dumps({'uploader_user_id': str(external.get('uploader_id') or ''),
+                                               'username': str(external.get('uploader_name') or '')}, ensure_ascii=False)),
+                  body, source['source_hash'])
     # Reservoir sampling is uniform over eligible published fragments, without
     # downloading private Drive books or retaining the whole library in memory.
     rows = c.execute("SELECT t.id,substr(COALESCE(NULLIF(t.full_content,''),t.content),1,20001) body,"
                      "p.source,p.uploaded_by,p.id premise FROM texts t JOIN variants v ON v.id=t.variant_id "
                      "JOIN premises p ON p.id=t.premise_id WHERE v.kind='human' AND v.status='approved' "
                      "AND t.active=1 AND t.archived=0 AND p.active=1 AND p.mode='standard'")
-    for row in rows:
+    for row in rows if not external else ():
         if experiments.book_key(row['source']) in heldout or not row['source']:
             continue
         try:
             uploader = json.loads(row['uploaded_by'] or '{}')
         except (TypeError, json.JSONDecodeError):
             uploader = {}
+        uploader = uploader if isinstance(uploader, dict) else {}
         account = c.execute('SELECT id FROM users WHERE participant_id=?', (owner,)).fetchone()
         if account and (uploader.get('user_id') == account[0] or uploader.get('uploader_user_id') == str(account[0])):
             continue
@@ -148,8 +161,9 @@ def choose(c, owner, request_key, generator):
     fragment = body[start:start + size].strip()
     require(textutil.nchars(fragment) >= 200, '抽到的片段有效字数不足，请重新开始', 409)
     cid = uuid.uuid4().hex
-    c.execute('INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,protocol,prompt_version,context_version,generator,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    c.execute('INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,source_file_id,source_uploader,protocol,prompt_version,context_version,generator,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
               (cid, owner, request_key, row['id'], sha, row['source'], body, start, fragment,
+               str(external.get('file_id') or '') if external else '', row.get('uploaded_by', '{}') if external else '{}',
                VERSION, PROMPT_VERSION, CONTEXT_VERSION, encode(generator), db.now()))
     return dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (cid,)).fetchone())
 
@@ -216,30 +230,67 @@ def generate(case, target, max_calls=12):
         return dict(c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case['id'], encode(target))).fetchone())
 
 
+def select_case(owner, request_key, target):
+    """Called with a per-owner lease, outside the HTTP database connection."""
+    with db.read() as c:
+        old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
+        if old:
+            return dict(old)
+    external = None
+    if config.STORAGE_BACKEND == 'drive':
+        from . import cloud_books
+        seed = int.from_bytes(hashlib.sha256(f'{owner}:{request_key}'.encode()).digest()[:8], 'big')
+        def eligible(item):
+            with db.read() as c:
+                source = dict(source_id='drive:' + item['file_id'], source_hash=item['source_hash'])
+                return unseen(c, owner, source) and not reserved(c, owner, source['source_hash'])
+        external = cloud_books.random_shared_fragment(seed, eligible=eligible)
+    extraction = snapshot(models.resolve(purpose='analysis') or llm.endpoint())
+    with db.write(), db.connect() as c:
+        case = choose(c, owner, request_key, extraction, external=external)
+        c.execute('UPDATE blind_cases SET target=? WHERE id=?', (encode(target), case['id']))
+        return dict(case, target=encode(target))
+
+
+def human_request(owner, request_key, target):
+    with exclusive('human:' + owner):
+        case = select_case(owner, request_key, target)
+        frozen = json.loads(case.get('target') or case['generator'])
+        return _human_battle(case['id'], owner, frozen)
+
+
 def human_battle(case_id, participant, target):
     with exclusive('human:' + participant):
-        with db.read() as c:
-            case = dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (case_id,)).fetchone())
-            old = c.execute('SELECT * FROM blind_battles WHERE case_id=?', (case_id,)).fetchone()
-        if not old:
-            output = generate(case, target, max_calls=4)
-            with db.write(), db.connect() as c:
-                # Keep the private premise active so the normal issued-battle
-                # validation can accept its texts; arena issuance still
-                # excludes the human_ai mode and public exports filter it.
+        return _human_battle(case_id, participant, target)
+
+
+def _human_battle(case_id, participant, target):
+    with db.read() as c:
+        case = dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (case_id,)).fetchone())
+        old = c.execute('SELECT * FROM blind_battles WHERE case_id=?', (case_id,)).fetchone()
+    if not old:
+        output = generate(case, target, max_calls=4)
+        with db.write(), db.connect() as c:
+            # Keep the private premise active so the normal issued-battle
+            # validation can accept its texts; arena issuance still
+            # excludes the human_ai mode and public exports filter it.
+            if case.get('source_file_id'):
+                premise = c.execute("INSERT INTO premises(text,mode,source,source_file_id,uploaded_by,active,created_at) VALUES('','human_ai','public_library',?,?,1,?)",
+                                    (case.get('source_file_id', ''), case.get('source_uploader', '{}'), db.now())).lastrowid
+            else:
                 premise = c.execute("INSERT INTO premises(text,mode,active,created_at) VALUES('','human_ai',1,?)", (db.now(),)).lastrowid
-                variants = [db.human_variant_id(c), db.human_ai_variant_id(c)]
-                pair = [(variants[0], case['fragment']), (variants[1], output['content'])]
-                secrets.SystemRandom().shuffle(pair)  # IDs must not encode the human/AI order.
-                ids = [c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars,created_at) VALUES(?,?,?,?,?,?)',
-                                 (premise, vid, text, text, textutil.nchars(text), db.now())).lastrowid for vid, text in pair]
-                secrets.SystemRandom().shuffle(ids)
-                db.issue(c, participant, 'battle', *ids)
-                c.execute('INSERT INTO blind_battles VALUES(?,?,?,?,?)', (case_id, participant, premise, *ids))
-                c.execute('INSERT OR IGNORE INTO blind_exposures VALUES(?,?,?,?,?)', (participant, case['source_id'], case['source_hash'], case_id, db.now()))
-                old = dict(text_a=ids[0], text_b=ids[1])
-        with db.read() as c:
-            texts = {r['id']: r['content'] for r in c.execute('SELECT id,content FROM texts WHERE id IN (?,?)', (old['text_a'], old['text_b']))}
-            played = c.execute('SELECT COUNT(*) FROM battles WHERE participant_id=?', (participant,)).fetchone()[0]
-        return dict(mode='human_ai', blind=True, played=played, battle=dict(intro='', continuation=False,
-                    a=dict(id=old['text_a'], content=texts[old['text_a']]), b=dict(id=old['text_b'], content=texts[old['text_b']])))
+            variants = [db.human_variant_id(c), db.human_ai_variant_id(c)]
+            pair = [(variants[0], case['fragment']), (variants[1], output['content'])]
+            secrets.SystemRandom().shuffle(pair)  # IDs must not encode the human/AI order.
+            ids = [c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars,created_at) VALUES(?,?,?,?,?,?)',
+                             (premise, vid, text, text, textutil.nchars(text), db.now())).lastrowid for vid, text in pair]
+            secrets.SystemRandom().shuffle(ids)
+            db.issue(c, participant, 'battle', *ids)
+            c.execute('INSERT INTO blind_battles VALUES(?,?,?,?,?)', (case_id, participant, premise, *ids))
+            c.execute('INSERT OR IGNORE INTO blind_exposures VALUES(?,?,?,?,?)', (participant, case['source_id'], case['source_hash'], case_id, db.now()))
+            old = dict(text_a=ids[0], text_b=ids[1])
+    with db.read() as c:
+        texts = {r['id']: r['content'] for r in c.execute('SELECT id,content FROM texts WHERE id IN (?,?)', (old['text_a'], old['text_b']))}
+        played = c.execute('SELECT COUNT(*) FROM battles WHERE participant_id=?', (participant,)).fetchone()[0]
+    return dict(mode='human_ai', blind=True, played=played, battle=dict(intro='', continuation=False,
+                a=dict(id=old['text_a'], content=texts[old['text_a']]), b=dict(id=old['text_b'], content=texts[old['text_b']])))

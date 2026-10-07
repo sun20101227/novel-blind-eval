@@ -175,6 +175,10 @@ class HumanAICloudTest(HumanAITest):
         self.fixture.setUp()
         self.addCleanup(self.fixture.tearDown)
         self.fixture.attach()
+        self.source_file = self.fixture.store.client.create(
+            'reader-book.txt', SOURCE.encode(), 'raw',
+            properties={'uploader_user_id': '42', 'uploader_name': 'hidden-uploader',
+                        'upload_source': 'user_web', 'uploader_id': 'other-reader'})
 
     def test_cloud_reconnect_keeps_battle_and_releases_task(self):
         battle = self.create()

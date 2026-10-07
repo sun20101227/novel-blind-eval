@@ -380,6 +380,9 @@ MIGRATIONS = [
     ("plot_logic_runs", "context_version", "TEXT DEFAULT ''"),
     ("plot_logic_runs", "source_hash", "TEXT DEFAULT ''"),
     ("long_context_runs", "retry_count", "INTEGER NOT NULL DEFAULT 0"),
+    ("blind_cases", "source_file_id", "TEXT DEFAULT ''"),
+    ("blind_cases", "source_uploader", "TEXT DEFAULT '{}'"),
+    ("blind_cases", "target", "TEXT DEFAULT ''"),
 ]
 
 _write_lock = threading.RLock()

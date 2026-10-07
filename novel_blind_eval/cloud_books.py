@@ -88,7 +88,7 @@ def shared_allowed(item):
         return not any(experiments.book_key(row['source']) in held for row in sources)
 
 
-def random_shared_fragment(seed, minimum=200, maximum=None):
+def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
     """Choose a reproducible eligible chapter while keeping source metadata internal."""
     from . import human_ai_library, llm
     maximum = maximum or llm.human_ai_max_chars()
@@ -113,14 +113,24 @@ def random_shared_fragment(seed, minimum=200, maximum=None):
                 name, raw = read(item['id'], shared=True)
             except (ValueError, drive.DriveError, auth.AuthError):
                 continue
-            for title, content in human_ai_library.chapters(novel.decode(raw)):
+            chapters = human_ai_library.chapters(novel.decode(raw))
+            rng.shuffle(chapters)
+            for title, content in chapters:
                 text = content.strip()
                 n = len(''.join(text.split()))
-                if minimum <= n <= maximum:
+                if n >= minimum:
+                    if len(text) > maximum:
+                        start = rng.randrange(len(text) - maximum + 1)
+                        text = text[start:start + maximum].strip()
+                    if len(''.join(text.split())) < minimum:
+                        continue
                     props = item.get('appProperties', {})
-                    return dict(content=text, file_id=item['id'], name=name,
+                    sample = dict(content=text, file_id=item['id'], name=name,
+                                source_hash=hashlib.sha256(raw).hexdigest(),
                                 uploader_id=props.get('uploader_user_id', ''),
                                 uploader_name=props.get('uploader_name', ''), seed=int(seed))
+                    if eligible is None or eligible(sample):
+                        return sample
         raise auth.AuthError('公共书库暂无符合长度要求的片段', 409)
     finally:
         cloud.store.end_task()
