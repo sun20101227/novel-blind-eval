@@ -14,7 +14,8 @@ App.mount(({ $, api, header, sessionReady, toast }) => {
       if (!current) return;
       $('#chapterTitle').textContent = item.scope === 'overall' ? '整体故事对照' : `第 ${item.chapter} 章`;
       $('#reviewSubmit').textContent = item.scope === 'overall' ? '提交整体评分' : '提交本章评分';
-      $('#reviewPair').innerHTML = ['a','b'].map(side => `<section class="review-side"><h2>故事 ${side.toUpperCase()}</h2><details open><summary>必要前文</summary><div class="review-prose">${esc(item[side].previous)}</div></details><h3>本章</h3><div class="review-prose">${esc(item[side].content)}</div><fieldset class="review-scores"><legend>本章剧情评分（0–5）</legend>${dimensions.map(([key,label])=>`<label>${label}<select name="${side}_${key}" required><option value="">请选择</option>${[0,1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('')}</fieldset></section>`).join('');
+      const scopeLabel = item.scope === 'overall' ? '整体故事' : '本章';
+      $('#reviewPair').innerHTML = ['a','b'].map(side => `<section class="review-side"><h2>故事 ${side.toUpperCase()}</h2><details open><summary>必要前文</summary><div class="review-prose">${esc(item[side].previous)}</div></details><h3>${scopeLabel}</h3><div class="review-prose">${esc(item[side].content)}</div><fieldset class="review-scores"><legend>${scopeLabel}剧情评分（0–5）</legend>${dimensions.map(([key,label])=>`<label>${label}<select name="${side}_${key}" required><option value="">请选择</option>${[0,1,2,3,4,5].map(n=>`<option value="${n}">${n}</option>`).join('')}</select></label>`).join('')}</fieldset></section>`).join('');
       $('#reviewSubmit').disabled = false;
     } catch (error) { $('#reviewStatus').textContent = error.message; }
     finally { busy = false; $('#reviewNext').disabled = false; }
@@ -32,8 +33,8 @@ App.mount(({ $, api, header, sessionReady, toast }) => {
     busy = true; $('#reviewSubmit').disabled = true;
     try {
       await api('/api/long-context/vote', {method:'POST', body});
+      $('#reviewStatus').textContent = current.scope === 'overall' ? '整体评分已保存，可以继续下一组。' : '本章评分已保存，可以继续下一章。';
       current = null; $('#reviewForm').hidden = true;
-      $('#reviewStatus').textContent = '本章评分已保存，可以继续下一章。';
     } catch (error) { toast(error.message); $('#reviewSubmit').disabled = false; }
     finally { busy = false; }
   });
