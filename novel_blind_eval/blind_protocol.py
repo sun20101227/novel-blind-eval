@@ -253,7 +253,7 @@ def generate(case, target, max_calls=12):
         return dict(c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case['id'], encode(target))).fetchone())
 
 
-def select_case(owner, request_key, target):
+def select_case(owner, request_key, target, *, extraction_snapshot=None):
     """Called with a per-owner lease, outside the HTTP database connection."""
     with db.read() as c:
         old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
@@ -268,7 +268,7 @@ def select_case(owner, request_key, target):
                 source = dict(source_id='drive:' + item['file_id'], source_hash=item['source_hash'])
                 return unseen(c, owner, source) and not reserved(c, owner, source['source_hash'])
         external = cloud_books.random_shared_fragment(seed, eligible=eligible)
-    extraction = snapshot(models.resolve(purpose='analysis') or llm.endpoint())
+    extraction = extraction_snapshot if extraction_snapshot is not None else snapshot(models.resolve(purpose='analysis') or llm.endpoint())
     with db.write(), db.connect() as c:
         case = choose(c, owner, request_key, extraction, external=external)
         c.execute('UPDATE blind_cases SET target=? WHERE id=?', (encode(target), case['id']))

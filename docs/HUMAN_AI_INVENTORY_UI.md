@@ -1,5 +1,7 @@
 # 人工 AI 库存配置页补齐
 
+本文记录 `385ab77` 的单计划 UI 修复；后续独立多计划实现与最新接口见 [HUMAN_AI_MULTI_PLANS.md](HUMAN_AI_MULTI_PLANS.md)。
+
 入口为 `/human-ai-inventory#inventoryForm`。此提交仍为全站单一计划，页面明确说明保存是更新配置，不提供虚构的新增多计划入口；独立多计划按 `HUMAN_AI_MULTI_PLAN_DESIGN.md` 后续实施。
 
 生成模型从管理员模型目录选择；已失效绑定保留显示，不静默替换默认模型。显示实际已保存生成模型，以及系统当前默认 analysis / generation 提炼模型。生成模型在保存时冻结供新任务使用；提炼模型目前在选取每份原文时冻结，不支持本页单独指定。修改配置不重写已存在 ready/unknown 任务和样本的两种模型快照，也不清账或自动重发。

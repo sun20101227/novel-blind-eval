@@ -7,21 +7,27 @@ function setup(api){
   const nodes={},fields={};
   const $=id=>nodes[id]??={events:{},textContent:'',innerHTML:'',disabled:false,addEventListener(n,f){this.events[n]=f;}};
   $('#inventoryForm').elements={namedItem:k=>fields[k]??={value:''}};
-  let refresh;const signal={aborted:false};
-  const scopedApi=(p,o)=>p==='/api/admin/model-groups'?Promise.resolve({profiles:[{id:'chosen',name:'<Model>',available:true}]}):api(p,o);
-  vm.runInNewContext(script,{App:{mount:f=>f({$,api:scopedApi,header(){},sessionReady:Promise.resolve(),signal,on:(node,event,fn)=>node.addEventListener(event,fn),poll:f=>{refresh=f;f();}})},FormData:class{
+  let refresh,key=0;const signal={aborted:false},dialogs=[];
+  const makeNode=()=>({events:{},setAttribute(){},remove(){},addEventListener(n,f){this.events[n]=f;}});
+  $('#inventoryForm').parentNode={append:box=>dialogs.push(box)};
+  const scopedApi=async(p,o)=>{
+    if(p==='/api/admin/model-groups')return {profiles:[{id:'chosen',name:'<Model>',available:true}]};
+    const out=await api(p,o);return !o&&p==='/api/admin/human-ai/plans'&&!out.plans?{plans:[out],can_edit:out.can_edit,default_plan_id:out.plan.id}:out;
+  };
+  vm.runInNewContext(script,{URLSearchParams,location:{search:''},crypto:{randomUUID:()=>`key-${++key}`},App:{motion:{openDialog(){}},mount:f=>f({$,api:scopedApi,header(){},sessionReady:Promise.resolve(),signal,document:{createElement:makeNode},on:(node,event,fn)=>node.addEventListener(event,fn),poll:f=>{refresh=f;f();}})},FormData:class{
     get(k){return fields[k]?.value??'';}getAll(k){return k==='owner'?['selected-account']:[];}
   }});
-  return {$,fields,refresh:()=>refresh(),signal};
+  return {$,fields,refresh:()=>refresh(),signal,confirm:(accepted=true)=>{const box=dialogs.at(-1);box.returnValue=accepted?'confirm':'cancel';box.events.close();},dialogs};
 }
-const data={can_edit:true,plan:{enabled:false,owners:['selected-account'],max_pending:3,interval_seconds:30,daily_calls:20,daily_tokens:100000,profile_id:null,schedule:null},accounts:[{participant_id:'selected-account',username:'<private>'}],usage:{calls:0,reserved_tokens:0},inventory:[]};
+const data={can_edit:true,plan:{id:'default',name:'默认计划',revision:3,enabled:false,owners:['selected-account'],max_pending:3,interval_seconds:30,daily_calls:20,daily_tokens:100000,profile_id:null,schedule:null},accounts:[{participant_id:'selected-account',username:'<private>'}],usage:{calls:0,reserved_tokens:0},inventory:[],tasks:[]};
 test('inventory saves explicit audience, typed budgets and optional window',async()=>{
   let saved;const f=setup(async(p,o)=>{if(o)saved={p,...o};return data;});await flush();
   assert.match(f.$('#inventoryAccounts').innerHTML,/&lt;private&gt;/);
   Object.assign(f.fields.enabled,{value:'yes'});
   for(const [k,value] of Object.entries({window:'scheduled',start:'22:00',end:'06:00',utc_offset:'480',weekdays:'0,6'}))f.$('#inventoryForm').elements.namedItem(k).value=value;
-  await f.$('#inventoryForm').events.submit({preventDefault(){}});
+  const pending=f.$('#inventoryForm').events.submit({preventDefault(){}});await flush();f.confirm();await pending;
   assert.equal(saved.method,'PUT');assert.equal(saved.body.enabled,true);
+  assert.equal(saved.p,'/api/admin/human-ai/plans/default');assert.equal(saved.body.revision,3);
   assert.equal(JSON.stringify(saved.body.owners),'["selected-account"]');
   assert.equal(saved.body.daily_calls,20);assert.equal(saved.body.schedule.utc_offset,480);
   assert.equal(JSON.stringify(saved.body.schedule.weekdays),'[0,6]');
@@ -58,4 +64,41 @@ test('a status response started before save cannot overwrite the saved configura
   f.fields.daily_calls.value='12';await f.$('#inventoryForm').events.submit({preventDefault(){}});
   resolveRead(data);await pending;
   assert.equal(f.fields.daily_calls.value,12);
+});
+test('new plans use POST with stable request key on uncertain save and independent model selectors',async()=>{
+  const writes=[];let fail=true;
+  const f=setup(async(p,o)=>{if(o){writes.push(o);if(fail){fail=false;throw Error('响应丢失');}return {...data,plan:{...data.plan,id:'second',name:o.body.name,revision:1}};}return data;});await flush();
+  f.$('#inventoryNew').events.click();f.fields.name.value='独立计划';f.fields.profile_id.value='chosen';f.fields.extraction_profile_id.value='chosen';
+  await f.$('#inventoryForm').events.submit({preventDefault(){}});
+  await f.$('#inventoryForm').events.submit({preventDefault(){}});
+  assert.equal(writes[0].method,'POST');assert.equal(writes[0].body.request_key,writes[1].body.request_key);
+  assert.equal(writes[1].body.extraction_profile_id,'chosen');assert.equal(writes[1].body.revision,undefined);
+  assert.equal(f.$('#inventoryPlan').value,'second');
+});
+test('cancelled confirmation sends no paid enable or unknown recovery request',async()=>{
+  let writes=0;
+  const view={...data,plan:{...data.plan,enabled:true},tasks:[{id:'unknown',owner:'selected-account',status:'uncertain',stage:'extracting',needs_ack:true}]};
+  const f=setup(async(p,o)=>{if(o)writes++;return view;});await flush();
+  assert.match(f.$('#inventoryTasks').innerHTML,/结果未知/);assert.match(f.$('#inventoryTasks').innerHTML,/核验后恢复/);
+  const event={target:{closest:()=>({dataset:{task:'unknown',action:'retry'}})}};
+  const cancelled=f.$('#inventoryTasks').events.click(event);await flush();f.confirm(false);await cancelled;assert.equal(writes,0);
+  const accepted=f.$('#inventoryTasks').events.click(event);await flush();assert.match(f.dialogs.at(-1).innerHTML,/重复计费/);f.confirm();await accepted;assert.equal(writes,1);
+});
+test('unknown cancellation warns that budget and account occupation remain',async()=>{
+  let sent;
+  const view={...data,plan:{...data.plan,enabled:true},tasks:[{id:'unknown',owner:'selected-account',status:'uncertain',stage:'cancelled',needs_ack:true}]};
+  const f=setup(async(p,o)=>{if(o)sent={p,...o};return view;});await flush();
+  const pending=f.$('#inventoryTasks').events.click({target:{closest:()=>({dataset:{task:'unknown',action:'cancel'}})}});await flush();
+  for(const text of ['可能仍在执行并计费','预算不退','账号占用保留','不会自动重发','全站门禁'])assert.ok(f.dialogs.at(-1).innerHTML.includes(text));
+  f.confirm();await pending;assert.equal(sent.body.acknowledge_uncertain,true);assert.match(sent.p,/\/tasks\/unknown\/cancel$/);
+  assert.match(f.$('#inventoryTasks').innerHTML,/结果未知/);
+});
+test('polling retains edited revision and renders conflict owner without raw markup',async()=>{
+  let latest=data,saved;
+  const f=setup(async(p,o)=>{if(o){saved=o;return latest;}return latest;});await flush();
+  f.fields.name.value='草稿';f.$('#inventoryForm').events.input();
+  latest={...data,plan:{...data.plan,revision:4},conflicts:[{owner:'selected-account',plan_id:'another',plan_name:'<another>',task_id:'old',status:'failed',reason:'须显式取消或恢复'}]};
+  await f.refresh();assert.match(f.$('#inventoryConflicts').innerHTML,/&lt;another&gt;/);
+  assert.match(f.$('#inventoryConflicts').innerHTML,/plan=another/);
+  await f.$('#inventoryForm').events.submit({preventDefault(){}});assert.equal(saved.body.revision,3);
 });

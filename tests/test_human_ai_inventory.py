@@ -112,9 +112,10 @@ class InventoryTest(unittest.TestCase):
             uid = c.execute('SELECT id FROM users WHERE participant_id=?', (self.client.pid,)).fetchone()[0]
             db.set_meta(c, 'primary_admin_identity', json.dumps([uid, self.client.pid]))
         self.assertEqual(self.client.call('PUT', path, {'enabled': False}, {'X-CSRF-Token': ''})[0], 403)
-        self.assertEqual(self.client.call('PUT', path, {'enabled': False})[0], 200)
+        self.assertEqual(self.client.call('PUT', path, {'enabled': False})[0], 409)
+        self.assertEqual(self.client.call('PUT', path, {'enabled': False, 'revision': 0})[0], 200)
         self.assertTrue(self.client.call('GET', path)[1]['can_edit'])
-        self.assertEqual(self.client.call('PUT', path, {'enabled': True, 'owners': ['unregistered']})[0], 400)
+        self.assertEqual(self.client.call('PUT', path, {'enabled': True, 'owners': ['unregistered'], 'revision': 1})[0], 400)
 
     def test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers(self):
         second = self.reader()
@@ -127,7 +128,7 @@ class InventoryTest(unittest.TestCase):
             models_before = [tuple(r) for r in c.execute('SELECT id,generator,target FROM blind_cases ORDER BY id')]
             used = inventory.usage(c)
         with patch.object(llm, 'endpoint', return_value=dict(fixture.ENDPOINT, model='new-model')):
-            view = self.plan([self.client.pid, second.pid])
+            view = self.plan([self.client.pid, second.pid], profile_id=None)
         self.assertEqual(view['plan']['model_snapshot']['model'], 'new-model')
         self.assertEqual({t['status'] for t in view['tasks']}, {'ready', 'uncertain'})
         self.assertEqual({t['generation_model'] for t in view['tasks']}, {'synthetic'})

@@ -563,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                } or path.startswith(('/api/human-ai/tasks/', '/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
+                } or path.startswith(('/api/human-ai/tasks/', '/api/admin/human-ai/plans', '/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -1248,7 +1248,24 @@ class Handler(BaseHTTPRequestHandler):
                 return dict(human_ai_inventory.status(c), can_edit=self.is_super_admin(c))
             if method == 'PUT':
                 need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
-                return dict(human_ai_inventory.save(c, b), can_edit=True)
+                return dict(human_ai_inventory.save(c, b, require_revision=True), can_edit=True)
+        if parts[:2] == ['human-ai', 'plans']:
+            from . import human_ai_plans
+            if method == 'GET' and len(parts) in (2, 3):
+                out = human_ai_plans.listing(c) if len(parts) == 2 else human_ai_plans.status(c, parts[2])
+                return dict(out, can_edit=self.is_super_admin(c))
+            need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
+            if method == 'POST' and len(parts) == 2:
+                return dict(human_ai_plans.create(c, b), can_edit=True)
+            if len(parts) == 3 and method in ('PUT', 'DELETE'):
+                return dict(human_ai_plans.save(c, self.body() if method == 'DELETE' else b, parts[2], require_revision=True, archive=method == 'DELETE'), can_edit=True)
+            if len(parts) == 6 and parts[3] == 'tasks' and parts[5] in ('retry', 'cancel') and method == 'POST':
+                need(isinstance(b, dict) and set(b) <= {'acknowledge_uncertain'} and type(b.get('acknowledge_uncertain', False)) is bool, '任务操作字段不正确')
+                need(c.execute('SELECT 1 FROM human_ai_plan_tasks WHERE plan_id=? AND task_id=?', (parts[2], parts[4])).fetchone(), '此任务不属于该计划', 404)
+                from . import human_ai_tasks
+                if parts[5] == 'retry':
+                    human_ai_plans.check(c, human_ai_tasks.get(c, '', parts[4], admin=True))
+                return Deferred(lambda: human_ai_tasks.control('', parts[4], parts[5], acknowledge=b.get('acknowledge_uncertain', False), admin=True), track=False)
         if len(parts) == 4 and parts[:2] == ['human-ai', 'tasks'] and parts[3] == 'retry' and method == 'POST':
             need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
             need(set(b) <= {'acknowledge_uncertain'} and b.get('acknowledge_uncertain') is True, '请明确确认可能重复计费')

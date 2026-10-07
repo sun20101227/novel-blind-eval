@@ -102,7 +102,7 @@ class InventoryJourney(unittest.TestCase):
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)', (pid, vid, source, source, len(source)))
         code, page = self.client.call('GET', '/human-ai-inventory')
         self.assertEqual(code, 200); self.assertIn('inventoryForm', page)
-        body = dict(enabled=True, owners=[self.client.pid], max_pending=1, interval_seconds=1, daily_calls=4)
+        body = dict(enabled=True, owners=[self.client.pid], max_pending=1, interval_seconds=1, daily_calls=4, revision=0)
         self.assertEqual(self.client.call('PUT', path, body, {'X-CSRF-Token': ''})[0], 403)
         self.assertEqual(self.client.call('PUT', path, body, {'X-Admin-Token': 'synthetic-inventory-token'})[0], 403)
         self.assertEqual(self.reader().call('PUT', path, body)[0], 403)
@@ -123,7 +123,7 @@ class InventoryJourney(unittest.TestCase):
                 self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': 'journey-claim'})[1]['battle'], claim['battle'])
                 self.assertEqual(model.call_count, 4)
                 # Disable via the same primary-admin UI API, retaining the exact budget ledger.
-                self.assertEqual(self.client.call('PUT', path, {'enabled': False})[0], 200)
+                self.assertEqual(self.client.call('PUT', path, {'enabled': False, 'revision': 1})[0], 200)
                 self.assertEqual(self.client.call('GET', path)[1]['usage']['calls'], 4)
                 with db.read() as c:
                     self.assertEqual(human_tasks.get(c, self.client.pid, second)['status'], 'cancelled')

@@ -188,7 +188,7 @@ def check_budget(c, task_id, messages, max_tokens):
 
 
 def control(owner, task_id, action, *, acknowledge=False, admin=False):
-    if action != 'cancel':
+    if action != 'cancel' or (admin and acknowledge is True):
         with _worker_lock:
             blind.require(task_id not in _live, '本次调用尚未结束，请等待再恢复', 409)
     with db.write(), db.connect() as c:
@@ -197,6 +197,8 @@ def control(owner, task_id, action, *, acknowledge=False, admin=False):
             blind.require(row['status'] != 'claimed', '已经领取的对战不能取消准备', 409)
             blind.require(not c.execute('SELECT 1 FROM blind_battles WHERE case_id=?', (row['case_id'],)).fetchone(), '已经领取的对战不能取消准备', 409)
             unknown = c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND status IN ('sending','uncertain')", (row['case_id'],)).fetchone()
+            # A local acknowledgement cannot prove the remote call terminated or
+            # clear site-wide unknown gates. Cancellation keeps its account lease.
             state = 'uncertain' if unknown else 'cancelled'
             c.execute("UPDATE human_ai_tasks SET status=?,stage='cancelled',updated_at=? WHERE id=?", (state, db.now(), task_id))
             if c.execute('SELECT 1 FROM human_ai_inventory_tasks WHERE task_id=?', (task_id,)).fetchone():
@@ -248,7 +250,9 @@ def process(task_id):
         check(task_id)
         with db.read() as c:
             saved = c.execute('SELECT * FROM blind_cases WHERE id=?', (row['case_id'],)).fetchone()
-        case = dict(saved) if saved else blind.select_case(row['owner'], 'pool:' + task_id, json.loads(row['target']))
+            binding = c.execute('SELECT extraction_snapshot FROM human_ai_plan_tasks WHERE task_id=?', (task_id,)).fetchone()
+        extraction = json.loads(binding[0]) if binding and binding[0] else None
+        case = dict(saved) if saved else blind.select_case(row['owner'], 'pool:' + task_id, json.loads(row['target']), extraction_snapshot=extraction)
         with db.write(), db.connect() as c:
             c.execute('UPDATE human_ai_tasks SET case_id=?,updated_at=? WHERE id=?', (case['id'], db.now(), task_id))
         check(task_id)
