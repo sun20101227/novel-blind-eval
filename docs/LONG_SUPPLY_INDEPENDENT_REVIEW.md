@@ -168,3 +168,29 @@ node --test tests/long-context-score-dashboard.test.cjs
 本轮边界：没有浏览器视觉验收，6ffef3d 的历史桌面/手机证据不能直接继承为这两个新 SHA 的浏览器通过结果。只验证临时库、fake Drive 和合成最终传输，不证明真实供应商、生产 Drive 或生产吞吐。Drive 新实现 `71fde45` 为独立交付，**未混入以上固定组合**。全仓既有六项失败/错误未在本轮重跑或关闭，不能据本轮局部结果宣布整体可发布。
 
 多计划 unknown 取消按最新契约保留原未知记录、原任务与账号占用，不采用早期“局部 acknowledged 后释放账号”的提议。尚无多计划固定 SHA，本轮没有对其工作树给出通过结论。
+
+## 7457c08 多计划固定组合后续验收
+
+上述“多计划未固定”是前一阶段状态。本次已收到并只验收下列精确提交；`590c0c5`、`98f1543` 为随后协调板同步/追加，不纳入产品候选身份。
+
+| 组件 | 本次精确提交 |
+|---|---|
+| resource（含已交付 Drive 自动恢复） | `71fde45b6073f0ea379b37bf7c0c5bb2c084defd` |
+| writing | `8ea834a81ba912ad5f81dd89810a66aca2f64510` |
+| arena 多计划 | `7457c0804291133f5d5966b35df89c920ab38d04` |
+
+原样组合树 `3df0093d72cad8a87e1409c1ef920a58315b2ead`，隔离副本 `outputs/arena-combination-7457c08`；610 个文件与 git archive 逐字节核对，`fixture-manifest.json` 记录文件 SHA256。仍只有协调文档冲突保留双方行，没有修改候选程序或测试，没有适配 mock scope/guard/slot 来使组合通过。
+
+独立脚本 `tools/review_human_ai_plans.py` **3/3、零跳过，8.104 秒**：
+
+- 两计划并发准备，直接将 `model_governance` 全站预算设为一次（没有改人工 AI 局部常量），真实 `llm.chat` 最终只发送一次、全站仅一条成功账本。提高额度并显式恢复原任务后两份 ready，最终四次物理调用、四条全站成功账本；嵌套 scope 的外层资格检查实际执行，未产生外层重复计费，四个 operation 精确等于原 task/owner 与 `case_id:extract`、`case_id:generate:<目标摘要>`。
+- unknown 请求后取消、`db.init`、并发重新保存另一计划目标（一个 200、一个 409）和两个实际 tick，任务数仍为一、原 task/case/模型不变、局部未知与完整全站账本和预算不变。局部显式恢复后零模型发送，全站 unknown 仍拦截；再经独立主管理员全站风险确认和原任务恢复才完成，最终总额保留首次未知调用，共三次物理调用，原提炼 operation 沿用。缺 CSRF 的全站确认返回 403。
+- 持有真实模型槽位，使计划 A 进入生产等待队列后用 HTTP 停用；等待线程及时退出，零发送、零全站预留，无局部 sending/uncertain 残留。计划 B 随后正常生成两次并 ready，模型槽位和排队票据释放。
+
+这些测试只模拟最终 `_legacy_chat` 传输，保留 `llm.chat`、嵌套 `request_scope`、真实槽位、适配器与全站持久账本。不以作者适配测试替代实装接入。
+
+同一组合追加 Drive 三项交叉回归 **3/3，3.651 秒**：未确认结果核对为已应用时复用不重复收费；核对为未应用时 unknown 持续阻断；离线管理员/维护取消权限与 CSRF 可达。多计划页面原样执行测试 **9/9**。日志分别为 `outputs/human-ai-plans-7457c08-independent.log`、`drive-recovery-7457c08-integration.log`、`human-ai-plans-7457c08-page.log`。
+
+**浏览器缺口明确保留：**实现方报告只读 AX 可读取，旧 `localhost:4797/jobs` 模态页点击关闭时 `Input.dispatchMouseEvent` 5 秒超时后停止。双计划创建、双模型、启停、占用冲突、409、归档和 unknown 完整浏览器旅程均未完成；本方没有重复浏览器执行，也没有以 HTTP/VM 通过冒充浏览器或手机交互通过，没有因工具失败改断言或绕过 unknown。
+
+本范围未发现新增资源接入阻塞，可作为这些固定提交的定向合并证据；不等于全仓发布通过。此前固定 resource 全量 5 失败/1 错误尚未关闭，其他负责人工作台统计修复仍未提供本方可验的固定 SHA；未运行生产 Drive、真实付费模型、生产部署或全量吞吐测试。
