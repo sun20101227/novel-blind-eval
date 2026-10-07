@@ -34,11 +34,11 @@ class LongContextScoreDashboardTest(unittest.TestCase):
             out = long_context_arena.dashboard(c)
         self.assertTrue(out['redacted'])
         self.assertEqual([x['strategy'] for x in out['strategies']], list(long_context_arena.STRATEGIES))
-        tail = out['strategies'][0]
+        tail = next(x for x in out['strategies'] if x['strategy'] == 'tail')
         self.assertEqual(tail['logic']['causality'], 4)
         self.assertEqual(tail['consistency']['continuity_rate'], 1)
         self.assertEqual(tail['consistency']['non_repetition_rate'], 1)
-        rolling = out['strategies'][1]
+        rolling = next(x for x in out['strategies'] if x['strategy'] == 'rolling_summary')
         self.assertEqual(rolling['recovered_runs'], 1)
         self.assertEqual(rolling['recovery_rate'], 1)
         forbidden = {'source', 'source_digest', 'model_snapshot', 'prompt', 'response', 'compressed_context', 'error', 'name'}

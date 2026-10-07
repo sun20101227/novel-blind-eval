@@ -62,7 +62,7 @@ def _run_calibration_cli() -> None:
     if payload.get("reproducible") is not True:
         raise RuntimeError("calibration result is not reproducible")
     rows = payload.get("strategies", [])
-    if {row.get("strategy") for row in rows} != {"tail", "rolling_summary", "hierarchical", "character_memory", "event_memory", "retrieval"}:
+    if {row.get("strategy") for row in rows} != {"full", "tail", "rolling_summary", "hierarchical", "character_memory", "event_memory", "retrieval"}:
         raise RuntimeError("calibration strategy matrix is incomplete")
     for row in rows:
         if row.get("retry_count") != 1 or row.get("recovered_runs") != 1 or row.get("recovery_rate") != 1.0:

@@ -1190,7 +1190,7 @@ class Handler(BaseHTTPRequestHandler):
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
             if parts == ['long-context', 'dashboard'] and method == 'GET':
-                return long_context_arena.dashboard(c)
+                return long_context_arena.dashboard(c, q.get("run_id", [None])[0])
             if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'dashboard' and method == 'GET':
                 return long_context_arena.dashboard(c, int(parts[2]))
             if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
@@ -1198,16 +1198,25 @@ class Handler(BaseHTTPRequestHandler):
                                                 scorer=self._user['username'] if self._user else 'admin-token')
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
-            if parts == ['long-context', 'runs'] and method == 'POST':
-                result = long_context_arena.create(c, b)
-                return Deferred(lambda: long_context_arena.run(result['id']))
+            if parts in (['long-context', 'runs'], ['long-context', 'comparisons']) and method == 'POST':
+                from . import blind_protocol
+                payload = dict(b, model_snapshot=blind_protocol.profile_snapshot(c, b['profile_id']) if b.get('profile_id') else blind_protocol.snapshot(llm.endpoint()))
+                if parts[-1] == 'comparisons':
+                    result = long_context_arena.create_comparison(c, payload)
+                    return result
+                result = long_context_arena.create(c, payload)
+                return Deferred(lambda: long_context_arena.start(result['id']))
             if len(parts) == 3 and parts[1] == 'runs':
                 run_id = int(parts[2])
                 if method == 'GET':
-                    return long_context_arena.get(run_id)
-            if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'retry' and method == 'POST':
-                run_id = int(parts[2]); long_context_arena.retry(c, run_id)
-                return Deferred(lambda: long_context_arena.run(run_id))
+                    return long_context_arena.dashboard(c, run_id)
+            if len(parts) == 4 and parts[1] == 'runs' and method == 'POST':
+                run_id = int(parts[2])
+                if parts[3] == 'pause':
+                    return long_context_arena.pause(c, run_id)
+                if parts[3] in ('retry', 'resume'):
+                    long_context_arena.retry(c, run_id, b.get('acknowledge_uncertain') is True)
+                    return Deferred(lambda: long_context_arena.start(run_id))
             raise ApiError(404, '长上下文研究接口不存在')
         from . import experiments
         if parts and parts[0] == "self-evolution":
