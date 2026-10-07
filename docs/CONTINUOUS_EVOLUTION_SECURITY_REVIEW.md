@@ -14,7 +14,9 @@ $env:PYTHONIOENCODING='utf-8'
 python -B tools/review_continuous_evolution_security.py --checkout '候选源码的绝对路径' -v
 ```
 
-脚本只从候选读取模块；关闭字节码写入，每例使用临时数据库、临时凭据和模拟模型。不会访问真实模型、Drive 或生产数据库。脚本不应用补丁，修复前预期为 3 个失败，修复后应为 3 个通过。可以在命令末尾指定 `SafetyProbes.<方法名>` 单独执行。
+脚本只从候选读取模块；关闭字节码写入，每例使用临时数据库、临时凭据和模拟模型。不会访问真实模型、Drive 或生产数据库。脚本不应用补丁。原三项安全断言保持不变，另有两项正常对照：修复前预期 3 个失败、2 个通过，修复后应为 5 个通过。可以在命令末尾指定 `SafetyProbes.<方法名>` 单独执行。
+
+正常对照为 `test_unrevoked_release_still_generates_and_queued_evolution_runs` 与 `test_normal_strategy_status_api_remains_usable_by_secondary_admin`：未回滚的发布写法须可制定生成计划、执行生成、启动新的排队演进；普通写法的合法管理员状态更新须继续返回 200 并允许生成。两项在 49dbdaa 基线均通过，防止通过禁用全部功能让负向测试假通过。
 
 依赖的原有 fixture 是候选的 `tests/test_continuous_evolution.py::ContinuousEvolution` 与 `tests/test_evolution_feedback.py::FeedbackContracts.seed_reviews`。后者仅负责构造符合长篇评审表结构的匿名双侧评分；不替代权限接口验证。
 

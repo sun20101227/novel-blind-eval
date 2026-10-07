@@ -37,6 +37,50 @@ class SafetyProbes(unittest.TestCase):
             evolution.approve(c, self.user, row['candidate_id'])
             return evolution.publish(c, self.user, row['candidate_id'])['release']
 
+    def test_unrevoked_release_still_generates_and_queued_evolution_runs(self):
+        release = self.release()
+        with db.read() as c:
+            variant = db.row(c.execute('SELECT * FROM variants WHERE id=?', (release['variant_id'],)).fetchone())
+            self.assertGreater(llm.generation_plan(c, release['variant_id'], [self.dev])['total'], 0)
+        with patch.object(llm, 'chat', side_effect=self.reply) as calls:
+            _, output, _ = llm.generate(variant, {'text': '正常写法生成对照', 'target_chars': 100})
+            self.assertTrue(output)
+            self.assertGreater(calls.call_count, 0)
+        with db.connect() as c:
+            self.feedback(c, 'reader2')
+            worker.configure(c, self.user, {'base_variant_id': release['variant_id']})
+            db.set_meta(c, 'evolution_loop_state', '{}')
+            rid = worker.enqueue(c)
+            self.assertIsNotNone(rid)
+        with patch.object(llm, 'chat', side_effect=self.reply) as calls:
+            worker.tick()
+            row, _ = self.last()
+            print('CONTROL unrevoked-queued', json.dumps(dict(new_model_calls=calls.call_count, run_status=row['status'])))
+            self.assertEqual(row['id'], rid)
+            self.assertEqual(row['status'], 'succeeded')
+            self.assertGreater(calls.call_count, 0)
+
+    def test_normal_strategy_status_api_remains_usable_by_secondary_admin(self):
+        with db.connect() as c:
+            c.execute("UPDATE variants SET status='pending' WHERE id=?", (self.base,))
+            auth.create_user(c, 'audit-operator', 'operator@example.test', 'synthetic-password', role='admin', verified=True)
+        http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with patch.object(server, '_rate', defaultdict(list)), patch.object(config, 'PUBLIC_URL', ''):
+                client = test_auth.Client(f'http://127.0.0.1:{http.server_port}')
+                self.assertEqual(client.login('audit-operator', 'synthetic-password')[0], 200)
+                code, result = client.call('POST', f'/api/admin/variants/{self.base}/status', {'status': 'approved'})
+                self.assertEqual(code, 200, result)
+                with db.read() as c:
+                    self.assertGreater(llm.generation_plan(c, self.base, [self.dev])['total'], 0)
+                print('CONTROL normal-status', json.dumps(dict(http=code, generation_allowed=True)))
+        finally:
+            http.shutdown()
+            http.server_close()
+            thread.join(3)
+
     def test_rollback_cannot_be_undone_by_generic_secondary_admin_status_api(self):
         release = self.release()
         with db.connect() as c:
