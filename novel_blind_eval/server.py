@@ -136,11 +136,15 @@ class Handler(BaseHTTPRequestHandler):
             self._pending_response = lambda: self.send_json(obj, status, extra_headers)
             return
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._response_status = status
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header('X-App-Revision', ASSET_REVISION)
+        if status >= 400:
+            self.close_connection = True
+            self.send_header('Connection', 'close')
         for k, v in (extra_headers or []):
             self.send_header(k, v)
         self.end_headers()
@@ -203,6 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 block = self.rfile.read1(min(65536, n - len(raw)))
                 need(block, "请求内容不完整", 400)
                 raw.extend(block)
+                self._body_bytes_read += len(block)
         except TimeoutError:
             self.close_connection = True
             raise ApiError(408, "请求读取超时，请重试") from None
@@ -370,6 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         self._collect_response = True
         self._pending_response = None
         self._body = {}
+        self._body_bytes_read = 0
+        self._response_status = 0
         self._rate_result = None
         self.connection.settimeout(15)
         try:
@@ -379,8 +386,42 @@ class Handler(BaseHTTPRequestHandler):
         if self._pending_response:
             try:
                 self._pending_response()
+                self.discard_rejected_body()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
                 self.close_connection = True
+
+    def discard_rejected_body(self):
+        """Keep a late small body from resetting an already sent rejection.
+
+        Authentication stays before body parsing. Cleanup happens after the
+        response and outside database locks, bounded by both bytes and time.
+        """
+        if self._response_status < 400 or self.headers.get('Transfer-Encoding'):
+            return
+        lengths = self.headers.get_all('Content-Length') or []
+        if len(lengths) != 1:
+            return
+        try:
+            remaining = min(65536, int(lengths[0]) - self._body_bytes_read)
+        except ValueError:
+            return
+        if remaining <= 0:
+            return
+        self.close_connection = True
+        deadline = time.monotonic() + .1
+        try:
+            self.wfile.flush()
+            while remaining > 0:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                block = self.rfile.read1(min(8192, remaining))
+                if not block:
+                    break
+                remaining -= len(block)
+        except (OSError, TimeoutError):
+            pass  # The rejection has already been sent; never retry the action.
 
     def _dispatch(self, method):
         from . import cloud, drive, system, experiments, automation, maintenance, accounts
