@@ -25,7 +25,12 @@ CREATE TABLE IF NOT EXISTS download_jobs(
  attempts INTEGER NOT NULL DEFAULT 0, rights_confirmed INTEGER NOT NULL DEFAULT 0,
  rights_confirmed_at TEXT NOT NULL DEFAULT '', checkpoint TEXT NOT NULL DEFAULT 'queued',
  resume_count INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
- lease_until REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+ lease_until REAL NOT NULL DEFAULT 0, source_id TEXT NOT NULL DEFAULT '',
+ source_item_id TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '',
+ error_code TEXT NOT NULL DEFAULT '',
+ error_stage TEXT NOT NULL DEFAULT '', error_retryable INTEGER NOT NULL DEFAULT 0,
+ error_id TEXT NOT NULL DEFAULT '', last_error_at TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_download_queue ON download_jobs(status,created_at);
 CREATE TABLE IF NOT EXISTS download_events(
  id INTEGER PRIMARY KEY, job_id TEXT NOT NULL, event TEXT NOT NULL,
@@ -34,6 +39,7 @@ CREATE INDEX IF NOT EXISTS ix_download_events_job ON download_events(job_id,id);
 CREATE TABLE IF NOT EXISTS download_scheduler(
  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 1,
  paused INTEGER NOT NULL DEFAULT 0, interval_seconds INTEGER NOT NULL DEFAULT 0,
+ next_request_at REAL NOT NULL DEFAULT 0,
  last_run_at REAL NOT NULL DEFAULT 0, next_run_at REAL NOT NULL DEFAULT 0,
  revision INTEGER NOT NULL DEFAULT 1, failure_streak INTEGER NOT NULL DEFAULT 0,
  failure_total INTEGER NOT NULL DEFAULT 0, last_failure_at REAL NOT NULL DEFAULT 0,
@@ -41,6 +47,16 @@ CREATE TABLE IF NOT EXISTS download_scheduler(
  alert_threshold INTEGER NOT NULL DEFAULT 3, alert_active INTEGER NOT NULL DEFAULT 0,
  alert_acknowledged_at REAL NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);
 INSERT OR IGNORE INTO download_scheduler(id,updated_at) VALUES(1,CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS download_recoveries(
+ request_id TEXT PRIMARY KEY, result TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS download_sources(
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, adapter TEXT NOT NULL,
+ enabled INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}',
+ rights_scope TEXT NOT NULL DEFAULT '', max_batch INTEGER NOT NULL DEFAULT 20,
+ interval_seconds INTEGER NOT NULL DEFAULT 3600, next_run_at REAL NOT NULL DEFAULT 0,
+ last_run_at REAL NOT NULL DEFAULT 0, last_error_code TEXT NOT NULL DEFAULT '',
+ last_error_at REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_download_sources_due ON download_sources(enabled,next_run_at);
 """
 MAX_BATCH = 20
 MAX_PENDING = 100
@@ -53,7 +69,73 @@ _worker = None
 _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
 _wake = threading.Event()
-_last_request_at = 0.0
+
+# These messages are application-owned. Provider response bodies, URLs and
+# exception text never enter the queue database or the administrator UI.
+ERROR_CATALOG = {
+    'queued': ('任务已排队', '等待采集服务领取；如长时间不变，请检查调度器状态。', False),
+    'running': ('任务正在采集', '等待本次采集完成；运行中的任务不会被重复领取。', False),
+    'saved': ('小说已保存到云盘', '先预览并确认内容，再从云端小说库导入。', False),
+    'interrupted': ('任务因服务重启而中断', '先核对云盘文件，再恢复整本采集；检查点只用于审计，不支持章节续传。', True),
+    'lease_expired': ('下载租约已过期', '检查采集器和服务器负载，再点击“恢复任务”；不会自动重复发起。', True),
+    'cancelled': ('任务已取消', '如需继续，请明确点击“重新下载”。', True),
+    'collector_failure': ('采集服务请求失败', '检查采集器容器、网络和允许的书源域名，修复后重新检查并重试。', True),
+    'collector_unavailable': ('无法连接采集服务', '检查 NOVEL_COLLECTOR_URL、容器健康状态和网络连通性。', True),
+    'collector_auth': ('采集服务令牌不匹配', '核对平台与采集器的 NOVEL_COLLECTOR_TOKEN，再点击“检查采集服务”。', False),
+    'collector_config': ('采集服务配置无效', '按部署文档核对根地址和两端令牌；容器间使用服务名及内部端口。', False),
+    'collector_busy': ('采集服务忙或被限流', '等待当前任务结束，增加两本之间的间隔，再单独重试。', True),
+    'collector_redirect': ('采集接口发生重定向', '填写最终采集根地址；平台不会向跳转地址发送令牌。', False),
+    'collector_protocol': ('采集服务协议不兼容', '检查固定版本采集镜像、响应类型和 health 协议，修复后重新检查。', False),
+    'result_too_large': ('小说超过 16 MiB 上限', '改用符合大小上限的合法文本；不会自动截断或保存残缺小说。', False),
+    'collector_forbidden': ('书源未获采集器允许', '只下载已获授权的作品，并在采集器中精确配置该书源域名。', False),
+    'collector_timeout': ('单本采集超时', '检查书源是否可访问和章节权限，适当降低请求频率后重试。', True),
+    'invalid_result': ('采集结果不是完整 TXT', '检查书源规则、章节权限和验证码页面；确认后重新采集。', False),
+    'drive_unavailable': ('云盘保存未完成', '先重连并检查小说库是否已有该文件，再恢复任务，避免盲目重复保存。', True),
+    'result_uncertain': ('云盘写入结果待核对', '先在云盘小说库核对文件；确认不存在后才重新下载。', False),
+    'lease_lost': ('任务租约已失效', '检查云盘状态后点击“恢复任务”；旧检查点不会被静默覆盖。', True),
+    'failed': ('下载失败', '查看此页的处理建议，修复配置后再重试。', True),
+}
+
+DISCOVERY_MAX_BATCH = 50
+DISCOVERY_MAX_SOURCES = 20
+DISCOVERY_MAX_RESPONSE = 512 * 1024
+
+
+def _catalog(code, status='failed'):
+    return ERROR_CATALOG.get(code, ERROR_CATALOG.get(status, ERROR_CATALOG['failed']))
+
+
+def _error_detail(row):
+    row = dict(row)
+    status = str(row.get('status') or 'failed')
+    code = row.get('error_code') if row.get('error_code') in ERROR_CATALOG else status
+    if code not in ERROR_CATALOG:
+        code = 'failed'
+    summary, hint, default_retryable = _catalog(code, status)
+    return {
+        'job_id': row.get('id'), 'status': status,
+        'checkpoint': row.get('checkpoint') or 'queued',
+        'error_code': code, 'summary': summary,
+        'next_step': hint, 'retryable': default_retryable,
+        'stage': row.get('error_stage') if row.get('error_stage') in
+                 ('queue', 'collector', 'validation', 'upload', 'commit', 'recovery', 'scheduler') else '',
+        'error_id': row.get('error_id') if re.fullmatch(r'[a-f0-9]{12}', row.get('error_id') or '') else '',
+        'attempts': int(row.get('attempts') or 0),
+        'resume_count': int(row.get('resume_count') or 0),
+        'last_error_at': row.get('last_error_at') or '',
+        'updated_at': row.get('updated_at') or '',
+    }
+
+
+def _error_values(code, stage):
+    return code, stage, int(_catalog(code)[2]), '', db.now()
+
+
+def fail(code, status=502):
+    from .server import ApiError
+    exc = ApiError(status, _catalog(code)[0] + '；' + _catalog(code)[1])
+    exc.download_code = code
+    raise exc
 
 
 def _record(job_id, event, message=''):
@@ -91,12 +173,14 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def connection():
     url = os.environ.get('NOVEL_COLLECTOR_URL', '').rstrip('/')
     token = os.environ.get('NOVEL_COLLECTOR_TOKEN', '')
-    p = urlsplit(url)
-    require(p.scheme in ('http', 'https') and p.hostname and not
-            (p.username or p.password or p.query or p.fragment or p.path),
-            '请在服务器配置 NOVEL_COLLECTOR_URL（采集服务根地址）', 409)
-    require(24 <= len(token) <= 4000 and token.isascii() and not any(c.isspace() for c in token),
-            '请配置至少 24 位的 NOVEL_COLLECTOR_TOKEN', 409)
+    try:
+        p = urlsplit(url)
+        valid = p.scheme in ('http', 'https') and p.hostname and not (p.username or p.password or p.query or p.fragment or p.path)
+        valid = valid and p.port != 0
+    except ValueError:
+        valid = False
+    if not valid or not (24 <= len(token) <= 4000 and token.isascii() and not any(c.isspace() for c in token)):
+        fail('collector_config', 409)
     return url, token
 
 
@@ -109,17 +193,48 @@ def request(path, body=None):
         with opener.open(req, timeout=660 if body is not None else 5) as response:
             limit = cloud_books.MAX_BYTES if body is not None else 65536
             raw = response.read(limit + 1)
-            require(len(raw) <= limit, '采集结果超出大小上限', 502)
+            if len(raw) > limit:
+                fail('result_too_large')
             expected = 'text/plain' if body is not None else 'application/json'
-            require(response.headers.get_content_type() == expected, '采集服务返回了不支持的内容类型', 502)
+            if response.headers.get_content_type() != expected:
+                fail('collector_protocol')
             return raw
     except urllib.error.HTTPError as exc:
-        messages = {401: '采集服务令牌不匹配', 403: '书源未被采集服务允许',
-                    409: '采集服务忙，请稍后重试', 413: '小说超过 16 MiB 上限',
-                    422: '未得到完整 TXT，请检查书源和章节下载情况', 504: '单本采集超时，请稍后重试'}
-        require(False, messages.get(exc.code, '采集服务请求失败，请检查服务配置'), 502)
-    except (OSError, TimeoutError, ValueError):
-        require(False, '无法连接采集服务，请检查部署、网络和令牌', 502)
+        codes = {401: 'collector_auth', 403: 'collector_forbidden', 409: 'collector_busy',
+                 429: 'collector_busy', 413: 'result_too_large', 422: 'invalid_result', 504: 'collector_timeout'}
+        code = 'collector_redirect' if 300 <= exc.code < 400 else codes.get(exc.code, 'collector_failure')
+        exc.close()
+        fail(code)
+    except TimeoutError:
+        fail('collector_timeout')
+    except (OSError, ValueError):
+        fail('collector_unavailable')
+
+
+def request_json(path, body):
+    """Call a bounded JSON discovery endpoint without following redirects."""
+    url, token = connection()
+    req = urllib.request.Request(url + path, data=json.dumps(body, ensure_ascii=False).encode(),
+                                 headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        with opener.open(req, timeout=30) as response:
+            raw = response.read(DISCOVERY_MAX_RESPONSE + 1)
+            if len(raw) > DISCOVERY_MAX_RESPONSE:
+                fail('result_too_large')
+            if response.headers.get_content_type() != 'application/json':
+                fail('collector_protocol')
+            return json.loads(raw.decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        code = 'collector_redirect' if 300 <= exc.code < 400 else ({401: 'collector_auth', 403: 'collector_forbidden',
+                 404: 'collector_protocol', 409: 'collector_busy', 429: 'collector_busy', 422: 'invalid_result'}
+                 .get(exc.code, 'collector_failure'))
+        exc.close()
+        fail(code)
+    except TimeoutError:
+        fail('collector_timeout')
+    except (OSError, ValueError, UnicodeError):
+        fail('collector_protocol')
 
 
 def status():
@@ -127,33 +242,163 @@ def status():
     return dict(configured=configured, enabled=enabled(), interval_seconds=interval_seconds(),
                 backend=config.STORAGE_BACKEND, max_batch=MAX_BATCH,
                 max_pending=MAX_PENDING, max_bytes=cloud_books.MAX_BYTES, schedule=schedule_status(),
-                operations=operations_status())
+                operations=operations_status(), discovery=discovery_status())
+
+
+def discovery_status():
+    """Return configured discovery adapters, never their credentials or URLs."""
+    try:
+        with db.read() as c:
+            rows = c.execute('SELECT id,name,adapter,enabled,config,rights_scope,max_batch,interval_seconds,next_run_at,'
+                             'last_run_at,last_error_code,last_error_at,updated_at FROM download_sources '
+                             'ORDER BY id LIMIT ?', (DISCOVERY_MAX_SOURCES,)).fetchall()
+    except (cloud.Unavailable, drive.DriveError):
+        return dict(state='storage_unavailable', sources=[])
+    sources = []
+    for row in rows:
+        item = dict(row)
+        cfg = json.loads(item.pop('config') or '{}')
+        item['category'] = cfg.get('category', '')
+        item['update_existing'] = bool(cfg.get('update_existing', True))
+        item.pop('rights_scope', None)
+        item['enabled'] = bool(item['enabled'])
+        item['configured'] = bool(row['rights_scope'])
+        sources.append(item)
+    return dict(state='ready' if sources else 'unconfigured', sources=sources)
+
+
+def configure_discovery(body):
+    require(isinstance(body, dict) and set(body) == {'sources'}, '热门来源配置字段不正确')
+    sources = body['sources']
+    require(isinstance(sources, list) and len(sources) <= DISCOVERY_MAX_SOURCES, '来源数量超过上限')
+    normalized = []
+    seen = set()
+    for item in sources:
+        require(isinstance(item, dict) and set(item) <= {'id', 'name', 'adapter', 'enabled', 'rights_scope',
+                                                          'category', 'interval_seconds', 'max_batch', 'update_existing'}, '来源字段不正确')
+        sid = str(item.get('id') or '').strip()
+        require(re.fullmatch(r'[a-zA-Z0-9_-]{1,48}', sid) and sid not in seen, '来源编号无效或重复')
+        seen.add(sid)
+        adapter = item.get('adapter', 'collector-discover-v1')
+        require(adapter == 'collector-discover-v1', '当前只支持已审核的 collector-discover-v1 适配器')
+        name = str(item.get('name') or sid).strip()
+        category = str(item.get('category') or '').strip()
+        scope = str(item.get('rights_scope') or '').strip()
+        require(1 <= len(name) <= 80 and len(category) <= 80, '来源名称或榜单分类过长')
+        require(not item.get('enabled') or scope, '启用热门来源前必须填写授权范围')
+        interval = item.get('interval_seconds', 3600)
+        limit = item.get('max_batch', DISCOVERY_MAX_BATCH)
+        require(type(item.get('enabled', False)) is bool and type(interval) is int and 300 <= interval <= 86400,
+                '来源间隔应为 300–86400 秒')
+        require(type(limit) is int and 1 <= limit <= DISCOVERY_MAX_BATCH, '来源每次最多发现 1–50 本')
+        update_existing = item.get('update_existing', True)
+        require(type(update_existing) is bool, '更新章节开关必须是布尔值')
+        normalized.append(dict(id=sid, name=name, adapter=adapter, enabled=item.get('enabled', False),
+                               rights_scope=scope[:500], category=category, interval_seconds=interval, max_batch=limit,
+                               update_existing=update_existing))
+    with db.write(), db.connect() as c:
+        now = time.time()
+        active = {x['id'] for x in normalized}
+        if active:
+            c.execute('DELETE FROM download_sources WHERE id NOT IN (' + ','.join('?' * len(active)) + ')', tuple(active))
+        else:
+            c.execute('DELETE FROM download_sources')
+        for item in normalized:
+            config = json.dumps({'category': item.pop('category'), 'update_existing': item.pop('update_existing')}, ensure_ascii=False)
+            c.execute('INSERT INTO download_sources(id,name,adapter,enabled,config,rights_scope,max_batch,interval_seconds,next_run_at,created_at,updated_at) '
+                      'VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,adapter=excluded.adapter,enabled=excluded.enabled,config=excluded.config,rights_scope=excluded.rights_scope,max_batch=excluded.max_batch,interval_seconds=excluded.interval_seconds,updated_at=excluded.updated_at',
+                      (item['id'], item['name'], item['adapter'], int(item['enabled']), config, item['rights_scope'],
+                       item['max_batch'], item['interval_seconds'], now, db.now(), db.now()))
+    _wake.set()
+    logs.event('download.discovery.configure')
+    return discovery_status()
+
+
+def _discover_source(row):
+    cfg = json.loads(row['config'] or '{}')
+    result = request_json('/discover', {'category': cfg.get('category', ''), 'limit': int(row['max_batch'])})
+    require(isinstance(result, dict) and isinstance(result.get('items'), list), '热门来源返回格式不兼容', 502)
+    items = result['items'][:int(row['max_batch'])]
+    books = []
+    for item in items:
+        require(isinstance(item, dict), '热门来源条目格式不兼容', 502)
+        url = normalize_url(item.get('url'))
+        title = str(item.get('title') or urlsplit(url).hostname).strip()[:160]
+        source_item_id = str(item.get('item_id') or item.get('id') or '').strip()[:120]
+        books.append((url, title, source_item_id))
+    return books
+
+
+def discover_due():
+    """Discover a bounded, authorized source once; no source means no-op."""
+    if config.STORAGE_BACKEND != 'drive' or not enabled():
+        return dict(state='disabled', discovered=0, queued=0)
+    with db.read() as c:
+        row = c.execute("SELECT * FROM download_sources WHERE enabled=1 AND rights_scope!='' AND next_run_at<=? "
+                        'ORDER BY next_run_at,id LIMIT 1', (time.time(),)).fetchone()
+    if not row:
+        return dict(state='unconfigured', discovered=0, queued=0)
+    sid = row['id']
+    try:
+        books = _discover_source(row)
+        queued = []
+        with db.write(), db.connect() as c:
+            pending = int(c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0])
+            room = max(0, MAX_PENDING - pending)
+            cfg = json.loads(row['config'] or '{}')
+            for url, title, item_id in books:
+                old = c.execute('SELECT id FROM download_jobs WHERE url=?', (url,)).fetchone()
+                if len(queued) >= room:
+                    continue
+                if old:
+                    old_state = c.execute('SELECT status FROM download_jobs WHERE id=?', (old['id'],)).fetchone()[0]
+                    if not bool(cfg.get('update_existing', True)) or old_state in ('queued', 'running'):
+                        continue
+                    now = db.now()
+                    c.execute("UPDATE download_jobs SET status='queued',checkpoint='queued',message='来源发现更新，等待重新采集',"
+                              "rights_confirmed=1,rights_confirmed_at=?,source_id=?,source_item_id=?,source_name=?,updated_at=? "
+                              "WHERE id=? AND status NOT IN ('queued','running')", (now, row['id'], item_id, row['name'], now, old['id']))
+                    if c.execute('SELECT changes()').fetchone()[0] == 1:
+                        queued.append(old['id'])
+                    continue
+                job_id = uuid.uuid4().hex
+                now = db.now()
+                c.execute("INSERT INTO download_jobs(id,url,title,status,rights_confirmed,rights_confirmed_at,source_id,source_item_id,source_name,created_at,updated_at) VALUES(?,?,?,'queued',1,?,?,?,?,?,?)",
+                          (job_id, url, title, now, row['id'], item_id, row['name'], now, now))
+                queued.append(job_id)
+            c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=\'\',last_error_at=0,updated_at=? WHERE id=?',
+                      (time.time(), time.time() + int(row['interval_seconds']), db.now(), sid))
+        for job_id in queued:
+            _record(job_id, 'discovered', '已由授权热门来源发现并排队')
+        logs.event('download.discovery.success', category='download')
+        return dict(state='ready', source_id=sid, discovered=len(books), queued=len(queued))
+    except Exception as exc:
+        code = _failure_info(exc, 'discovery')[0]
+        with db.write(), db.connect() as c:
+            c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=?,last_error_at=?,updated_at=? WHERE id=?',
+                      (time.time(), time.time() + int(row['interval_seconds']), code, time.time(), db.now(), sid))
+        _scheduler_failure(code)
+        return dict(state='error', source_id=sid, discovered=0, queued=0, error_code=code)
 
 
 def schedule_status():
-    """Return the durable queue scheduler state without exposing its lease."""
+    """Return confirmed scheduler state; unavailable storage never looks enabled."""
+    fallback = dict(available=False, enabled=False, paused=True, interval_seconds=0,
+                    last_run_at=0, next_run_at=0, next_request_at=0, revision=0,
+                    failure_streak=0, failure_total=0, last_failure_at=0,
+                    last_failure_code='', last_success_at=0, alert_threshold=ALERT_THRESHOLD,
+                    alert_active=False, alert_acknowledged_at=0)
     try:
-        with db.connect() as c:
-            row = c.execute('SELECT enabled,paused,interval_seconds,last_run_at,next_run_at,revision, '
-                            'failure_streak,failure_total,last_failure_at,last_failure_code,last_success_at, '
-                            'alert_threshold,alert_active,alert_acknowledged_at FROM download_scheduler WHERE id=1').fetchone()
+        with db.read() as c:
+            row = c.execute('SELECT * FROM download_scheduler WHERE id=1').fetchone()
         if not row:
-            return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
-                        last_run_at=0, next_run_at=0, revision=0, failure_streak=0,
-                        failure_total=0, last_failure_at=0, last_failure_code='', last_success_at=0,
-                        alert_threshold=ALERT_THRESHOLD, alert_active=False, alert_acknowledged_at=0)
-        return dict(enabled=bool(row['enabled']), paused=bool(row['paused']),
-                    interval_seconds=int(row['interval_seconds']), last_run_at=float(row['last_run_at']),
-                    next_run_at=float(row['next_run_at']), revision=int(row['revision']),
-                    failure_streak=int(row['failure_streak']), failure_total=int(row['failure_total']),
-                    last_failure_at=float(row['last_failure_at']), last_failure_code=row['last_failure_code'],
-                    last_success_at=float(row['last_success_at']), alert_threshold=int(row['alert_threshold']),
-                    alert_active=bool(row['alert_active']),
-                    alert_acknowledged_at=float(row['alert_acknowledged_at']))
-    except Exception:
-        # A missing/unavailable store must not make the health/status endpoint hang.
-        return dict(enabled=True, paused=False, interval_seconds=DEFAULT_SCHEDULE_INTERVAL,
-                    last_run_at=0, next_run_at=0, revision=0)
+            return fallback
+        out = {key: row[key] for key in fallback if key != 'available'}
+        out.update(available=True, enabled=bool(row['enabled']), paused=bool(row['paused']),
+                   alert_active=bool(row['alert_active']))
+        return out
+    except (cloud.Unavailable, drive.DriveError):
+        return fallback
 
 
 def set_schedule(body):
@@ -191,7 +436,7 @@ def operations_status():
     events = 0
     oldest_event = ''
     try:
-        with db.connect() as c:
+        with db.read() as c:
             counts = {str(row['status']): int(row['count']) for row in
                       c.execute('SELECT status,COUNT(*) AS count FROM download_jobs GROUP BY status')}
             events = int(c.execute('SELECT COUNT(*) FROM download_events').fetchone()[0])
@@ -229,6 +474,16 @@ def _failure_code(exc):
     return 'collector_failure'
 
 
+def _failure_info(exc, stage):
+    """Only typed, application-owned categories may be persisted."""
+    code = getattr(exc, 'download_code', '')
+    if code not in ERROR_CATALOG:
+        code = 'drive_unavailable' if isinstance(exc, (cloud.Unavailable, drive.DriveError)) else 'collector_failure'
+    values = list(_error_values(code, stage))
+    values[3] = uuid.uuid4().hex[:12]
+    return tuple(values)
+
+
 def _scheduler_failure(code):
     """Increment a redacted failure counter and activate the threshold alert."""
     stamp = time.time()
@@ -260,11 +515,11 @@ def _scheduler_success():
 def enabled():
     default = os.environ.get('NOVEL_DOWNLOAD_ENABLED', '1').strip().lower() not in ('0', 'false', 'off', 'no')
     try:
-        with db.connect() as c:
+        with db.read() as c:
             value = db.get_meta(c, 'download_enabled')
             return default if value is None else value == '1'
-    except Exception:
-        return default
+    except (cloud.Unavailable, drive.DriveError):
+        return False
 
 
 def set_enabled(value):
@@ -283,9 +538,12 @@ def interval_seconds():
 
 
 def health():
-    r = json.loads(request('/health'))
-    require(isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1,
-            '采集服务协议不兼容', 502)
+    try:
+        r = json.loads(request('/health'))
+    except (ValueError, UnicodeError):
+        fail('collector_protocol')
+    if not (isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1):
+        fail('collector_protocol')
     return {k: r.get(k) for k in ('engine', 'protocol', 'revision', 'allowed_hosts', 'ready')}
 
 
@@ -350,8 +608,8 @@ def submit(body):
 
 
 def listing():
-    with db.connect() as c:
-        items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,created_at,updated_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
+    with db.read() as c:
+        items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,source_id,source_item_id,source_name,error_code,error_stage,error_retryable,last_error_at,created_at,updated_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
         counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
     return dict(items=items, counts=counts)
 
@@ -377,19 +635,34 @@ def action(sid, action):
             checkpoint = 'cancelled'
         else:
             require(False, '没有这个操作', 404)
-        c.execute("UPDATE download_jobs SET status=?,message=?,checkpoint=?,lease_token='',lease_until=0,resume_count=resume_count+?,"
-                  'updated_at=? WHERE id=?', (state, message, checkpoint, int(action in ('retry', 'resume')), db.now(), sid))
+        c.execute("UPDATE download_jobs SET status=?,message=?,checkpoint=?,lease_token='',lease_until=0,"
+                  "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,resume_count=resume_count+?,"
+                  'updated_at=? WHERE id=?',
+                  (state, message, checkpoint, 'cancelled' if action == 'cancel' else '',
+                   'queue' if action == 'cancel' else '', 1 if action == 'cancel' else 0,
+                   '',
+                   db.now() if action == 'cancel' else '', int(action in ('retry', 'resume')), db.now(), sid))
     _wake.set()
     _record(sid, action, message)
     return dict(ok=True)
 
 
 def job_log(sid):
-    with db.connect() as c:
+    with db.read() as c:
         require(c.execute('SELECT 1 FROM download_jobs WHERE id=?', (sid,)).fetchone(), '下载任务不存在', 404)
         rows = c.execute('SELECT event,message,created_at FROM download_events WHERE job_id=? ORDER BY id DESC LIMIT 100',
                          (sid,)).fetchall()
     return {'job_id': sid, 'events': [dict(row) for row in reversed(rows)]}
+
+
+def job_error(sid):
+    """Return a safe, actionable error summary for one administrator task."""
+    with db.read() as c:
+        row = c.execute('SELECT id,status,message,checkpoint,attempts,resume_count,error_code,error_stage,'
+                        'error_retryable,error_id,last_error_at,updated_at FROM download_jobs WHERE id=?',
+                        (sid,)).fetchone()
+    require(row, '下载任务不存在', 404)
+    return _error_detail(row)
 
 
 def recover():
@@ -398,16 +671,60 @@ def recover():
         # Keep the last durable checkpoint (collecting/validated) so a resume
         # can explain where the interrupted attempt stopped; the lease itself
         # is always cleared before an administrator may resume it.
-        c.execute("UPDATE download_jobs SET status='interrupted',lease_token='',lease_until=0,message='服务重启或重新连接，请检查小说库后恢复',updated_at=? WHERE status='running'", (db.now(),))
+        code, stage, retryable, hint, error_at = _error_values('interrupted', 'recovery')
+        c.execute("UPDATE download_jobs SET status='interrupted',lease_token='',lease_until=0,"
+                  "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,"
+                  "message='服务重启或重新连接，请检查小说库后恢复',updated_at=? WHERE status='running'",
+                  (code, stage, retryable, hint, error_at, db.now()))
     for row in rows:
         _record(row['id'], 'interrupted', '服务重启或重新连接，等待管理员恢复')
+    return {'interrupted': len(rows)}
+
+
+def recover_all(body):
+    """One explicit, idempotent batch; never replay an uncertain Drive save."""
+    require(isinstance(body, dict) and set(body) == {'request_id'}, '恢复请求需包含 request_id')
+    request_id = body['request_id']
+    require(isinstance(request_id, str) and re.fullmatch(r'[a-zA-Z0-9_-]{16,64}', request_id), '恢复请求编号无效')
+    _reap_expired_leases(time.time())
+    queued = []
+    with db.write(), db.connect() as c:
+        old = c.execute('SELECT result FROM download_recoveries WHERE request_id=?', (request_id,)).fetchone()
+        if old:
+            return json.loads(old[0])
+        require(enabled(), '下载功能已停用，请先启用下载队列', 409)
+        connection()
+        pending = int(c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0])
+        capacity = max(0, MAX_PENDING - pending)
+        # Only pre-upload checkpoints with recorded authorization are eligible.
+        # Validated/unknown checkpoints may already have produced a remote file.
+        eligible = "status='interrupted' AND checkpoint='collecting' AND rights_confirmed=1"
+        rows = c.execute('SELECT id FROM download_jobs WHERE ' + eligible + ' ORDER BY updated_at,rowid LIMIT ?',
+                         (capacity,)).fetchall()
+        for row in rows:
+            c.execute("UPDATE download_jobs SET status='queued',lease_token='',lease_until=0,"
+                      "error_code='',error_stage='',error_retryable=0,error_id='',last_error_at='',"
+                      "message='已由管理员恢复排队',resume_count=resume_count+1,updated_at=? WHERE id=? AND status='interrupted'",
+                      (db.now(), row['id']))
+            queued.append(row['id'])
+        counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
+        result = dict(ok=True, recovered=len(queued), remaining_interrupted=counts.get('interrupted', 0),
+                      failed_left=counts.get('failed', 0),
+                      message='仅恢复已确认授权且尚未上传的中断任务；其他任务需核对后单独处理。')
+        c.execute('INSERT INTO download_recoveries(request_id,result,created_at) VALUES(?,?,?)',
+                  (request_id, json.dumps(result, ensure_ascii=False), db.now()))
+    for sid in queued:
+        _record(sid, 'recover_all', '管理员一键恢复并重新排队')
+    if queued:
+        _wake.set()
+    return result
 
 
 def _schedule_due(c, now):
     row = c.execute('SELECT * FROM download_scheduler WHERE id=1').fetchone()
     if not row or not row['enabled'] or row['paused']:
         return False
-    if row['interval_seconds'] and row['next_run_at'] > now:
+    if row['next_request_at'] > now or (row['interval_seconds'] and row['next_run_at'] > now):
         return False
     return True
 
@@ -418,10 +735,12 @@ def _reap_expired_leases(now):
         with db.write(), db.connect() as c:
             rows = c.execute("SELECT id FROM download_jobs WHERE status='running' AND lease_until>0 AND lease_until<=?",
                              (now,)).fetchall()
+            code, stage, retryable, hint, error_at = _error_values('lease_expired', 'scheduler')
             c.execute("UPDATE download_jobs SET status='interrupted',message='下载租约已过期，请由管理员恢复',"
                       "checkpoint=CASE WHEN checkpoint IN ('collecting','validated') THEN checkpoint ELSE 'interrupted' END,"
-                      "lease_token='',lease_until=0,updated_at=? WHERE status='running' AND lease_until>0 AND lease_until<=?",
-                      (db.now(), now))
+                      "lease_token='',lease_until=0,error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,updated_at=? "
+                      "WHERE status='running' AND lease_until>0 AND lease_until<=?",
+                      (code, stage, retryable, hint, error_at, db.now(), now))
     except Exception:
         return
     for row in rows:
@@ -462,36 +781,39 @@ def tick():
                 return False
             sched = c.execute('SELECT interval_seconds FROM download_scheduler WHERE id=1').fetchone()
             interval = int(sched['interval_seconds'] if sched else 0)
-            c.execute('UPDATE download_scheduler SET last_run_at=?,next_run_at=?,updated_at=? WHERE id=1',
-                      (now, now + interval if interval else 0, db.now()))
-        global _last_request_at
-        wait = interval_seconds() - (time.monotonic() - _last_request_at)
-        if wait > 0:
-            time.sleep(wait)
-        _last_request_at = time.monotonic()
+            c.execute('UPDATE download_scheduler SET last_run_at=?,next_run_at=?,next_request_at=?,updated_at=? WHERE id=1',
+                      (now, now + interval if interval else 0, now + interval_seconds(), db.now()))
         logs.event('download.start', job_id=sid)
         _record(sid, 'running', '采集任务开始')
         raw = request('/download', dict(url=row['url']))
         try:
             text = raw.decode('utf-8-sig')
         except UnicodeError:
-            require(False, '采集结果不是 UTF-8 TXT', 502)
-        require(text.strip() and '\x00' not in text and not text.lstrip().lower().startswith(('<!doctype', '<html')),
-                '采集结果为空或不是小说 TXT', 502)
+            fail('invalid_result')
+        if not (text.strip() and '\x00' not in text and not text.lstrip().lower().startswith(('<!doctype', '<html'))):
+            fail('invalid_result')
         chapters = len(novel.chapters(text))
         digest = hashlib.sha256(raw).hexdigest()
         with db.write(), db.connect() as c:
             c.execute("UPDATE download_jobs SET checkpoint='validated',updated_at=? WHERE id=? AND status='running' AND lease_token=?", (db.now(), sid, lease))
-            require(c.execute('SELECT changes()').fetchone()[0] == 1, '下载任务租约已失效，请检查云盘后恢复', 409)
+            if c.execute('SELECT changes()').fetchone()[0] != 1:
+                fail('lease_lost', 409)
         # Prefer upstream book metadata; don't append job IDs to book identities.
         found = re.search(r'^书名[：:]\s*([^\r\n]{1,160})', text[:1000], re.M)
         title = found.group(1).strip() if found else row['title']
         name = title.replace('/', '_').replace('\\', '_') + '.txt'
-        file = cloud_books.upload(name, raw, uploader=cloud_books.actor(source='download'))
+        uploader = cloud_books.actor(source='discovery' if row.get('source_id') else 'download')
+        uploader.update(source_id=row.get('source_id', ''), source_item_id=row.get('source_item_id', ''),
+                        source_name=row.get('source_name', ''))
+        file = cloud_books.upload(name, raw, uploader=uploader)
         with db.connect() as c:
-            c.execute("UPDATE download_jobs SET status='saved',checkpoint='saved',lease_token='',lease_until=0,message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? WHERE id=? AND status='running' AND lease_token=?",
+            c.execute("UPDATE download_jobs SET status='saved',checkpoint='saved',lease_token='',lease_until=0,"
+                      "error_code='',error_stage='',error_retryable=0,error_id='',last_error_at='',"
+                      "message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? "
+                      "WHERE id=? AND status='running' AND lease_token=?",
                       ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid, lease))
-            require(c.execute('SELECT changes()').fetchone()[0] == 1, '下载任务租约已失效，请检查云盘后恢复', 409)
+            if c.execute('SELECT changes()').fetchone()[0] != 1:
+                fail('lease_lost', 409)
         logs.event('download.saved', job_id=sid)
         _record(sid, 'saved', 'TXT 已校验并保存到云盘')
         _scheduler_success()
@@ -501,25 +823,33 @@ def tick():
         if sid and cloud.store.ready():
             try:
                 with db.connect() as c:
-                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=? AND status='running' AND lease_token=?", (db.now(), sid, lease))
+                    code, stage, retryable, error_id, error_at = _failure_info(exc, 'upload')
+                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,"
+                              "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,"
+                              "message='云盘保存未完成，请检查小说库后重试',updated_at=? WHERE id=? AND status='running' AND lease_token=?",
+                              (code, stage, retryable, error_id, error_at, db.now(), sid, lease))
             except (cloud.Unavailable, drive.DriveError):
                 pass
         logs.event('download.save_failed', error=exc, job_id=sid)
         _record(sid, 'save_failed', '云盘保存未确认，请检查后重试')
-        _scheduler_failure(_failure_code(exc))
+        _scheduler_failure(_failure_info(exc, 'upload')[0])
         return False
     except Exception as exc:
         if sid:
             from .server import ApiError
-            message = exc.msg if isinstance(exc, ApiError) else '采集失败，请检查采集服务；修复后可重试'
+            code, stage, retryable, error_id, error_at = _failure_info(exc, 'collector')
+            message = _catalog(code)[0] + '；' + _catalog(code)[1]
             try:
                 with db.connect() as c:
-                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,message=?,updated_at=? WHERE id=? AND status='running' AND lease_token=?", (message, db.now(), sid, lease))
+                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,"
+                              "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,message=?,updated_at=? "
+                              "WHERE id=? AND status='running' AND lease_token=?",
+                              (code, stage, retryable, error_id, error_at, message, db.now(), sid, lease))
             except (cloud.Unavailable, drive.DriveError):
                 pass
             logs.event('download.failed', error=exc, job_id=sid)
             _record(sid, 'failed', '采集失败，可修复后重试')
-            _scheduler_failure(_failure_code(exc))
+            _scheduler_failure(code)
         return False
     finally:
         if task:
@@ -536,6 +866,7 @@ def start_worker():
             return
         def run():
             while True:
+                discover_due()
                 if not tick():
                     state = schedule_status()
                     wait = 5
@@ -569,11 +900,21 @@ def handle(handler, method, path):
         return operations_status()
     if path == base + '/ops/ack-alert' and method == 'POST':
         return acknowledge_alert()
+    if path == base + '/discovery' and method == 'GET':
+        return discovery_status()
+    if path == base + '/discovery' and method == 'PUT':
+        return configure_discovery(handler.body())
+    if path == base + '/discovery/run' and method == 'POST':
+        return discover_due()
+    if path == base + '/recover' and method == 'POST':
+        return recover_all(handler.body())
     if path == base and method == 'POST':
         return submit(handler.body())
     parts = path[len(base):].strip('/').split('/')
     if method == 'GET' and len(parts) == 2 and parts[1] == 'log':
         return job_log(parts[0])
+    if method == 'GET' and len(parts) == 2 and parts[1] == 'error':
+        return job_error(parts[0])
     if method == 'POST' and len(parts) == 2:
         return action(*parts)
     require(False, '没有这个下载接口', 404)

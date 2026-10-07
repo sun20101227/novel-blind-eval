@@ -174,6 +174,77 @@ class DownloadTest(unittest.TestCase):
             request.assert_not_called()
         self.assertEqual(downloads.listing()['items'][0]['status'], 'interrupted')
 
+    def test_admin_error_detail_is_actionable_and_redacted(self):
+        sid = self.submit(books=[dict(url='https://books.example/detail')])
+        with patch.object(downloads, 'request', side_effect=RuntimeError('collector-token-and-url')):
+            self.assertFalse(downloads.tick())
+        detail = downloads.job_error(sid)
+        self.assertEqual(detail['error_code'], 'collector_failure')
+        self.assertEqual(detail['stage'], 'collector')
+        self.assertTrue(detail['retryable'])
+        self.assertRegex(detail['error_id'], r'^[a-f0-9]{12}$')
+        self.assertNotIn('collector-token', json.dumps(detail, ensure_ascii=False))
+        self.assertNotIn('books.example', json.dumps(detail, ensure_ascii=False))
+
+    def test_one_click_recovery_is_idempotent_and_skips_uncertain_checkpoint(self):
+        safe = self.submit(books=[dict(url='https://books.example/safe')])
+        uncertain = self.submit(books=[dict(url='https://books.example/uncertain')])
+        with db.write(), db.connect() as c:
+            c.execute("UPDATE download_jobs SET status='running',checkpoint='collecting',lease_until=? WHERE id=?", (time.time() - 1, safe))
+            c.execute("UPDATE download_jobs SET status='interrupted',checkpoint='validated' WHERE id=?", (uncertain,))
+        result = downloads.recover_all({'request_id': 'recover-request-0001'})
+        self.assertEqual(result['recovered'], 1)
+        self.assertEqual(downloads.listing()['items'][1]['status'], 'queued')
+        self.assertEqual(downloads.listing()['items'][0]['status'], 'interrupted')
+        self.assertEqual(downloads.recover_all({'request_id': 'recover-request-0001'}), result)
+        second = downloads.recover_all({'request_id': 'recover-request-0002'})
+        self.assertEqual(second['recovered'], 0)
+
+    def test_request_interval_blocks_second_claim_before_collector_call(self):
+        first = self.submit(books=[dict(url='https://books.example/first')])
+        self.submit(books=[dict(url='https://books.example/second')])
+        with patch.dict(os.environ, NOVEL_DOWNLOAD_INTERVAL_SECONDS='60'):
+            with patch.object(downloads, 'request', return_value=TEXT) as request:
+                self.assertTrue(downloads.tick())
+                self.assertFalse(downloads.tick())
+                self.assertEqual(request.call_count, 1)
+        self.assertEqual(downloads.listing()['items'][1]['id'], first)
+
+    def test_synthetic_hot_discovery_to_public_cloud_library_preserves_source(self):
+        downloads.configure_discovery({'sources': [{
+            'id': 'synthetic-hot', 'name': '合成热门来源', 'adapter': 'collector-discover-v1',
+            'enabled': True, 'rights_scope': '测试来源已授权公共评测', 'category': 'synthetic-hot',
+            'interval_seconds': 300, 'max_batch': 5, 'update_existing': True,
+        }]})
+        with patch.object(downloads, 'request_json', return_value={'items': [
+            {'item_id': 'book-1', 'title': '合成热门书', 'url': 'https://books.example/hot/1'},
+        ]}) as discover:
+            result = downloads.discover_due()
+        self.assertEqual(result['state'], 'ready')
+        self.assertEqual(result['discovered'], 1)
+        self.assertEqual(result['queued'], 1)
+        discover.assert_called_once_with('/discover', {'category': 'synthetic-hot', 'limit': 5})
+        item = downloads.listing()['items'][0]
+        self.assertEqual(item['source_id'], 'synthetic-hot')
+        self.assertEqual(item['source_item_id'], 'book-1')
+        with patch.object(downloads, 'request', return_value=TEXT):
+            self.assertTrue(downloads.tick())
+        saved = downloads.listing()['items'][0]
+        self.assertEqual(saved['status'], 'saved')
+        remote = self.fx.remote.files[saved['file_id']]
+        self.assertEqual(remote['appProperties']['upload_source'], 'discovery')
+        self.assertEqual(remote['appProperties']['source_id'], 'synthetic-hot')
+        self.assertEqual(remote['appProperties']['source_item_id'], 'book-1')
+
+        with db.write(), db.connect() as c:
+            c.execute('UPDATE download_sources SET next_run_at=0')
+        with patch.object(downloads, 'request_json', return_value={'items': [
+            {'item_id': 'book-1', 'title': '合成热门书（更新）', 'url': 'https://books.example/hot/1'},
+        ]}):
+            refreshed = downloads.discover_due()
+        self.assertEqual(refreshed['queued'], 1)
+        self.assertEqual(downloads.listing()['items'][0]['status'], 'queued')
+
     def test_concurrent_duplicate_submissions_share_one_durable_job(self):
         body = dict(books=[dict(url='https://books.example/concurrent')], rights_confirmed=True)
         def submit_once():

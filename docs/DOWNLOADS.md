@@ -65,11 +65,19 @@
 - 重启/恢复时将运行中任务标为“已中断”，不盲目重放；原有排队任务继续。Drive 不可用时暂停，重新连接后恢复检查。
 - 中断时保留最近的采集/校验检查点并清除任务租约；管理员选择恢复后才重新排队，恢复计数和事件日志会保留，避免多个进程重复领取同一本。
 - 失败、中断和取消只能由管理员显式重试；任务日志按任务保留最近 100 条、全局最多 5000 条状态事件，事件内容使用固定脱敏消息，不包含书籍正文、采集令牌、邮箱或完整上游响应。租约过期会转为中断，必须管理员显式恢复。
+- 下载任务的“处理建议”使用固定错误类别、阶段和一次性错误编号，不回显采集器异常正文、URL 或令牌。管理员可以先查看建议，再决定检查配置、重连云盘、核对小说库或单独重试；确定性配置/授权错误不会被后台自动重试。
+- “一键恢复安全任务”需要请求编号且可重复点击。它只重新排队仍停在采集阶段、已记录授权且未进入云盘写入阶段的中断任务；已校验或云盘结果不确定的任务会保留为中断，必须先在小说库核对后手动处理。失败任务不会被批量盲重试。
 - 云盘响应不确定时沿用现有锁库机制，不提前报告成功；重连可能发现实际已保存。重试前可先检查小说库，内容去重可避免重复原文文件。
 - 16 MiB 单本上限；内存目录用满、章节报错、没有生成唯一成品 TXT、空文本、错误编码、验证码 HTML 都不会报告正常入库。
 - 完整性判断依赖上游错误日志和输出检查，并不能证明每一章与源站完全一致；保存后仍需预览抽查。
 - 有效章节计数沿用平台规则：章标题格式且正文至少 800 字。短篇/非标准章标题可能显示 0；“续写情境”导入通常要求至少 5 章。下载入库不等于符合盲评导入条件。
 - 这一版按链接下载，不提供自动搜书、排行榜抓取、付费解锁、验证码绕过或跨站自动找替代源。
+
+## 授权热门来源适配器
+
+系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。管理员必须先填写已审核来源的榜单/类别、授权范围、发现间隔和每次限额，再启用来源。当前适配器协议名为 `collector-discover-v1`：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；没有实现 `/discover` 的采集器会明确显示协议不兼容，不会伪造热门结果。
+
+发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。公共云端小说库仍需管理员在预览后明确选择章节和题材导入，导入完成后才进入盲评抽取池；发现和下载不会自动调用模型或把未核验文本发给读者。当前仓库提供合成来源端到端测试，真实番茄榜单、授权和 `/discover` 服务仍需部署者单独配置并验收。
 
 ## API
 
@@ -84,12 +92,17 @@
 | `POST /api/admin/system/downloads/{id}/resume` | 管理员显式恢复中断任务；沿用检查点并重新领取采集任务 |
 | `POST /api/admin/system/downloads/{id}/cancel` | 取消未开始任务 |
 | `GET /api/admin/system/downloads/{id}/log` | 返回该任务最近 100 条脱敏状态事件 |
+| `GET /api/admin/system/downloads/{id}/error` | 返回固定错误类别、阶段、错误编号和下一步建议；不返回上游异常正文 |
+| `POST /api/admin/system/downloads/recover` | `{ "request_id": "客户端生成的 16–64 位编号" }`，幂等恢复可安全重新排队的中断任务 |
 | `POST /api/admin/system/downloads/enable` / `/disable` | 持久化启用或停用下载队列 |
 | `GET /api/admin/system/downloads/schedule` | 返回定时检查配置、暂停状态和最近运行时间 |
 | `PUT /api/admin/system/downloads/schedule` | `{ "enabled": true, "interval_seconds": 300 }`，保存定时检查配置 |
 | `POST /api/admin/system/downloads/pause` / `/resume` | 管理员暂停或恢复定时任务 |
 | `GET /api/admin/system/downloads/ops` | 返回工作线程、队列计数、事件保留量和失败告警摘要，不返回 URL、租约或正文 |
 | `POST /api/admin/system/downloads/ops/ack-alert` | 确认当前失败告警；不会重试或恢复任务 |
+| `GET /api/admin/system/downloads/discovery` | 返回来源适配器的启用状态、类别、频率、限额和最近运行结果；不返回授权正文 |
+| `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
+| `POST /api/admin/system/downloads/discovery/run` | 立即运行一个到期且已启用的来源；未配置或协议不兼容时返回明确状态/错误类别 |
 
 采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
 协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。

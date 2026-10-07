@@ -60,10 +60,14 @@ async function loadDownloadStatus(){
     if(interval && document.activeElement!==interval)interval.value=String(schedule.interval_seconds||0);
     const pause=$('#downloadSchedulePause');
     if(pause)pause.textContent=schedule.paused?'恢复定时任务':'暂停定时任务';
+    const discovery=(r.discovery||{}).sources||[];
+    const source=discovery[0];
+    $('#downloadDiscoveryStatus').textContent=(r.discovery||{}).state==='unconfigured'?'尚未配置。没有来源适配器时不会猜测榜单，也不会自动抓取。':source?`${source.name} · ${source.enabled?'已启用':'已停用'} · 最近运行 ${source.last_run_at?new Date(source.last_run_at*1000).toLocaleString():'尚未运行'}${source.last_error_code?' · 上次错误 '+source.last_error_code:''}`:'云盘暂不可用';
+    if(source){$('#downloadSourceId').value=source.id;$('#downloadSourceName').value=source.name;$('#downloadSourceCategory').value=source.category||'';$('#downloadSourceInterval').value=source.interval_seconds;$('#downloadSourceLimit').value=source.max_batch;$('#downloadSourceEnabled').checked=source.enabled;$('#downloadSourceUpdate').checked=source.update_existing!==false;}
     $('#downloadSubmit').disabled=!r.configured || !r.enabled;
     const signature=JSON.stringify(r.items);
     if(signature===downloadSignature)return;downloadSignature=signature;
-    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p><p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.resume_count?` · 恢复 ${t.resume_count} 次`:''}${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions"><button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${t.status==='interrupted'?`<button class="ghost" data-download-action="resume" data-id="${esc(t.id)}">恢复任务</button>`:''}${['failed','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
+    App.motion.patch($('#downloadTasks'),r.items.map(t=>`<article class="download-task" data-motion-key="download-${esc(t.id)}" data-state="${esc(t.status)}"><div class="download-task-heading"><strong>${esc(t.title)}</strong><span class="mini-badge">${esc(downloadLabels[t.status]||t.status)}</span></div><p class="download-url">${esc(t.url)}</p>${t.source_name?`<p class="meta">来源：${esc(t.source_name)}${t.source_item_id?` · 条目 ${esc(t.source_item_id)}`:''}</p>`:''}<p>${esc(t.message||'已排队，等待采集服务处理')}</p><p class="meta">尝试 ${t.attempts} 次${t.resume_count?` · 恢复 ${t.resume_count} 次`:''}${t.bytes?` · ${(t.bytes/1024).toFixed(1)} KiB · 识别到 ${t.chapters} 个有效章节`:''}</p><div class="download-actions">${['failed','interrupted'].includes(t.status)?`<button class="ghost" data-download-error="${esc(t.id)}">查看处理建议</button>`:''}<button class="ghost" data-download-log="${esc(t.id)}">查看任务日志</button>${t.status==='queued'?`<button class="ghost" data-download-action="cancel" data-id="${esc(t.id)}">取消排队</button>`:''}${t.status==='interrupted'?`<button class="ghost" data-download-action="resume" data-id="${esc(t.id)}">恢复任务</button>`:''}${['failed','cancelled'].includes(t.status)?`<button class="ghost" data-download-action="retry" data-id="${esc(t.id)}">重新下载</button>`:''}${t.file_id?`<button class="ghost" data-download-preview="${esc(t.file_id)}">预览原文</button><button class="solid" data-download-import="${esc(t.file_id)}">设置导入参数</button>`:''}</div></article>`).join('')||'<p class="meta">尚无下载任务。提交第一份书单开始收集。</p>');
 }
 async function downloadClick(b){
   b.disabled=true;
@@ -73,6 +77,18 @@ async function downloadClick(b){
       downloadChecked=true;
       $('#downloadBadge').textContent=r.ready?'采集服务可用':'采集服务未就绪';
       $('#downloadConnection').textContent=`So Novel · ${r.revision||''} · 允许域名：${(r.allowed_hosts||[]).join('、')||'尚未配置'}`;
+    }else if(b.id==='downloadRecover'){
+      const id=crypto.randomUUID();
+      const r=await adminApi(downloadRoot+'/recover',{method:'POST',body:{request_id:id}});
+      $('#downloadNotice').textContent=r.message||`已恢复 ${r.recovered||0} 个任务`;
+      await loadDownloads();
+    }else if(b.id==='downloadDiscoverySave'){
+      const source={id:$('#downloadSourceId').value.trim(),name:$('#downloadSourceName').value.trim(),adapter:'collector-discover-v1',enabled:$('#downloadSourceEnabled').checked,rights_scope:$('#downloadSourceScope').value.trim(),category:$('#downloadSourceCategory').value.trim(),interval_seconds:Number($('#downloadSourceInterval').value),max_batch:Number($('#downloadSourceLimit').value),update_existing:$('#downloadSourceUpdate').checked};
+      await adminApi(downloadRoot+'/discovery',{method:'PUT',body:{sources:[source]}});
+      $('#downloadNotice').textContent='热门来源配置已保存；只有启用且填写授权范围后才会自动发现。';await loadDownloads();
+    }else if(b.id==='downloadDiscoveryRun'){
+      const r=await adminApi(downloadRoot+'/discovery/run',{method:'POST'});
+      $('#downloadNotice').textContent=r.state==='unconfigured'?'尚未配置可用来源适配器。':`本次发现 ${r.discovered||0} 本，新增排队 ${r.queued||0} 本。`;await loadDownloads();
     }else if(b.id==='downloadToggle'){
       const action=$('#downloadToggle').textContent==='停用下载'?'disable':'enable';
       await adminApi(downloadRoot+'/'+action,{method:'POST'});await loadDownloads();
@@ -107,6 +123,12 @@ async function downloadClick(b){
       log.textContent=(r.events||[]).map(e=>`${e.created_at} · ${e.event} · ${e.message||''}`).join('\\n')||'暂无任务事件';
       log.hidden=false;
       $('#downloadNotice').textContent='已加载任务日志';
+    }else if(b.dataset.downloadError){
+      const r=await adminApi(downloadRoot+'/'+b.dataset.downloadError+'/error');
+      const detail=$('#downloadError');
+      detail.textContent=[r.summary,r.next_step,`错误类别：${r.error_code}`,r.error_id&&`错误编号：${r.error_id}`,r.retryable?'修复后可以重新下载':'请先核对配置或云盘状态'].filter(Boolean).join('\n');
+      detail.hidden=false;
+      $('#downloadNotice').textContent='已加载处理建议';
     }else if(b.dataset.downloadPreview){
       const r=await adminApi('/api/admin/system/books/preview',{method:'POST',body:{file_id:b.dataset.downloadPreview}});
       $('#downloadPreview').hidden=false;$('#downloadPreviewInfo').textContent=`${r.name} · ${r.chapters} 个有效章节`;
