@@ -184,8 +184,10 @@ async function load(){
     $("#settingsFields").innerHTML=fields.map(([key,label,type])=>`<label class="f"><span>${esc(label)}</span><input id="setting_${key}" type="${type}" ${type === "number" ? 'step="any"' : ""} value="${esc(v[key] ?? "")}"></label>`).join("")+
       `<label class="f"><span>擂台投票后揭晓</span><select id="setting_ARENA_REVEAL"><option value="1">开启</option><option value="0">关闭</option></select></label>`+
       `<label class="f"><span>揭晓内容</span><select id="setting_REVEAL_DETAIL"><option value="kind">只说真人或 AI</option><option value="name">同时显示写法名称</option></select></label>`;
-    $("#setting_ARENA_REVEAL").value=v.ARENA_REVEAL ? "1" : "0";
-    $("#setting_REVEAL_DETAIL").value=v.REVEAL_DETAIL;
+    // Drive settings use typed values while the legacy integration endpoint
+    // returns strings. Normalize both representations for the select.
+    $("#setting_ARENA_REVEAL").value=(v.ARENA_REVEAL === true || v.ARENA_REVEAL === 1 || String(v.ARENA_REVEAL) === "1") ? "1" : "0";
+    $("#setting_REVEAL_DETAIL").value=v.REVEAL_DETAIL || "kind";
     $("#githubRepo").value=v.GITHUB_REPOSITORY || ""; $("#githubRef").value=v.GITHUB_REF || "main";
     $("#secretStatus").textContent=`读者口令：${current.settings.reader_password_set ? "已设置" : "未设置"}；GitHub 令牌：${current.settings.github_key_set ? "已设置" : "未设置"}`;
   }
@@ -221,8 +223,9 @@ document.addEventListener("click",async e=>{
       $("#googleClientSecret").value="";location.assign(r.url);
     }else if(b.id==="reconnect"){await adminApi("/api/admin/system/reconnect",{method:"POST"});await load();}
     else if(b.id==="saveSettings"){
-      const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value]));
-      for(const key of ["ARENA_REVEAL","REVEAL_DETAIL"])body[key]=$("#setting_"+key).value;
+      const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value.trim()]));
+      body.ARENA_REVEAL=$("#setting_ARENA_REVEAL").value === "1";
+      body.REVEAL_DETAIL=$("#setting_REVEAL_DETAIL").value;
       if($("#clearReader").checked)body.ACCESS_TOKEN="";else if($("#readerToken").value)body.ACCESS_TOKEN=$("#readerToken").value;
       await adminApi("/api/admin/system/settings",{method:"PUT",body});
       $("#readerToken").value="";$("#clearReader").checked=false;App.saved();toast("设置已保存");await load();

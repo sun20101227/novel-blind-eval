@@ -63,7 +63,8 @@ class UsernameIdentity(unittest.TestCase):
         self.assertEqual(self.client.call('POST', '/api/auth/username', {'username': '另一个名'})[0], 409)
         with accounts.connect() as c:
             after = dict(c.execute('SELECT * FROM users WHERE id=?', (before['id'],)).fetchone())
-        self.assertEqual(after, {**before, 'username': '新的用户名'})
+        expected = {**before, 'username': '新的用户名', 'username_key': auth.identity_key('新的用户名')}
+        self.assertEqual(after, expected)
         self.fx.remote.fail = False; self.fx.attach()
         with db.connect() as c:
             self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM battles')], history)
@@ -93,6 +94,20 @@ class UsernameIdentity(unittest.TestCase):
             result = list(pool.map(complete, ['first-name', 'second-name']))
         self.assertEqual(sorted(result), [200, 409])
         self.assertFalse(self.client.call('GET', '/api/auth/me')[1]['user']['needs_username'])
+
+    def test_concurrent_registration_normalizes_username_and_email(self):
+        def register(i):
+            tab = test_auth.Client(self.base)
+            return tab.call('POST', '/api/auth/register', {
+                'username': '  NewUser  ', 'email': 'Owner@Example.Test', 'password': 'synthetic-password'},
+                {'X-Access-Token': 'test-invitation'})[0]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            result = list(pool.map(register, [1, 2]))
+        self.assertEqual(sorted(result), [200, 409])
+        with accounts.connect() as c:
+            row = c.execute('SELECT username,username_key,email,email_key FROM users WHERE username_key=?',
+                            ('newuser',)).fetchone()
+            self.assertEqual(tuple(row), ('NewUser', 'newuser', 'owner@example.test', 'owner@example.test'))
 
     def test_setup_does_not_wait_for_drive_and_old_backup_cannot_undo_name(self):
         backup = self.fx.remote.data

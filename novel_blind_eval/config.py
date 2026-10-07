@@ -96,6 +96,9 @@ ADMIN_TOKEN, ADMIN_TOKEN_GENERATED = _admin_token()
 # 放了没有公开授权的真人文章时，一定要设置。
 ACCESS_TOKEN = env("ACCESS_TOKEN", "")
 PRIVATE = bool(ACCESS_TOKEN)
+# Registration invitation policy is persisted with web settings. A missing
+# legacy setting is resolved from ACCESS_TOKEN by integrations.settings().
+INVITE_REQUIRED = env("INVITE_REQUIRED", "1" if STORAGE_BACKEND == "drive" or PRIVATE else "0") != "0"
 
 REVEAL_AFTER = env_int("REVEAL_AFTER", 10)          # 每读几篇揭晓一次答案；0 = 不揭晓
 # 擂台：投票后揭晓两边是哪种写法（揭晓过的文章不会再发给这位读者，避免“认答案”）
@@ -115,6 +118,7 @@ HTTP_REQUEST_TIMEOUT = max(5, min(60, env_int("HTTP_REQUEST_TIMEOUT", 30)))
 BACKGROUND_MAX_JOBS = max(1, min(4, env_int("BACKGROUND_MAX_JOBS", 2)))
 BACKGROUND_QUEUE_LIMIT = max(0, min(16, env_int("BACKGROUND_QUEUE_LIMIT", 8)))
 BACKGROUND_MAX_ARTICLES = max(1, min(2000, env_int("BACKGROUND_MAX_ARTICLES", 500)))
+BACKGROUND_MAX_TOKENS = max(1000, min(10_000_000, env_int("BACKGROUND_MAX_TOKENS", 2_000_000)))
 SUBMIT_LIMIT_PER_DAY = env_int("SUBMIT_LIMIT_PER_DAY", 5)
 MAX_BODY = 1_000_000
 BACKUP_EVERY_HOURS = env_float("BACKUP_EVERY_HOURS", 0)    # 默认关闭；Drive 定期备份尚未开放

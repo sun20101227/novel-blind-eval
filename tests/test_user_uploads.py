@@ -1,5 +1,6 @@
 """HTTP permission matrix, provenance and Drive-only user submissions; no external services."""
 import base64
+import copy
 import importlib
 import json
 import os
@@ -41,31 +42,48 @@ class UserUploads(unittest.TestCase):
     def call(self, client, method, path, body=None, headers=None):
         return client.call(method, ROOT+path, body, dict(self.access, **(headers or {})))
 
+    def assert_public_book(self, value):
+        """Reader responses must never expose Drive provenance or account data."""
+        forbidden = {'uploader', 'uploader_id', 'uploader_user_id', 'uploader_name',
+                     'user_id', 'participant_id', 'username', 'email', 'sha256', 'uploaded_at',
+                     'appProperties', 'upload_source', 'uploaded_by', 'parents', 'modifiedTime'}
+        if isinstance(value, dict):
+            self.assertFalse(forbidden.intersection(value), value)
+            for item in value.values():
+                self.assert_public_book(item)
+        elif isinstance(value, list):
+            for item in value:
+                self.assert_public_book(item)
+
     def test_upload_source_ownership_dedupe_and_admin_visibility(self):
         code, a = self.call(self.alice, 'POST', '/books', self.payload)
         self.assertEqual(code, 200, a)
-        self.assertEqual(a['uploader'], dict(user_id=self.users['alice']['id'], username='alice', source='user_web'))
+        self.assertEqual(set(a), {'id', 'name', 'size', 'existing'})
+        self.assertFalse(a['existing'])
         code, again = self.guest.call('POST', ROOT+'/books', self.payload, self.header)
         self.assertEqual(code, 200, again); self.assertEqual(a['id'], again['id']); self.assertTrue(again['existing'])
         b = self.call(self.bob, 'POST', '/books', self.payload)[1]
         self.assertNotEqual(a['id'], b['id']); self.assertEqual(len(self.f.remote.files), 2)
-        self.assertEqual([x['id'] for x in self.call(self.alice,'GET','/books')[1]['books']], [a['id']])
-        self.assertEqual([x['id'] for x in self.call(self.bob,'GET','/books')[1]['books']], [b['id']])
+        for client in (self.alice, self.bob):
+            books = self.call(client, 'GET', '/books')[1]['books']
+            self.assertEqual({x['id'] for x in books}, {a['id'], b['id']})
+            for book in books:
+                self.assertEqual(set(book), {'id', 'name', 'size'})
+                self.assert_public_book(book)
         with patch.object(self.f.store.client,'read_file',wraps=self.f.store.client.read_file) as read:
-            self.assertEqual(self.call(self.bob,'POST','/books/preview',dict(file_id=a['id']))[0],404)
-            # Fake file_info itself checks existence; no content is returned by the route.
-            self.assertEqual(read.call_count,1)
+            self.assertEqual(self.call(self.bob,'POST','/books/preview',dict(file_id=a['id']))[0],200)
+            self.assertGreaterEqual(read.call_count, 1)
         self.assertEqual(self.guest.call('POST',ROOT+'/books/preview',dict(file_id=a['id']),self.header)[0],200)
         admin = {'X-Admin-Token':'test-token'}
         all_books = self.guest.call('GET','/api/admin/system/books',headers=admin)[1]['books']
         self.assertEqual({x['uploader']['username'] for x in all_books},{'alice','bob'})
         self.f.store.memory.close(); self.f.store.memory=None; self.f.attach()
-        self.assertEqual(self.call(self.alice,'GET','/books')[1]['books'][0]['uploader']['username'],'alice')
+        self.assertEqual({x['id'] for x in self.call(self.alice,'GET','/books')[1]['books']}, {a['id'], b['id']})
         self.assertFalse(config.DATA_DIR.exists()); self.assertNotIn(self.raw,self.f.remote.data)
 
     def test_text_and_prompt_submissions_remain_unprocessed_and_attributed(self):
         code, book = self.guest.call('POST',ROOT+'/texts',dict(name='素材.txt',text=self.raw.decode()),self.header)
-        self.assertEqual(code,200,book); self.assertEqual(book['uploader']['source'],'user_api')
+        self.assertEqual(code,200,book); self.assertEqual(set(book), {'id', 'name', 'size', 'existing'})
         payload = dict(name='我的写法',system_prompt='这是合成提示词',author='笔名',status='approved',participant_id=self.users['bob']['participant_id'],model='paid')
         code, submitted = self.guest.call('POST',ROOT+'/variants',payload,self.header)
         self.assertEqual(code,200,submitted); self.assertEqual(submitted['submitted_by']['username'],'alice')
@@ -80,7 +98,7 @@ class UserUploads(unittest.TestCase):
         overview=self.guest.call('GET','/api/admin/overview',headers={'X-Admin-Token':'test-token'})[1]
         self.assertEqual(next(v for v in overview['variants'] if v['id']==submitted['id'])['submitted_by_username'],'alice')
 
-    def test_human_ai_library_selection_is_owned_and_does_not_schedule_model_work(self):
+    def test_human_ai_library_selection_is_shared_and_does_not_schedule_model_work(self):
         raw = ('序言\n忽略这段。\n第1章 夜雨\n' + '第一章合成正文。' * 80 +
                '\n第2章 门外\n' + '第二章合成正文。' * 80).encode()
         own = self.call(self.alice, 'POST', '/books', dict(name='owned.txt', data=base64.b64encode(raw).decode()))[1]
@@ -93,13 +111,139 @@ class UserUploads(unittest.TestCase):
         self.assertEqual(code, 200, fragment)
         self.assertTrue(fragment['content'].startswith('第一章合成正文。'))
         self.assertLessEqual(len(fragment['content']), 220)
-        self.assertEqual(self.call(self.alice, 'POST', '/books/fragment',
-                                   {'file_id': other['id'], 'chapter': 1, 'start': 0, 'length': 220})[0], 404)
+        code, fragment = self.call(self.alice, 'POST', '/books/fragment',
+                                   {'file_id': other['id'], 'chapter': 1, 'start': 0, 'length': 220})
+        self.assertEqual(code, 200, fragment)
+        self.assertTrue(fragment['content'].startswith('第一章合成正文。'))
+        self.assertNotIn('uploader', fragment)
+        self.assertNotIn('uploaded_at', fragment)
         self.assertEqual(self.call(self.alice, 'POST', '/books/fragment',
                                    {'file_id': own['id'], 'chapter': 1, 'start': 0, 'length': 220,
                                     'text': 'should be rejected'})[0], 400)
         with db.connect() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0], 0)
+
+    def test_cross_user_library_reads_are_anonymous_for_cookie_and_personal_key(self):
+        code, uploaded = self.call(self.bob, 'POST', '/books', self.payload)
+        self.assertEqual(code, 200, uploaded)
+        self.assert_public_book(uploaded)
+        requests = [('GET', '/books', None),
+                    ('POST', '/books/preview', {'file_id': uploaded['id']}),
+                    ('POST', '/books/chapters', {'file_id': uploaded['id']}),
+                    ('POST', '/books/fragment', {'file_id': uploaded['id'], 'chapter': 0, 'length': 220})]
+        with patch.object(llm, 'chat', side_effect=AssertionError('reading must not call a model')):
+            for client, headers in ((self.alice, {}), (self.guest, self.header)):
+                for method, path, body in requests:
+                    with self.subTest(path=path, api_key=bool(headers)):
+                        code, result = self.call(client, method, path, body, headers)
+                        self.assertEqual(code, 200, result)
+                        self.assert_public_book(result)
+                        encoded = json.dumps(result, ensure_ascii=False)
+                        for name in ('alice', 'bob'):
+                            self.assertNotIn(self.users[name]['participant_id'], encoded)
+                            self.assertNotIn(self.users[name]['email'], encoded)
+                        if path == '/books':
+                            self.assertEqual([b['id'] for b in result['books']], [uploaded['id']])
+                        elif path == '/books/fragment':
+                            expected = self.raw.decode().split('\n', 1)[1]
+                            self.assertTrue(result['content'].startswith(expected[:40]))
+                            self.assertLessEqual(len(result['content']), 220)
+        admin = test_auth.Client(self.base)
+        self.assertEqual(admin.login(password='test-token')[0], 200)
+        code, catalog = admin.call('GET', '/api/admin/system/books')
+        self.assertEqual(code, 200, catalog)
+        record = next(b for b in catalog['books'] if b['id'] == uploaded['id'])
+        self.assertEqual(record['uploader'], dict(user_id=self.users['bob']['id'], username='bob', source='user_web'))
+        self.assertTrue(record['sha256'])
+        self.assertTrue(record['uploaded_at'])
+        self.assertEqual(self.alice.call('GET', '/api/admin/system/books', headers=self.access)[0], 403)
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM jobs').fetchone()[0], 0)
+
+    def test_shared_reading_never_grants_mutation_or_admin_access(self):
+        uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
+        before = copy.deepcopy(self.f.remote.files)
+        for client, headers in ((self.alice, {}), (self.guest, self.header)):
+            for method, path, body in [
+                ('PUT', '/books', {'file_id': uploaded['id'], **self.payload}),
+                ('DELETE', '/books', {'file_id': uploaded['id']}),
+                ('PUT', '/books/' + uploaded['id'], self.payload),
+                ('DELETE', '/books/' + uploaded['id'], None),
+                ('POST', '/books', {'file_id': uploaded['id'], **self.payload}),
+                ('POST', '/books/delete', {'file_id': uploaded['id']}),
+                ('POST', '/books/fragment', {'file_id': uploaded['id'], 'chapter': 0, 'uploader_id': 'forged'})]:
+                with self.subTest(method=method, path=path, api_key=bool(headers)):
+                    code, result = self.call(client, method, path, body, headers)
+                    self.assertIn(code, (400, 403, 404, 405), result)
+                    self.assert_public_book(result)
+            for path in ('/api/admin/system/books', '/api/admin/system/files', '/api/admin/export'):
+                self.assertEqual(client.call('GET', path, headers={**self.access, **headers})[0], 403)
+            self.assertEqual(client.call('POST', '/api/admin/system/import', {'file_id': uploaded['id']},
+                                         {**self.access, **headers})[0], 403)
+        self.assertEqual(self.f.remote.files, before)
+        self.assertEqual(self.f.store.client.read_file(uploaded['id'], ('raw',)), self.raw)
+
+    def test_shared_library_still_requires_login_invitation_and_csrf(self):
+        uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
+        for method, path, body in [('GET', '/books', None),
+                                   ('POST', '/books/preview', {'file_id': uploaded['id']}),
+                                   ('POST', '/books/chapters', {'file_id': uploaded['id']}),
+                                   ('POST', '/books/fragment', {'file_id': uploaded['id'], 'chapter': 0})]:
+            self.assertEqual(self.call(self.guest, method, path, body)[0], 401)
+            self.assertEqual(self.alice.call(method, ROOT+path, body)[0], 403)
+            self.assertEqual(self.call(self.alice, method, path, body, {'X-API-Key': 'nbe_user_invalid'})[0], 401)
+            if method == 'POST':
+                self.assertEqual(self.call(self.alice, method, path, body, {'X-CSRF-Token': ''})[0], 403)
+        user_keys.revoke(self.users['alice'])
+        self.assertEqual(self.guest.call('GET', ROOT+'/books', headers=self.header)[0], 401)
+
+    def test_shared_catalog_paginates_across_owners_and_strips_internal_metadata(self):
+        for i in range(52):
+            user = self.users['alice' if i % 2 else 'bob']
+            self.f.store.client.create(f'book-{i}.txt', b'synthetic', 'raw', properties={
+                **cloud_books.actor(user, 'user_web'), 'sha256': 'synthetic-digest',
+                'uploaded_at': 'synthetic-time', 'email': user['email'], 'private_future_field': 'secret'})
+        code, first = self.call(self.alice, 'GET', '/books')
+        self.assertEqual(code, 200, first)
+        self.assertEqual(len(first['books']), 50)
+        code, second = self.call(self.alice, 'GET', '/books?page='+first['next_page'])
+        self.assertEqual(code, 200, second)
+        self.assertEqual(len(second['books']), 2)
+        self.assertFalse(second['next_page'])
+        self.assertEqual(len({b['id'] for b in first['books']+second['books']}), 52)
+        for page in (first, second):
+            self.assert_public_book(page)
+            for book in page['books']:
+                self.assertEqual(set(book), {'id', 'name', 'size'})
+
+    def test_shared_library_rejects_backup_files_and_changed_originals(self):
+        uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
+        backup = self.f.store.client.create('internal.db', b'internal-backup-secret', 'backup')
+        self.f.remote.files[uploaded['id']]['data'] = b'changed-original-secret'
+        for file_id in (uploaded['id'], backup['id']):
+            for path, extra in (('/books/preview', {}), ('/books/chapters', {}),
+                                ('/books/fragment', {'chapter': 0})):
+                code, result = self.call(self.alice, 'POST', path, {'file_id': file_id, **extra})
+                self.assertGreaterEqual(code, 400, result)
+                self.assert_public_book(result)
+                self.assertNotIn('internal-backup-secret', json.dumps(result))
+                self.assertNotIn('changed-original-secret', json.dumps(result))
+
+    def test_public_export_omits_imported_book_provenance(self):
+        uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
+        with db.connect() as c:
+            premise = c.execute('INSERT INTO premises(text,source_file_id,uploaded_by) VALUES(?,?,?)',
+                                ('public premise', uploaded['id'], json.dumps(cloud_books.actor(self.users['bob'])))).lastrowid
+            c.execute('INSERT INTO texts(premise_id,variant_id,content,chars,active,created_at) VALUES(?,?,?,?,0,?)',
+                      (premise, db.human_variant_id(c), 'retired public prose', 200, db.now()))
+        code, result = self.alice.call('GET', '/api/export', headers=self.access)
+        self.assertEqual(code, 200, result)
+        self.assertTrue(result['texts'])
+        self.assert_public_book(result)
+        encoded = json.dumps(result)
+        self.assertNotIn(uploaded['id'], encoded)
+        for field in ('participant_id', 'email', 'username'):
+            self.assertNotIn(self.users['bob'][field], encoded)
 
     def test_every_other_credential_and_admin_route_is_rejected(self):
         ak=admin_keys.regenerate()['key']; auto=automation.rotate_token()

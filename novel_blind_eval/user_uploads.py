@@ -56,12 +56,13 @@ def handle(handler, method, path, q):
             need(False, '此接口不支持该操作', 405)
     need(config.STORAGE_BACKEND == 'drive', '小说上传需要已连接的 Drive 存储', 409)
     if path == '/api/user/books' and method == 'GET':
-        return cloud_books.listing(q.get('page', [''])[0], owner=user['participant_id'])
+        # Shared reading grants no mutation rights or access to audit metadata.
+        return cloud_books.listing(q.get('page', [''])[0], public=True)
     if path == '/api/user/books/preview' and method == 'POST':
-        return cloud_books.preview(str(handler.body().get('file_id') or ''), owner=user['participant_id'])
+        return cloud_books.preview(str(handler.body().get('file_id') or ''))
     if path in ('/api/user/books/chapters', '/api/user/books/fragment') and method == 'POST':
         from . import human_ai_library
-        return human_ai_library.select(path.rsplit('/', 1)[-1], handler.body(), user['participant_id'])
+        return human_ai_library.select(path.rsplit('/', 1)[-1], handler.body())
     if path in UPLOAD_PATHS and method == 'POST':
         b = handler.body()
         allowed = {'name', 'data'} if path.endswith('/books') else {'name', 'text'}
@@ -79,7 +80,8 @@ def handle(handler, method, path, q):
                 current = authenticate(handler, c)
                 need(current['participant_id'] == user['participant_id'], '上传身份已变化，请重试', 401)
                 handler.validate_write(method, path)
-        return cloud_books.upload(b.get('name', 'novel.txt'), raw,
-                                  uploader=cloud_books.actor(user, 'user_api' if handler._user_api else 'user_web'),
-                                  authorize=revalidate)
+        uploaded = cloud_books.upload(b.get('name', 'novel.txt'), raw,
+                                      uploader=cloud_books.actor(user, 'user_api' if handler._user_api else 'user_web'),
+                                      authorize=revalidate)
+        return cloud_books.public_upload_response(uploaded)
     need(False, '没有这个投稿接口', 404)

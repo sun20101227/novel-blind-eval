@@ -1,0 +1,42 @@
+name: Model evolution release gates
+
+on:
+  pull_request:
+    paths:
+      - "novel_blind_eval/**"
+      - "tests/test_plot_logic.py"
+      - "tests/test_long_context_arena.py"
+      - "tests/test_self_evolution.py"
+      - "tests/test_model_evolution_integration.py"
+      - "tests/test_long_context_score_dashboard.py"
+      - "tests/test_long_context_calibration.py"
+      - "tools/calibrate_long_context.py"
+      - "novel_blind_eval/long_context_calibration.py"
+      - "tests/long-context-score-dashboard.test.cjs"
+      - "static/long-context.html"
+      - "static/admin.html"
+      - "static/app.js"
+      - "docs/LONG_CONTEXT_SCORE_DASHBOARD.md"
+      - "tools/evolution_release_gate.py"
+      - "docs/EVOLUTION_RELEASE_GATES.md"
+      - ".github/workflows/evolution-release-gates.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run model evolution release gates
+        run: python -B tools/evolution_release_gate.py
+      - name: Run browser and page regression tests
+        run: node --test tests/*.test.cjs

@@ -32,6 +32,11 @@ class HumanAITest(unittest.TestCase):
         self.enterContext(patch.object(llm, 'endpoint', return_value=ENDPOINT))
         with db.connect() as c:
             c.execute('UPDATE premises SET active=0')
+            vid = c.execute("SELECT id FROM variants WHERE kind='human' ORDER BY id LIMIT 1").fetchone()[0]
+            pid = c.execute("INSERT INTO premises(text,source,active,mode,uploaded_by,created_at) VALUES(?,?,?,?,?,?)",
+                            ('公共真人片段', 'public-book#1', 1, 'standard', '{}', db.now())).lastrowid
+            c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars,created_at) VALUES(?,?,?,?,?,?)',
+                      (pid, vid, SOURCE, SOURCE, textutil.nchars(SOURCE), db.now()))
         self.http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
@@ -48,7 +53,7 @@ class HumanAITest(unittest.TestCase):
 
     def create(self):
         with patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]) as chat:
-            status, result = self.client.call('POST', '/api/human-ai', {'content': SOURCE})
+            status, result = self.client.call('POST', '/api/human-ai', {'request_key': 'human-ai-test'})
         self.assertEqual(status, 200, result)
         self.assertEqual(chat.call_count, 2)
         first, second = chat.call_args_list
@@ -59,7 +64,11 @@ class HumanAITest(unittest.TestCase):
         self.assertEqual(second.kwargs['ep'], ENDPOINT)
         battle = result['battle']
         self.assertEqual({battle['a']['content'], battle['b']['content']}, {SOURCE.strip(), DRAFT.strip()})
-        self.assertEqual(result['prompt'], PROMPT)
+        self.assertTrue(result['blind'])
+        self.assertNotIn('prompt', result)
+        self.assertEqual(battle['intro'], '')
+        self.assertNotIn('public-book', json.dumps(result, ensure_ascii=False))
+        self.assertNotIn(PROMPT, json.dumps(result, ensure_ascii=False))
         return battle
 
     def test_vote_binding_retry_and_complete_fragments(self):
@@ -79,20 +88,22 @@ class HumanAITest(unittest.TestCase):
         with db.connect() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM battles').fetchone()[0], 1)
             db.archive_stale(c)
-            self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE archived=0').fetchone()[0], 2)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE id IN (?,?) AND archived=0',
+                                       (battle['a']['id'], battle['b']['id'])).fetchone()[0], 2)
 
-    def test_private_samples_stay_out_of_all_public_and_training_paths(self):
+    def test_public_samples_stay_out_of_all_public_and_training_paths(self):
         before = self.client.call('GET', '/api/results')[1]
         battle = self.create()
         self.assertEqual(self.client.call('GET', '/api/results')[1], before)
         ids = {battle[s]['id'] for s in ('a', 'b')}
         with db.connect() as c:
-            pid = battle['premise_id']
+            pid = c.execute('SELECT premise_id FROM texts WHERE id=?', (battle['a']['id'],)).fetchone()[0]
             ai = c.execute('SELECT id FROM variants WHERE internal=1').fetchone()[0]
             regular = c.execute("INSERT INTO variants(kind,name,status) VALUES('prompt','regular','approved')").lastrowid
             # Even accidental activation by an administrator cannot put these
             # premises into public generation, issuance, analytics or exports.
             c.execute('UPDATE premises SET active=1 WHERE id=?', (pid,))
+            c.execute("UPDATE premises SET active=0 WHERE mode='standard'")
             self.assertIsNone(arena.pick(c, 'fresh-reader'))
             self.assertEqual(llm.generation_plan(c, regular)['total'], 0)
             self.assertEqual(experiments.generation_request(c, None, [regular], None)[1], [])
@@ -111,7 +122,8 @@ class HumanAITest(unittest.TestCase):
                 snap = db.snapshot(c)
                 try:
                     db.prepare_snapshot(snap, purpose)
-                    self.assertEqual(snap.execute('SELECT COUNT(*) FROM texts WHERE archived=0').fetchone()[0], 0)
+                    self.assertEqual(snap.execute('SELECT COUNT(*) FROM texts WHERE premise_id=? AND archived=0',
+                                                  (pid,)).fetchone()[0], 0)
                 finally:
                     snap.close()
             c.execute('UPDATE texts SET active=0')
@@ -138,14 +150,23 @@ class HumanAITest(unittest.TestCase):
                 status, _ = self.client.call('POST', '/api/human-ai', {'content': content})
                 self.assertEqual(status, 400)
             chat.assert_not_called()
-        for replies, code in (([llm.Blocked('没有正文')],422), ([PROMPT,llm.LLMError('offline')],502),
-                              ([PROMPT,'短。','仍然很短。'],502)):
+        for index, (replies, code) in enumerate((([llm.Blocked('没有正文')],502), ([PROMPT,llm.LLMError('offline')],502),
+                              ([PROMPT,'短。','仍然很短。'],422))):
             with patch.object(llm, 'chat', side_effect=replies):
-                status, result = self.client.call('POST', '/api/human-ai', {'content': SOURCE})
+                status, result = self.client.call('POST', '/api/human-ai', {'request_key': f'failure-retry-{index}'})
                 self.assertEqual(status, code, result)
             with db.connect() as c:
                 for table in ('premises', 'texts', 'issues'):
                     self.assertEqual(c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0], before[table])
+                c.execute('DELETE FROM blind_calls')
+                c.execute('DELETE FROM blind_cases')
+
+    def test_public_protocol_rejects_source_and_keeps_prompt_private(self):
+        status, result = self.client.call('POST', '/api/human-ai', {
+            'request_key': 'bad-source', 'content': SOURCE, 'source': 'book-a', 'hidden_prompt': PROMPT,
+        })
+        self.assertEqual(status, 400)
+        self.assertIn('盲测协议', result.get('error', ''))
 
 
 class HumanAICloudTest(HumanAITest):

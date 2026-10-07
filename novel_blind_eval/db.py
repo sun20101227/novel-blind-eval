@@ -193,6 +193,104 @@ CREATE TABLE IF NOT EXISTS skips(
  seconds INTEGER DEFAULT 0, created_at TEXT);
 CREATE INDEX IF NOT EXISTS ix_s_part ON skips(participant_id);
 """
+
+# 提示词演进的隔离存储。候选、离线运行和发布记录不复用 variants 的审核状态，
+# 这样模型任务即使失败也不能意外改变生产写法。
+SCHEMA += """
+CREATE TABLE IF NOT EXISTS evolution_datasets(
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  source TEXT DEFAULT 'feedback',
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','approved','archived')),
+  created_by INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS evolution_cases(
+  id INTEGER PRIMARY KEY,
+  dataset_id INTEGER NOT NULL REFERENCES evolution_datasets(id),
+  premise_id INTEGER,
+  text_id INTEGER,
+  judgment_id INTEGER,
+  input_text TEXT NOT NULL,
+  target_notes TEXT DEFAULT '',
+  tags TEXT DEFAULT '[]',
+  source_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE(dataset_id, source_hash)
+);
+CREATE INDEX IF NOT EXISTS ix_evolution_case_dataset ON evolution_cases(dataset_id,id);
+CREATE TABLE IF NOT EXISTS evolution_candidates(
+  id INTEGER PRIMARY KEY,
+  dataset_id INTEGER REFERENCES evolution_datasets(id),
+  parent_variant_id INTEGER,
+  name TEXT NOT NULL,
+  strategy_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','evaluating','approved','rejected','published','rolled_back')),
+  created_by INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  failure_reason TEXT DEFAULT '',
+  version TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_evolution_candidate_status ON evolution_candidates(status);
+CREATE TABLE IF NOT EXISTS evolution_runs(
+  id INTEGER PRIMARY KEY,
+  candidate_id INTEGER NOT NULL REFERENCES evolution_candidates(id),
+  dataset_id INTEGER NOT NULL REFERENCES evolution_datasets(id),
+  status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','succeeded','failed','cancelled')),
+  requested_by INTEGER,
+  max_cases INTEGER NOT NULL DEFAULT 10,
+  max_calls INTEGER NOT NULL DEFAULT 20,
+  calls INTEGER NOT NULL DEFAULT 0,
+  tokens INTEGER NOT NULL DEFAULT 0,
+  concurrency INTEGER NOT NULL DEFAULT 1,
+  started_at TEXT,
+  finished_at TEXT,
+  error TEXT DEFAULT '',
+  checkpoint TEXT DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_evolution_run_active ON evolution_runs(status);
+CREATE TABLE IF NOT EXISTS evolution_results(
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES evolution_runs(id),
+  case_id INTEGER NOT NULL REFERENCES evolution_cases(id),
+  status TEXT NOT NULL DEFAULT 'pending',
+  output TEXT DEFAULT '',
+  score REAL,
+  error TEXT DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE(run_id, case_id)
+);
+CREATE TABLE IF NOT EXISTS evolution_audit(
+  id INTEGER PRIMARY KEY,
+  actor_user_id INTEGER,
+  actor_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  candidate_id INTEGER,
+  run_id INTEGER,
+  previous_status TEXT,
+  new_status TEXT,
+  details TEXT DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_evolution_audit_time ON evolution_audit(created_at,id);
+CREATE TABLE IF NOT EXISTS evolution_releases(
+  id INTEGER PRIMARY KEY,
+  candidate_id INTEGER NOT NULL REFERENCES evolution_candidates(id),
+  variant_id INTEGER NOT NULL REFERENCES variants(id),
+  version TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'active',
+  released_by INTEGER NOT NULL,
+  released_at TEXT NOT NULL,
+  rolled_back_at TEXT,
+  rollback_reason TEXT DEFAULT '',
+  previous_release_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_evolution_release_status ON evolution_releases(status);
+"""
 SCHEMA += "\n".join(
     f"CREATE TRIGGER IF NOT EXISTS revision_{table}_{action} AFTER {action} ON {table} "
     "BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='data_version'; END;"
@@ -278,6 +376,10 @@ MIGRATIONS = [
     ("texts", "spec", "TEXT DEFAULT ''"),
     ("texts", "archived", "INTEGER DEFAULT 0"),
     ("variants", "internal", "INTEGER DEFAULT 0"),
+    ("plot_logic_runs", "protocol", "TEXT DEFAULT 'public-blind-v1'"),
+    ("plot_logic_runs", "context_version", "TEXT DEFAULT ''"),
+    ("plot_logic_runs", "source_hash", "TEXT DEFAULT ''"),
+    ("long_context_runs", "retry_count", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 _write_lock = threading.RLock()
@@ -332,8 +434,16 @@ def init():
         c.executescript(generation_control.SCHEMA + schedules.SCHEMA)
         from .automation import SCHEMA as AUTOMATION_SCHEMA
         c.executescript(AUTOMATION_SCHEMA)
+        from .long_context_arena import SCHEMA as LONG_CONTEXT_SCHEMA
+        c.executescript(LONG_CONTEXT_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
+        from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA
+        c.executescript(SELF_EVOLUTION_SCHEMA)
+        from .blind_protocol import SCHEMA as BLIND_SCHEMA
+        c.executescript(BLIND_SCHEMA)
+        from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
+        c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:
             if col not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
                 c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")

@@ -54,6 +54,12 @@ class MockLLM(BaseHTTPRequestHandler):
         elif "提示词工程师" in last:
             out = {"choices": [{"message": {"content": '```json\n{"name": "改进版", "description": "少写心理", '
                                                        '"system_prompt": "你是新手作家。不要用：{banned_words}", "final_prefix": ""}\n```'}}]}
+        elif "只提炼人物动机" in last:
+            out = {"choices": [{"message": {"content": "都市，第三人称。人物在回家门外迟疑，听见熟悉脚步后敲门。"}}]}
+        elif "根据写作提示重新创作" in last:
+            m = re.search(r"约(\d+)字", last)
+            n = int(m.group(1)) if m else 1000
+            out = {"choices": [{"message": {"content": chapter(n, "门内脚步停了。第{i}段。她终于敲门，没人回答。")}}]}
         else:
             m = re.search(r"约(\d+)字", last)            # 按要求的字数写；情境里带【半】就只写一半
             n = int(m.group(1)) if m else 1000
@@ -118,6 +124,12 @@ class FlowTest(unittest.TestCase):
         threading.Thread(target=cls.mock.serve_forever, daemon=True).start()
         db.init()
         seed.seed(demo=True)
+        with db.connect() as conn:
+            human = conn.execute("SELECT id FROM variants WHERE kind='human' ORDER BY id LIMIT 1").fetchone()[0]
+            premise = conn.execute("INSERT INTO premises(text,source,mode,active,uploaded_by,created_at) VALUES(?,?,?,?,?,?)",
+                                   ("公共真人片段", "public-book#1", "standard", 0, "{}", db.now())).lastrowid
+            conn.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,active,archived,chars,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                         (premise, human, CHAPTER, CHAPTER, 0, 1, len(CHAPTER), db.now()))
         cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
@@ -189,23 +201,29 @@ class FlowTest(unittest.TestCase):
         self.assertFalse(t["texts"][0]["content"].startswith("好的"))   # 客套话被清理掉
 
     def test_3b_human_ai_arena(self):
-        """人工片段仿写单独入场，投票可揭晓，也不污染普通擂台。"""
+        """公共真人片段盲测先提炼提示，再生成 AI 对照且不泄露来源。"""
         c = Client(self.base)
         del REQUESTS[:]
-        source = chapter(600)
-        s, r = c.call("POST", "/api/human-ai", {"content": source})
+        with db.connect() as conn:
+            conn.execute("UPDATE premises SET active=1 WHERE source='public-book#1'")
+            conn.execute("UPDATE texts SET active=1,archived=0 WHERE premise_id IN (SELECT id FROM premises WHERE source='public-book#1')")
+        s, r = c.call("POST", "/api/human-ai", {"request_key": "flow-human-ai"})
         self.assertEqual(s, 200, r)
         self.assertEqual(r["mode"], "human_ai")
+        self.assertTrue(r["blind"])
+        self.assertNotIn("prompt", r)
+        self.assertEqual(r["battle"]["intro"], "")
         self.assertNotEqual(r["battle"]["a"]["id"], r["battle"]["b"]["id"])
         self.assertTrue(any("下面是一段小说" in m[-1]["content"] for m in REQUESTS))
         self.assertTrue(any("【写作提示】" in m[-1]["content"] for m in REQUESTS))
         with db.connect() as conn:
-            p = conn.execute("SELECT * FROM premises WHERE id=?", (r["battle"]["premise_id"],)).fetchone()
+            p = conn.execute("SELECT p.* FROM premises p JOIN texts t ON t.premise_id=p.id WHERE t.id=?",
+                             (r["battle"]["a"]["id"],)).fetchone()
             self.assertEqual(p["mode"], "human_ai")
             texts = conn.execute("SELECT t.*,v.kind,v.internal FROM texts t JOIN variants v ON v.id=t.variant_id WHERE t.premise_id=?", (p["id"],)).fetchall()
             self.assertEqual({t["kind"] for t in texts}, {"human", "prompt"})
             self.assertEqual({t["internal"] for t in texts}, {0, 1})
-            self.assertEqual({t["content"] for t in texts} & {source}, {source})
+            self.assertTrue(any(t["kind"] == "human" and t["content"] for t in texts))
         age_issues(60)
         battle = r["battle"]
         s, vote = c.call("POST", "/api/battle", {"a": battle["a"]["id"], "b": battle["b"]["id"],
@@ -222,6 +240,9 @@ class FlowTest(unittest.TestCase):
             with db.connect() as conn:
                 mode = conn.execute("SELECT mode FROM premises WHERE id=?", (nxt["battle"]["premise_id"],)).fetchone()["mode"]
             self.assertEqual(mode, "standard")
+        with db.connect() as conn:
+            conn.execute("DELETE FROM texts WHERE premise_id IN (SELECT id FROM premises WHERE source='public-book#1')")
+            conn.execute("DELETE FROM premises WHERE source='public-book#1'")
 
     def test_4_human_text_and_results(self):
         c = Client(self.base)
