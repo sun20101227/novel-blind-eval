@@ -1,20 +1,32 @@
 App.mount(({ $, api, document, header, poll, pollStatus, toast, signal, on })=>{
   header(location.pathname);
   if(typeof RecoveryDiagnostics!=='undefined')RecoveryDiagnostics.mount({$,api,document,poll,pollStatus,on,signal});
-  const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false,jobData=[],visibleJobs=20,previewSignature=null;
+  const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false,jobData=[],visibleJobs=20,previewSignature=null,limitsData={};
   const states={running:'执行中',finished:'已完成',failed:'需要处理',interrupted:'已中断',paused:'已暂停',waiting:'等待处理',satisfied:'目标已检查',cancelled:'已取消'};
   const when=s=>s?new Date(s).toLocaleString():'—';
   const dialog=document.createElement('dialog');dialog.className='auto-dialog';dialog.setAttribute('aria-labelledby','autoTitle');main.append(dialog);
   const sync=document.createElement('p');sync.className='meta';sync.setAttribute('role','status');$('#jobs').before(sync);
   const more=document.createElement('button');more.className='ghost';more.textContent='显示更多任务';more.hidden=true;$('#jobs').after(more);
   const stepLimits=new Map();
+  const limitNumber=value=>Number.isFinite(Number(value))?Number(value).toLocaleString():'—';
+  const jobEvents=j=>(j.events||[]).slice(-4).map(e=>`<p class="meta">${esc(e.timestamp||'')} · ${esc(e.operation||'事件')}${e.stage?' · 阶段 '+esc(e.stage):''}${e.error_id?' · 错误 '+esc(e.error_id):''}</p>`).join('');
+  function renderLimits(){
+    const el=$('#orchestrationLimits');if(!el)return;
+    const paused=limitsData.paused||limitsData.draining;
+    const pool=limitsData.background||{};
+    el.className='meta'+(paused?' note warn':'');
+    el.textContent=paused
+      ? '后台任务已暂停：新模型调用不会启动，已保存步骤可恢复。'
+      : `后台任务运行中 · 并发 ${limitNumber(limitsData.llm_concurrency)} · 任务 ${limitNumber(limitsData.background_max_jobs)} · 排队 ${limitNumber(limitsData.background_queue_limit)} · 当前 ${limitNumber(pool.active)}/${limitNumber(pool.workers)}`;
+    if(limitsData.background_max_tokens)el.textContent+=` · 单任务 token 上限 ${limitNumber(limitsData.background_max_tokens)}`;
+  }
   const stepsHTML=j=>{const count=stepLimits.get(String(j.id))||100;return j.steps.slice(0,count).map(s=>`<p class="meta">情境 ${s.premise_id} · ${esc(s.stage)} · ${when(s.created_at)}</p>`).join('')+(j.steps.length>count?`<button class="ghost" data-more-steps="${j.id}">显示更多步骤（${count}/${j.steps.length}）</button>`:'');};
   on(more,'click',()=>{visibleJobs+=20;renderJobs();});
   on($('#jobs'),'toggle',e=>{const d=e.target;if(d.matches?.('details[data-job-detail]')&&d.open){const job=jobData.find(j=>String(j.id)===d.dataset.jobDetail);if(job)d.querySelector('[data-steps]').innerHTML=stepsHTML(job);}},{capture:true});
   on($('#jobs'),'click',e=>{const b=e.target.closest('[data-more-steps]');if(!b)return;const id=b.dataset.moreSteps;stepLimits.set(id,(stepLimits.get(id)||100)+100);const job=jobData.find(j=>String(j.id)===id);if(job)b.closest('[data-steps]').innerHTML=stepsHTML(job);});
   function renderJobs(){
     const expanded=new Set([...main.querySelectorAll('details[data-job-detail][open]')].map(d=>d.dataset.jobDetail));
-    App.motion.patch($('#jobs'),jobData.slice(0,visibleJobs).map(j=>`<article class="job-row" data-motion-key="job-${j.id}"><div class="job-title"><h3>任务 #${j.id} · ${esc(j.scheme_name||'小说导入')}${j.model?' · '+esc(j.model):''}</h3><span class="pill">${states[j.status]||esc(j.status)}</span></div><p class="meta">完成 ${j.done}/${j.total} · 未完成 ${j.failed} · 请求 ${j.calls||0} 次 · 已报告 token ${j.tokens||0}${j.usage_unknown?'（部分用量未知）':''}</p>${Object.keys(j.failures||{}).length?`<p class="meta">${Object.entries(j.failures).map(([k,n])=>esc(({truncated:'截断',blocked:'拦截',empty:'空回复',uncertain:'结果未确认',failed:'服务错误'}[k]||k)+' '+n)).join(' · ')}</p>`:''}<p class="status">${esc(j.message||'')}</p>${typeof RecoveryDiagnostics!=='undefined'?RecoveryDiagnostics.render(j):''}${j.live?.text?`<details data-key="live" open><summary>${esc(j.live.stage||'实时预览')} · 尚未确认保存</summary><pre class="job-output" data-motion-live>${esc(j.live.text)}</pre></details>`:''}${j.steps?.length?`<details data-job-detail="${j.id}" ${expanded.has(String(j.id))?'open':''}><summary>已保存 ${j.steps.length} 个步骤</summary><div data-steps>${expanded.has(String(j.id))?stepsHTML(j):''}</div></details>`:''}<div class="studio-actions">${j.status==='running'?`<button class="ghost" data-cancel-job="${j.id}">取消本轮</button>`:j.status!=='finished'?`<button class="ghost" data-resume-job="${j.id}">确认并恢复</button>`:''}</div></article>`).join('')||'<p class="empty-state">还没有任务。从“全自动写小说”创建第一轮供稿。</p>');
+    App.motion.patch($('#jobs'),jobData.slice(0,visibleJobs).map(j=>`<article class="job-row" data-motion-key="job-${j.id}"><div class="job-title"><h3>任务 #${j.id} · ${esc(j.scheme_name||'小说导入')}${j.model?' · '+esc(j.model):''}</h3><span class="pill">${states[j.status]||esc(j.status)}</span></div><p class="meta">完成 ${j.done}/${j.total} · 未完成 ${j.failed} · 请求 ${j.calls||0} 次 · 已报告 token ${j.tokens||0}${limitsData.background_max_tokens?` / ${limitNumber(limitsData.background_max_tokens)}`:''}${j.usage_unknown?'（部分用量未知）':''}</p>${j.model_version||j.prompt_version?`<p class="meta">模型版本 ${esc(j.model_version||'legacy')} · 提示词版本 ${esc(j.prompt_version||'未记录')}</p>`:''}${Object.keys(j.failures||{}).length?`<p class="meta">${Object.entries(j.failures).map(([k,n])=>esc(({truncated:'截断',blocked:'拦截',empty:'空回复',uncertain:'结果未确认',failed:'服务错误'}[k]||k)+' '+n)).join(' · ')}</p>`:''}<p class="status">${esc(j.message||'')}</p>${j.events?.length?`<details><summary>最近事件（${j.events.length}）</summary>${jobEvents(j)}</details>`:''}${typeof RecoveryDiagnostics!=='undefined'?RecoveryDiagnostics.render(j):''}${j.live?.text?`<details data-key="live" open><summary>${esc(j.live.stage||'实时预览')} · 尚未确认保存</summary><pre class="job-output" data-motion-live>${esc(j.live.text)}</pre></details>`:''}${j.steps?.length?`<details data-job-detail="${j.id}" ${expanded.has(String(j.id))?'open':''}><summary>已保存 ${j.steps.length} 个步骤（可恢复）</summary><div data-steps>${expanded.has(String(j.id))?stepsHTML(j):''}</div></details>`:''}<div class="studio-actions">${j.status==='running'?`<button class="ghost" data-cancel-job="${j.id}">取消本轮</button>`:j.status!=='finished'?`<button class="ghost" data-resume-job="${j.id}">确认并恢复</button>`:''}</div></article>`).join('')||'<p class="empty-state">还没有任务。从“全自动写小说”创建第一轮供稿。</p>');
     more.hidden=jobData.length<=visibleJobs;
   }
   async function loadTasks(){
@@ -26,7 +38,7 @@ App.mount(({ $, api, document, header, poll, pollStatus, toast, signal, on })=>{
     };
     const loadJobs=api('/api/admin/jobs').then(tasks=>{
       if(signal.aborted||dialog.open||busy)return;
-      jobData=tasks.jobs;renderJobs();
+      jobData=tasks.jobs;limitsData=tasks.limits||{};renderLimits();renderJobs();
     });
     const loadSchedule=api('/api/admin/generation-schedules').then(renderSchedules);
     const results=await Promise.allSettled([loadJobs,loadSchedule]);

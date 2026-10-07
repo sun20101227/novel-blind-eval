@@ -14,7 +14,8 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
-| codex/auto-writing-performance | 修复登录初始认证慢导致的登录等待与会话覆盖；任务页任务列表与计划状态独立渲染，避免慢接口阻塞；补充慢认证、任务状态和并发回归 | Python 自动生成 18/18、自动学习 14/14、网络并发 17/17；Node 62/62；JS 语法检查与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auto-writing-performance | 集成自动写作编排链（auto-writing-orchestration、self-running-integration、auto-writing-observability、observability-load-tests、auto-writing-observability-docs）：有界上下文与 token 预算、持久检查点/模型提示词版本、后台队列与取消恢复、脱敏事件与失败原因；另修复慢认证登录等待、任务页任务与计划独立渲染；兼容旧 generation 指纹并让最新事件可见 | Python 定向 49/49（自动生成、自动学习、编排、任务诊断、重启/运行时、并发压力）；Node 全量 64/64；合成 HTTP 压测 8 客户端业务 p95 369.17ms、健康 p99 32.03ms，107/31 请求均 200；py_compile、JS 语法与 `git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auto-writing-orchestration | 有界续写上下文与设定卡、后台 token 预算守门、断点快照中的模型/提示词版本记录；保留现有并发队列、暂停恢复和重复任务保护 | Python 自动生成 18 项 + 编排边界 2 项通过；py_compile 通过；git diff --check 通过；未修改版本、标签或 Release | Codex |
 | codex/test-environment-20261006 | 安装 pytest 9.1.1，完成项目环境与回归验证；无功能代码改动 | Python 全量 287 通过、1 跳过；Node 29 通过；维护模块 2 通过；Windows 单测连接抖动单独重跑通过 | Codex |
 | codex/human-ai-concurrency | 84ecee0：人工 AI 擂台在后台生成占用模型队列、慢速 Drive 保存、保存失败和模型失败时的并发回归测试；修复自动生成测试等待后台任务释放的竞态；仅测试改动 | Python 全量 321 项：320 通过、1 个 Windows 符号链接用例跳过；Node 34 通过；diff --check 通过；模型与 Drive 使用模拟数据 | Codex |
 | claude/sidebar-collapse-arena-bar | 桌面侧边栏可收起为图标栏（状态本地记住）；擂台底栏重排：投票等宽并与提交同行，猜 AI / 备注 / 跳过放第二行，跳过原因改为弹出菜单，底栏与正文对齐、正文底部留白随底栏高度变化，手机端更紧凑；仅前端 | Node 52 通过；diff --check 通过；本地演示服务器桌面 / 844px / 手机宽度人工检查 | Claude |
@@ -29,6 +30,10 @@
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
 | codex/auth-recovery-drill | 47af213：Drive 故障认证救援演练；邀请门禁与规范化并发注册、旧维护会话锁复用、密码撤销与旧备份恢复、API key/管理员令牌/自动化令牌越权、账户库丢失时安装口令救援；修复维护会话在账户连接内被误判失效 | 新增演练 5/5；维护入口回归 5/5；Python 语法、`git diff --check` 通过 | Codex |
+| codex/self-running-integration | 管理任务接口返回模型/提示词版本、后台暂停状态、任务/队列/模型并发与 token 门禁；任务页展示门禁、版本和可恢复检查点；依赖 auto-writing-orchestration 的长文预算与快照 | Python jobs 2/2；编排边界 2/2；Node 全量 60/60；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auto-writing-observability | 任务错误详情与事件日志脱敏展示；预算/暂停/取消/恢复事件结构化记录；长文 checkpoint 仅审计模型/提示词版本与上下文长度，不返回提示词、正文或密钥 | Python jobs 4/4；恢复/诊断 12/12；Node 恢复与轮询 6/6；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/observability-load-tests | 新增后台高并发写作压力回归：有界队列超载拒绝、排队取消、失败恢复、Drive/后台计数释放；新增前端多轮询器 200 次刷新压力、单飞、4999/5000ms 尾延迟和取消清理回归 | Python observability load 1/1；Node 压力/轮询 6/6；Node 语法、Python 定向测试与 diff-check 通过；仅测试改动，未修改版本元数据、Release 或标签 | Codex |
+| codex/auto-writing-observability-docs | 新增自动写作监控与容量边界文档：后台任务/队列/模型/token 上限、日志保留与脱敏、轮询尾延迟、取消/暂停/恢复和 uncertain 边界；链接恢复诊断与性能报告 | 文档变更；引用的压力回归已由 codex/observability-load-tests 验证 Python 1/1、Node 6/6；diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录

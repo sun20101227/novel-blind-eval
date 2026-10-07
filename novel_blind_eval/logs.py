@@ -83,6 +83,15 @@ def tail(n=200):
         return list(_lines)[-min(200, max(1, n)):]
 
 
+def recent(n=100):
+    """Return the newest bounded structured entries for dashboard snapshots."""
+    with _lock:
+        first = max(1, _sequence - CAPACITY + 1)
+        start = max(first, _sequence - min(500, max(1, n)) + 1)
+        return [dict(_entries[cursor]) for cursor in range(start, _sequence + 1)
+                if cursor in _entries]
+
+
 def setup():
     if not logger.handlers:
         handler = logging.StreamHandler()

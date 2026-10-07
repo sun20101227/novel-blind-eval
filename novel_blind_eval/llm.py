@@ -233,10 +233,10 @@ def premise_block(p):
     if p.get("context"):
         out = "这是一部正在连载的小说。"
         if p.get("bible"):
-            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{p['bible']}"
-        out += f"\n\n【前文（节选）】\n{p['context']}"
+            out += f"\n\n【设定卡（这一章之前交代过的人物和设定，供参考）】\n{textutil.cut(p['bible'], config.CONTEXT_CHARS)}"
+        out += f"\n\n【前文（节选）】\n{textutil.tail_chars(p['context'], config.CONTEXT_CHARS)}"
         if p.get("beats"):
-            out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{p['beats']}"
+            out += f"\n\n【下一章要发生的事（按顺序自然写出来，不要逐条复述）】\n{textutil.cut(p['beats'], config.CONTEXT_CHARS)}"
         return out
     return p["text"]
 
@@ -372,7 +372,7 @@ def job_rows(c, where="1=1", args=(), limit=20):
         return db.rows(c.execute(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (*args, limit)))
     """生成任务列表，新的在前。进行中但很久没心跳的显示为 interrupted（已中断），点补齐就能接着生成。"""
     return db.rows(c.execute(
-        "SELECT id, variant_id, total, done, failed, message, created_at, updated_at, "
+        "SELECT id, variant_id, total, done, failed, calls, tokens, message, created_at, updated_at, "
         "CASE WHEN status='running' AND updated_at<? THEN 'interrupted' ELSE status END AS status "
         f"FROM jobs WHERE {where} ORDER BY id DESC LIMIT ?", (_ago(JOB_STALE), *args, limit)))
 
@@ -391,6 +391,11 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     for row in c.execute("SELECT generation FROM texts WHERE variant_id=? AND archived=0 AND generation!='{}'", (variant_id,)):
         old_profile = json.loads(row[0])
         old_profile.pop("premise", None)
+        # These fields are observability metadata added after the legacy
+        # generation fingerprint. They are derived from the same variant and
+        # must not make an otherwise identical task look reconfigured.
+        old_profile.pop("model_version", None)
+        old_profile.pop("prompt_version", None)
         if old_profile != profile:
             changed = True
     prem = db.rows(c.execute("SELECT * FROM premises WHERE active=1 AND COALESCE(mode,'standard')='standard' ORDER BY id"))
@@ -446,6 +451,16 @@ def generation_record(v, p):
         record['workflow_version'] = 'checkpointed-v1'
         record['excerpt_chars'] = p.get('_excerpt_chars', config.EXCERPT_CHARS)
     return record
+
+
+def orchestration_versions(v):
+    """Return stable model/prompt IDs for durable task and article metadata."""
+    snap = v.get('model_snapshot') or {}
+    if isinstance(snap, str):
+        snap = json.loads(snap or '{}')
+    model = f"{snap.get('group_id','')}:{snap.get('profile_id','')}:{snap.get('revision','')}:{snap.get('endpoint_revision','')}" if snap else 'legacy'
+    prompt = {k: v.get(k) for k in ('id', 'system_prompt', 'pre_steps', 'post_steps', 'final_prefix')}
+    return dict(model_version=model, prompt_version=hashlib.sha256(json.dumps(prompt, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16])
 
 
 def start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=None, schedule_run_id=None):
@@ -508,7 +523,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                     run_id = resume[k]['id'] if k < len(resume) else uuid.uuid4().hex
                     c.execute('INSERT OR IGNORE INTO generation_runs(id,variant_id,premise_id,fingerprint,created_at) VALUES(?,?,?,?,?)',
                               (run_id, variant_id, p['id'], fingerprint, db.now()))
-                    safe_v = {**v, '_endpoint': {key:value for key,value in ep.items() if key != 'key'}}
+                    safe_v = {**v, '_endpoint': {key:value for key, value in ep.items() if key != 'key'}, '_orchestration_versions': orchestration_versions(v)}
                     c.execute("UPDATE generation_runs SET snapshot=? WHERE id=? AND snapshot='{}'", (json.dumps(dict(variant=safe_v,premise=p), ensure_ascii=False), run_id))
                 jobs.append((p, run_id))
         for p in plan["premises"]:
@@ -521,7 +536,8 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
         for _, rid in jobs:
             if rid:
                 c.execute('UPDATE generation_runs SET last_job_id=? WHERE id=?', (job_id, rid))
-    logs.event("generation_start")
+    logs.event("generation.created", job_id=job_id, variant_id=variant_id,
+               model=ep.get('model'), profile_id=ep.get('profile_id'))
     if not jobs:
         lease.close()
         if config.STORAGE_BACKEND == "drive":
@@ -556,9 +572,11 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                         experiments.generation_request(c, batch_id, [variant_id], [p["id"]])
                     except ValueError:
                         outdated = True
+                generation = generation_record(v, p)
+                generation.update(orchestration_versions(v))
                 c.execute("INSERT INTO texts(premise_id,variant_id,content,full_content,model,chars,short,spec,generation,created_at) "
                           "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                          (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation_record(v, p), ensure_ascii=False), db.now()))
+                          (p["id"], variant_id, ex, full, v["_endpoint"]["model"], textutil.nchars(full), int(short), spec(p), json.dumps(generation, ensure_ascii=False), db.now()))
                 if outdated:
                     c.execute("UPDATE texts SET active=0, archived=1 WHERE id=last_insert_rowid()")
                 if run_id:
@@ -566,7 +584,11 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
                 c.execute("UPDATE jobs SET done=done+1, calls=calls+?, tokens=tokens+?, updated_at=? WHERE id=?", (_usage.calls, _usage.tokens, db.now(), job_id))
         except Exception as e:
             from .writing import Rejected
-            error_id = logs.event("generation_article", error=e)
+            error_id = logs.event("generation_article", error=e, job_id=job_id,
+                                  variant_id=variant_id, stage=getattr(control.local, 'stage', ''))
+            if isinstance(e, control.Paused):
+                logs.event('generation.paused', level='warning', job_id=job_id,
+                           variant_id=variant_id, stage=getattr(control.local, 'stage', ''))
             with db.write(), db.connect() as c:
                 if run_id:
                     uncertain = getattr(e, 'uncertain', False) or '未确认' in str(e)
@@ -601,7 +623,7 @@ def _start_job(variant_id, premise_ids=None, samples=1, mode="fill", batch_id=No
             try:
                 with db.write(), db.connect() as c:
                     c.execute("UPDATE jobs SET status=CASE WHEN failed>0 THEN 'failed' ELSE 'finished' END, updated_at=? WHERE id=?", (db.now(), job_id))
-                logs.event("generation_finish")
+                logs.event("generation.finish", job_id=job_id, variant_id=variant_id)
             except Exception as e:
                 logs.event("generation_commit", error=e)
             finally:
