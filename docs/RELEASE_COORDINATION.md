@@ -87,6 +87,8 @@
 
 | codex/global-resource-governance | 基于 b1c489c 并同步 92c88d0 的下一批横向治理：统一模型调用/token 持久预留、步骤/账号范围与未知结果保护、3:1 有界队列、取消 Future 释放容量、主管理员网页预算与确认；公共契约 docs/RESOURCE_GOVERNANCE_CONTRACT.md；不属于 2.6.8 | 阶段治理/自动化/时段/救援 33/33，协议及 HTTP 12/12（有重叠），嵌套范围专项通过，Node 8/8；全量及 arena 独立验收待后续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 固定 arena 84bfca4 独立验收：新 run/票证据绑定、evaluation 不训练、撤销来源、HTTP 权限/CSRF/主管理员确认通过；发现同一本公共书不同片段跨 evaluation/training 未拦截，交 arena 修复，详见 docs/LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立 4 项 3 过 1 失败；正常无关书训练对照通过；只增加验收脚本/文档，不改 arena/总控目录；不属于 2.6.8 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

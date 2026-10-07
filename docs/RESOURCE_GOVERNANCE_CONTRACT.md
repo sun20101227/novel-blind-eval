@@ -23,6 +23,8 @@ with generation_control.request_scope(
 - `owner_id` 是隔离命名空间，不是权限证明。业务仍负责认证、CSRF、账号状态、任务归属、来源与留出隔离；不得直接采用读者提交的 ID/priority/check。
 - 已有 generation/evolution/automation/long_task/human_ai 上下文由兼容层识别。新功能应显式使用上述 scope，不能只依靠兼容推断步骤。
 - 不修改 `llm.chat` 内部计费，也不直接调用 transport；测试的模拟传输放在协议边界，避免绕过治理层。
+- 不在业务侧调用 `model_governance.begin/execute`，它们是 `llm.chat` 的内部实现；手工调用会重复预留。arena 的 `long_context_calls.id` 仍是其账本内的调用身份，传入 scope 的逻辑步骤建议用稳定的 run/turn/阶段组合（topic、memory、正文分开），不要把重试序号当作新的逻辑步骤。
+- writing 的 `evolution_reader.check_request(c, review_id, sending=True)` 经 arena 的现有 check 链复查；`reserve_check(c, review_id, tokens)` 留在原调用 INSERT 前同一个写事务，只检查计划限制，不创建另一条收费记录。全站与计划预留是两个门槛，不能相加称为 token 实耗。证据读取采用 `sending=False`，不占模型额度。
 
 ## 统一预算与恢复
 
