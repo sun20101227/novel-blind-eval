@@ -31,6 +31,7 @@
 | codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 | codex/evolution-release-gates | 增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Node 全量和 `git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
+| codex/human-ai-evolution-regression | 公共真人片段服务端盲测人工 AI 模式（隐藏来源和提炼提示、失败重试与未确认调用保护）；长上下文擂台扩展六种策略并记录压缩/记忆/检索/伏笔/矛盾/延迟/token 指标；补充验收矩阵和回归夹具 | `test_human_ai` 9/9、`test_api` 17/17、`test_cloud_accounts` 20/20、长上下文/剧情/自进化/集成专项 9/9；Node 64/64；`python -B tools/evolution_release_gate.py` 通过；`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
