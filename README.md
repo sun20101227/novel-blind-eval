@@ -313,6 +313,8 @@ GPU 训练需要显式 `STORAGE_BACKEND=local`，会写本地模型与训练缓�
 python -m unittest discover tests
 ```
 
+浏览器相关检查和可选 Playwright/Puppeteer 环境说明见 [浏览器测试环境](docs/BROWSER_TESTING.md)。没有浏览器模块时，CI 仍会运行无浏览器的 DOM 契约测试。
+
 ## 许可证
 
 MIT（保留原项目的版权声明，见 [LICENSE](LICENSE)）

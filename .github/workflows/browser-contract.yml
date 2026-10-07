@@ -1,0 +1,72 @@
+name: Browser and DOM contract checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'static/supply.js'
+      - 'static/settings.html'
+      - 'static/settings.js'
+      - 'static/library.js'
+      - 'static/arena.html'
+      - 'tests/observability-browser-contract.test.cjs'
+      - 'tests/downloads_ui.cjs'
+      - 'docs/BROWSER_TESTING.md'
+      - '.github/workflows/browser-contract.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dom-contract:
+    name: Required DOM contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+      - name: Run browser-independent contract tests
+        run: node --test tests/observability-browser-contract.test.cjs
+      - name: Check contract test syntax
+        run: node --check tests/observability-browser-contract.test.cjs
+
+  optional-browser:
+    name: Detect optional browser runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.x'
+      - name: Detect Playwright and Puppeteer without installing them
+        id: detect
+        shell: bash
+        run: |
+          set +e
+          if node -e "require.resolve('playwright')" >/dev/null 2>&1; then
+            echo "playwright=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "playwright=false" >> "$GITHUB_OUTPUT"
+          fi
+          if node -e "require.resolve('puppeteer')" >/dev/null 2>&1; then
+            echo "puppeteer=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "puppeteer=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Report optional browser environment
+        run: |
+          echo "Playwright module: ${{ steps.detect.outputs.playwright }}"
+          echo "Puppeteer module: ${{ steps.detect.outputs.puppeteer }}"
+          if [[ "${{ steps.detect.outputs.playwright }}" != "true" && "${{ steps.detect.outputs.puppeteer }}" != "true" ]]; then
+            echo "optional browser runtime: unavailable"
+          elif [[ "${{ steps.detect.outputs.playwright }}" != "true" ]]; then
+            echo "optional browser runtime: Puppeteer detected; current regression requires Playwright"
+          fi
+      - name: Run optional Playwright regression
+        if: steps.detect.outputs.playwright == 'true'
+        run: node tests/downloads_ui.cjs
