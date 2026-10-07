@@ -44,7 +44,7 @@ class AccountTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for key, val in {"DB_PATH": Path(tmp.name) / "accounts.db", "BACKUP_DIR": Path(tmp.name) / "backups", "PRIVATE": False, "RATE_LIMIT_PER_MIN": 100000}.items():
+        for key, val in {"STORAGE_BACKEND": "local", "DB_PATH": Path(tmp.name) / "accounts.db", "BACKUP_DIR": Path(tmp.name) / "backups", "PRIVATE": False, "RATE_LIMIT_PER_MIN": 100000}.items():
             p = patch.object(config, key, val); p.start(); self.addCleanup(p.stop)
         env = patch.dict(os.environ, SMTP_HOST="smtp.example.com", SMTP_FROM="admin@example.com")
         env.start(); self.addCleanup(env.stop)

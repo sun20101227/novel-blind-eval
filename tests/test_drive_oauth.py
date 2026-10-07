@@ -11,7 +11,7 @@ class DriveOAuthTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        p = patch.object(config, "DB_PATH", Path(tmp.name) / "oauth.db")
+        p = patch.multiple(config, STORAGE_BACKEND="local", DB_PATH=Path(tmp.name) / "oauth.db")
         p.start()
         self.addCleanup(p.stop)
         db.init()

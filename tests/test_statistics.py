@@ -8,6 +8,7 @@ from novel_blind_eval import arena, config, db, stats
 
 class StatisticsTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(config, "STORAGE_BACKEND", "local"))
         self.c = sqlite3.connect(":memory:")
         self.c.row_factory = sqlite3.Row
         self.c.executescript(db.SCHEMA)
