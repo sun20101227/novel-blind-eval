@@ -563,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                } or path.startswith(('/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
+                } or path.startswith(('/api/human-ai/tasks/', '/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -666,7 +666,7 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(out, Deferred):
                 out = out.run()
             headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
-            self.send_json(out, extra_headers=headers)
+            self.send_json(out, 202 if isinstance(out, dict) and out.get('mode') == 'human_ai' and out.get('queued') else 200, extra_headers=headers)
         except Busy as e:
             self.send_json({"error": str(e)}, 503, [("Retry-After", "1")])
         except ApiError as e:
@@ -816,6 +816,7 @@ class Handler(BaseHTTPRequestHandler):
             ("GET", "battle"): self.api_battle_next,
             ("POST", "battle"): self.api_battle_vote,
             ("POST", "human-ai"): self.api_human_ai,
+            ("GET", "human-ai"): self.api_human_ai,
             ("GET", "arena"): self.api_arena,
         }
         if parts == ['long-context', 'next'] and method == 'POST':
@@ -1057,6 +1058,13 @@ class Handler(BaseHTTPRequestHandler):
         """Create a private human-vs-AI battle from a server-selected public fragment."""
         pid = self.participant(c)
         b = self.body()
+        from . import human_ai_tasks
+        if len(parts) >= 3 and parts[1] == 'tasks':
+            if self.command == 'GET' and len(parts) == 3:
+                return human_ai_tasks.status(c, pid, parts[2])
+            need(self.command == 'POST' and len(parts) == 4 and parts[3] in ('cancel', 'retry') and not b, '准备任务操作不正确')
+            return Deferred(lambda: human_ai_tasks.control(pid, parts[2], parts[3]), track=False)
+        need(self.command == 'POST' and parts in (['human-ai'], ['human-ai', 'warm']), '没有这个接口', 404)
         need(isinstance(b, dict) and set(b) <= {"mode", "request_key"}, "盲测协议不接受用户文本或来源字段")
         need(b.get('mode', 'shared') == 'shared', "人工 AI 擂台只支持公共书库盲测")
         need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
@@ -1066,7 +1074,7 @@ class Handler(BaseHTTPRequestHandler):
         key = b.get("request_key") or uuid.uuid4().hex
         need(isinstance(key, str), "request_key格式不正确")
         need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
-        return Deferred(lambda: blind_protocol.human_request(pid, key, generator))
+        return Deferred(lambda: human_ai_tasks.request(pid, generator, key if parts == ['human-ai'] else None), track=False)
 
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
@@ -1232,6 +1240,11 @@ class Handler(BaseHTTPRequestHandler):
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
+        if len(parts) == 4 and parts[:2] == ['human-ai', 'tasks'] and parts[3] == 'retry' and method == 'POST':
+            need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
+            need(set(b) <= {'acknowledge_uncertain'} and b.get('acknowledge_uncertain') is True, '请明确确认可能重复计费')
+            from . import human_ai_tasks
+            return Deferred(lambda: human_ai_tasks.control('', parts[2], 'retry', acknowledge=True, admin=True), track=False)
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
             if len(parts) == 4 and parts[1] == 'comparisons' and parts[3] == 'publish' and method == 'POST':
@@ -1837,6 +1850,8 @@ def serve():
     automation.start_worker()
     from . import evolution_worker
     evolution_worker.start()
+    from . import human_ai_tasks
+    human_ai_tasks.start()
     from . import downloads
     downloads.start_worker()
     from .runtime import Monitor

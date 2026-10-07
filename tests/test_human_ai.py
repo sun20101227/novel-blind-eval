@@ -10,7 +10,7 @@ from unittest.mock import patch
 import test_auth
 import test_cloud
 from account_fixture import reader_session
-from novel_blind_eval import arena, config, db, experiments, llm, server, stats, textutil, trainset
+from novel_blind_eval import arena, config, db, experiments, llm, server, stats, textutil, trainset, human_ai_tasks
 
 SOURCE = '她站在门外，没有立即敲门。里面传来熟悉的脚步声。\n\n' * 25
 PROMPT = '都市，第三人称。她返家后在门外迟疑，听见亲人走近，终于敲门。'
@@ -51,9 +51,16 @@ class HumanAITest(unittest.TestCase):
             c.execute("UPDATE users SET role='admin' WHERE participant_id=?", (client.pid,))
         return client
 
+    def prepared(self, key):
+        code, out = self.client.call('POST', '/api/human-ai', {'request_key': key})
+        if code == 202 and out['task']['status'] == 'queued':
+            human_ai_tasks.process(out['task']['id'])
+            code, out = self.client.call('POST', '/api/human-ai', {'request_key': key})
+        return code, out
+
     def create(self):
         with patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]) as chat:
-            status, result = self.client.call('POST', '/api/human-ai', {'request_key': 'human-ai-test'})
+            status, result = self.prepared('human-ai-test')
         self.assertEqual(status, 200, result)
         self.assertEqual(chat.call_count, 2)
         first, second = chat.call_args_list
@@ -153,11 +160,14 @@ class HumanAITest(unittest.TestCase):
         for index, (replies, code) in enumerate((([llm.Blocked('没有正文')],502), ([PROMPT,llm.LLMError('offline')],502),
                               ([PROMPT,'短。','仍然很短。'],422))):
             with patch.object(llm, 'chat', side_effect=replies):
-                status, result = self.client.call('POST', '/api/human-ai', {'request_key': f'failure-retry-{index}'})
-                self.assertEqual(status, code, result)
+                status, result = self.prepared(f'failure-retry-{index}')
+                self.assertEqual(status, 202, result)
+                self.assertIn(result['task']['status'], ('failed', 'uncertain'))
             with db.connect() as c:
                 for table in ('premises', 'texts', 'issues'):
                     self.assertEqual(c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0], before[table])
+                c.execute('DELETE FROM human_ai_requests')
+                c.execute('DELETE FROM human_ai_tasks')
                 c.execute('DELETE FROM blind_calls')
                 c.execute('DELETE FROM blind_cases')
 
@@ -178,10 +188,10 @@ class HumanAITest(unittest.TestCase):
 
     def test_unknown_result_cannot_be_rebilled_by_same_or_new_key(self):
         with patch.object(llm, 'chat', side_effect=TimeoutError()):
-            self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': 'unknown'})[0], 502)
+            self.assertEqual(self.prepared('unknown')[1]['task']['status'], 'uncertain')
         with patch.object(llm, 'chat') as chat:
             for key in ('unknown', 'different'):
-                self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': key})[0], 409)
+                self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': key})[1]['task']['status'], 'uncertain')
         chat.assert_not_called()
 
     def test_extraction_and_generation_keep_distinct_frozen_endpoints(self):
@@ -190,7 +200,7 @@ class HumanAITest(unittest.TestCase):
         def resolve(v=None, purpose='generation'):
             return analysis if purpose == 'analysis' else None
         with patch.object(models, 'resolve', side_effect=resolve), patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]) as chat:
-            status, result = self.client.call('POST', '/api/human-ai', {'request_key': 'separate-models'})
+            status, result = self.prepared('separate-models')
         self.assertEqual(status, 200, result)
         self.assertEqual(chat.call_args_list[0].kwargs['ep'], analysis)
         self.assertEqual(chat.call_args_list[1].kwargs['ep'], ENDPOINT)
@@ -244,7 +254,9 @@ class HumanAICloudTest(HumanAITest):
                 raise TimeoutError('fixture did not release')
             return original(*args, **kwargs)
         with patch.object(cloud_books, 'read', side_effect=read), patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]):
-            worker = threading.Thread(target=lambda: response.append(self.client.call('POST', '/api/human-ai', {'request_key': 'slow-read'})))
+            code, queued = self.client.call('POST', '/api/human-ai', {'request_key': 'slow-read'})
+            self.assertEqual(code, 202)
+            worker = threading.Thread(target=lambda: (human_ai_tasks.process(queued['task']['id']), response.append(self.client.call('POST', '/api/human-ai', {'request_key': 'slow-read'}))))
             worker.start()
             try:
                 self.assertTrue(entered.wait(3))

@@ -173,6 +173,10 @@ def choose(c, owner, request_key, generator, external=None):
 
 
 def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='generation', max_calls=12):
+    task = getattr(generation_control.local, 'human_ai_task', None)
+    if task:
+        from . import human_ai_tasks
+        human_ai_tasks.phase(task, 'extracting' if stage == 'extract' else 'generating')
     with db.read() as c:
         previous = c.execute("SELECT response FROM blind_calls WHERE case_id=? AND stage=? AND status='succeeded' ORDER BY attempt DESC LIMIT 1", (case_id, stage)).fetchone()
         require(not c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND stage=? AND status IN ('sending','uncertain')", (case_id, stage)).fetchone(),
@@ -182,6 +186,8 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
     ep = resolve(snap, purpose)
     generation_control.guard()
     with db.write(), db.connect() as c:
+        if task:
+            human_ai_tasks.check_budget(c, task, messages, max_tokens)
         count = c.execute('SELECT COUNT(*) FROM blind_calls WHERE case_id=?', (case_id,)).fetchone()[0]
         require(count < max_calls, '本实验的模型调用预算已用完', 409)
         attempt = c.execute('SELECT COALESCE(MAX(attempt),0)+1 FROM blind_calls WHERE case_id=? AND stage=?', (case_id, stage)).fetchone()[0]
@@ -190,10 +196,11 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
                   (call_id, case_id, stage, attempt, encode(snap), encode(messages), max_tokens, db.now()))
     llm._usage.last_result = {}
     try:
-        raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1)
-    except Exception:
+        raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
+    except Exception as exc:
+        unknown = getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
         with db.write(), db.connect() as c:
-            c.execute("UPDATE blind_calls SET status='uncertain' WHERE id=?", (call_id,))
+            c.execute("UPDATE blind_calls SET status=? WHERE id=?", ('uncertain' if unknown else 'failed', call_id))
         raise auth.AuthError('模型调用未完成，已保留服务端记录，请检查任务状态', 502) from None
     try:
         value = validate(raw)
@@ -274,13 +281,23 @@ def human_battle(case_id, participant, target):
         return _human_battle(case_id, participant, target)
 
 
-def _human_battle(case_id, participant, target):
+def _human_battle(case_id, participant, target, *, prepared=False, task_id=None):
     with db.read() as c:
         case = dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (case_id,)).fetchone())
         old = c.execute('SELECT * FROM blind_battles WHERE case_id=?', (case_id,)).fetchone()
     if not old:
-        output = generate(case, target, max_calls=4)
+        if prepared:
+            with db.read() as c:
+                output = c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case_id, encode(target))).fetchone()
+            require(output, '对战尚未准备完成', 409)
+        else:
+            output = generate(case, target, max_calls=4)
         with db.write(), db.connect() as c:
+            if task_id:
+                from . import human_ai_tasks
+                task = human_ai_tasks.get(c, participant, task_id)
+                require(task['status'] == 'ready', '准备任务已取消或暂停', 409)
+                human_ai_tasks.validate_source(c, task)
             # Keep the private premise active so the normal issued-battle
             # validation can accept its texts; arena issuance still
             # excludes the human_ai mode and public exports filter it.

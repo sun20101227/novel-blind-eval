@@ -59,6 +59,10 @@ def guard(*, confirmed=False):
     if evolution_request:
         from .evolution_runtime import check_request
         check_request(*evolution_request)
+    human_ai_task = getattr(local, 'human_ai_task', None)
+    if human_ai_task:
+        from .human_ai_tasks import check as check_human_ai
+        check_human_ai(human_ai_task)
     if getattr(local, "job_id", None):
         with (db.read() if confirmed else db.connect()) as c:
             check(c)

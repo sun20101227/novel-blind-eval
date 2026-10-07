@@ -451,6 +451,8 @@ def init():
         c.executescript(SELF_EVOLUTION_SCHEMA)
         from .blind_protocol import SCHEMA as BLIND_SCHEMA
         c.executescript(BLIND_SCHEMA)
+        from .human_ai_tasks import SCHEMA as HUMAN_AI_TASK_SCHEMA
+        c.executescript(HUMAN_AI_TASK_SCHEMA)
         from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
         c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:

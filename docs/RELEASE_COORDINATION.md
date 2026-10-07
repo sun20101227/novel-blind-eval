@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/human-ai-ready-pool | 人工 AI 每账号预热一份、领取后补充；空库存 202 持久任务、本人状态/取消/恢复及主管理员未知计费确认；页面轮询与迟到响应保护；旧请求兼容、预算、公共源/留出资格和隔离保持；见 HUMAN_AI_PREPARATION.md | Python 人工 AI/任务/公共池/HTTP 专项首轮 34/34；最终任务专项 14/14（新增 3 项，合计覆盖 37 项）；Node 人工 AI 10/10；diff-check 通过。合成正文、模拟模型/Drive，无真实模型调用；不重复全量测试；未改版本/标签/Release/main | Codex |
 | codex/release-2.6.7 | 集成候选：公共人工 AI 与隐藏提炼、七策略多章比较与普通读者逐章盲评、training/evaluation 用途冻结、连续演进及三项 P0 修复、账号权限与共享书库、下载恢复与番茄仅元数据发现；修复早拒绝请求晚到正文导致 Win10053。详情见 INTEGRATION_ACCEPTANCE.md | 代码已冻结，最终 Python/Node/门禁/归档与启动校验运行中；各分支和旧 SHA 专项不替代本候选全量。无真实付费模型质量或生产吞吐结论；未改版本/标签/Release，未推 main | Codex 集成 |
 | codex/evolution-safety-fixes | 49dbdaa 后续三 P0：全局留出与长篇 training 来源交叉排除、提议发送前重查；回滚核验覆盖模型并发槽位等待；通用状态/编辑/复制及生成方案不可重新启用已回滚写法；公共盲测 target 优先归因。仅 cherry-pick 安全提交，不重复合依赖基线 d9c9498（49dbdaa + 29fd821）；不含未完成候选真人复测关联 | 原样运行安全负责人 2bbbbf1 脚本 3/3：HTTP 403、回滚后模型调用 0、留出训练记录/提议泄漏 0；定向回归与精确命令见 docs/CONTINUOUS_EVOLUTION_SECURITY_FIX.md；无真实模型/Drive；未改版本/标签/Release，未推 main | Codex |
 | codex/continuous-evolution | 默认关闭的有界连续候选调度、持久调用预算与断点复用；接入冻结 training 长篇逐章读者反馈，evaluation 与旧无 split 只留独立证据；显式映射标准/公共人工 AI 开发反馈；classic 配置实际执行、分层模型比较、复用主管理员正式发布与回滚停用。依赖账号 schema 02bdd51（已在分支），长篇来源契约 989f4c1/662dac3（由集成合入）；不修改其 schema 或通用路由 | Python 定向 101/101：连续 11、反馈契约 3、正式发布 2、HTTP 权限 9、迁移 6、自动导入 17、自动生成 23、Drive 30；Node 76/76；语法与 diff-check 通过。慢模拟模型期间 3 客户端/24 HTTP 请求 p95 27.07ms。无真实模型调用；完整门禁、打包和合并后全量交集成验证；候选真人长篇复测仍待建立关联。未改版本/标签/Release，未推 main | Codex |

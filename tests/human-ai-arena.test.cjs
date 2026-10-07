@@ -6,8 +6,14 @@ const vm = require('node:vm');
 
 const fragment = '她站在门外，听见里面传来熟悉的脚步声。'.repeat(20);
 const settle = () => new Promise(resolve => setImmediate(resolve));
+const taskState=(status='queued')=>({mode:'human_ai',queued:true,task:{
+  id:'task-1',status,stage:status==='running'?'generating':status,
+  claimable:status==='ready',cancellable:['queued','running','ready'].includes(status),
+  retryable:['failed','cancelled'].includes(status),needs_ack:status==='uncertain',
+  error:['failed','uncertain'].includes(status)?'脱敏失败原因':'',error_code:status==='failed'?'log-1':'',
+}});
 
-async function fixture({seen = false, done = false} = {}) {
+async function fixture({seen = false, done = false, taskApi} = {}) {
   const html = readFileSync(join(__dirname, '../static/arena.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const elements = new Map(), calls = [], messages = [], handlers = {};
@@ -22,12 +28,17 @@ async function fixture({seen = false, done = false} = {}) {
   }
   const modes = ['standard','human_ai'].map(mode => Object.assign(element(mode), {dataset:{mode}}));
   let generation = null, voteFailure = null, generated = 0;
-  const context = { $:element, header() {}, toast:m=>messages.push(m), on() {}, setTimeout,
+  const timers=[];
+  const context = { $:element, header() {}, toast:m=>messages.push(m), on() {}, setTimeout:fn=>timers.push(fn),
     esc:s=>String(s).replace(/</g,'&lt;'), matchMedia:()=>({matches:false}), getSelection:()=>({removeAllRanges(){}}),
     crypto:require("node:crypto").webcrypto, window:{scrollTo(){}}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
     document:{querySelector:()=>null, querySelectorAll:s=>s==='[data-mode]'?modes:[], addEventListener:(k,fn)=>handlers[k]=fn},
     api:async (path, options) => {
       calls.push({path, options});
+      if(taskApi && path.startsWith('/api/human-ai')){
+        const result=await taskApi(path,options);
+        if(result) return result;
+      }
       if(path==='/api/config')return {good:[],bad:[],llm:true,human_ai_max_chars:5000,human_ai_preset:'preset'};
       if(path==='/api/battle' && !options){
         if(done)return {done:true,played:0};
@@ -49,7 +60,8 @@ async function fixture({seen = false, done = false} = {}) {
   vm.runInNewContext(script, context);
   await settle();
   const click = (id, event={}) => element(id).handlers.click(event);
-  return {$:element,calls,messages,click,handlers,
+  return {$:element,calls,messages,click,handlers,timers,
+    tick:async()=>{const fn=timers.shift();if(fn)await fn();await settle();},
     mode:mode=>modes.find(b=>b.dataset.mode===mode).handlers.click(),
     generate:()=>click('#start'),
     choose:()=>click('#votes',{target:{closest:()=>({dataset:{w:'a'}})}}),
@@ -143,4 +155,72 @@ test('skip menu focuses its reasons and Escape closes it without voting', async(
   assert.equal(f.$('#skip').focused,true);
   assert.equal(f.$('#skip')['aria-expanded'],'false');
   assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,0);
+});
+
+test('mode entry warms once; empty pool polls and claims with the original request key', async()=>{
+  let state='queued';
+  const f=await fixture({taskApi:async path=>{
+    if(path==='/api/human-ai' && state==='ready')return null;
+    return taskState(state);
+  }});
+  f.mode('human_ai');await settle();
+  assert.equal(f.calls.filter(c=>c.path==='/api/human-ai/warm').length,1);
+  await f.generate();
+  assert.equal(f.$('#start').disabled,false);
+  assert.equal(f.$('#stage').hidden,true);
+  state='running';await f.tick();
+  assert.match(f.$('#humanTaskStatus').textContent,/正在生成/);
+  state='ready';await f.tick();
+  assert.equal(f.$('#stage').hidden,false);
+  const claims=f.calls.filter(c=>c.path==='/api/human-ai');
+  assert.equal(claims.length,2);
+  assert.equal(claims[0].options.body.request_key,claims[1].options.body.request_key);
+});
+
+test('failed and uncertain tasks stop polling and expose only permitted recovery', async()=>{
+  for(const state of ['failed','uncertain']){
+    let status=state;
+    const f=await fixture({taskApi:async path=>{
+      if(path.endsWith('/retry')) status='queued';
+      if(path.endsWith('/cancel')) status='cancelled';
+      return taskState(status);
+    }});
+    f.mode('human_ai');await settle();await f.generate();
+    assert.equal(f.timers.length,0);
+    assert.equal(f.$('#humanRetry').hidden,state==='uncertain');
+    assert.match(f.$('#humanTaskStatus').textContent,/脱敏失败原因/);
+    if(state==='failed'){
+      await f.click('#humanRetry');assert.equal(f.timers.length,1);
+      await f.click('#humanCancel');await f.tick();
+      assert.equal(f.timers.length,0);
+      assert.match(f.$('#humanTaskStatus').textContent,/已取消/);
+      assert.equal(f.$('#humanRetry').hidden,false);
+    }
+  }
+});
+
+test('late warm response cannot replace a claimed battle or start stale polling', async()=>{
+  let finish;
+  const f=await fixture({taskApi:async path=>{
+    if(path.endsWith('/warm'))return new Promise(resolve=>finish=resolve);
+  }});
+  f.mode('human_ai');await settle();await f.generate();
+  assert.equal(f.$('#stage').hidden,false);
+  finish(taskState());await settle();
+  assert.equal(f.timers.length,0);
+  assert.equal(f.$('#stage').hidden,false);
+});
+
+test('leaving human mode while polling ignores the late ready response', async()=>{
+  let finish;
+  const f=await fixture({taskApi:async path=>{
+    if(path.includes('/tasks/'))return new Promise(resolve=>finish=resolve);
+    return taskState();
+  }});
+  f.mode('human_ai');await settle();await f.generate();
+  const poll=f.tick();await settle();f.mode('standard');
+  finish(taskState('ready'));await poll;
+  assert.equal(f.calls.filter(c=>c.path==='/api/human-ai').length,1);
+  assert.equal(f.$('#stage').hidden,true);
+  assert.equal(f.timers.length,0);
 });

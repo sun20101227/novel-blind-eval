@@ -221,6 +221,10 @@ class FlowTest(unittest.TestCase):
             conn.execute("UPDATE premises SET active=1 WHERE source='public-book#1'")
             conn.execute("UPDATE texts SET active=1,archived=0 WHERE premise_id IN (SELECT id FROM premises WHERE source='public-book#1')")
         s, r = c.call("POST", "/api/human-ai", {"request_key": "flow-human-ai"})
+        self.assertEqual(s, 202, r)
+        from novel_blind_eval import human_ai_tasks
+        human_ai_tasks.process(r['task']['id'])
+        s, r = c.call("POST", "/api/human-ai", {"request_key": "flow-human-ai"})
         self.assertEqual(s, 200, r)
         self.assertEqual(r["mode"], "human_ai")
         self.assertTrue(r["blind"])
