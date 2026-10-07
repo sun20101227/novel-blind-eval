@@ -1,5 +1,7 @@
 # 人工 AI 独立库存计划
 
+最新验收：总控已在固定组合 `ab071e2` 的独立 IAB 完成多计划正常、冲突、并发编辑、归档及未知取消流程，最终实际模型请求 3 次且无自动重发，站点已关闭。详见 [浏览器验收与脱敏审计](HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md)。下文保留实现阶段测试及旧 IAB 阻塞的历史记录。
+
 页面仍为 `/human-ai-inventory#inventoryForm`，支持新增、选择、编辑、独立启停和归档；指定计划可用 `/human-ai-inventory?plan={id}#inventoryForm`。工作台负责人可继续使用原入口。管理员只读，所有写操作要求主管理员会话和 CSRF。
 
 ## API

@@ -117,6 +117,8 @@
 | codex/auto-generation-governance-repair | 指定 resource71fde45 + writing8ea834a + arena7457c08 原样复现并关闭三项 auto_generation 阻塞；经授权最小修缺 usage 保存、最后一次预留重复拒绝、校验拒绝缓存及发送前错误误记 unknown；真实主管理员 HTTP 全站确认、原预算/结果保留。浏览器独立补丁仍为 2764c79，见 docs/AUTO_GENERATION_GOVERNANCE_REPAIR.md | 定向 47 个不同测试分批最终通过、零跳过：44项首轮42通过/2旧文案失败；固定基底同样复现后修测试兼容，两项+Drive三项5/5。原三项和正常对照通过；未跑全量、无生产模型/Drive；未改 schema/路由/前端/版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 真实隔离浏览器验收后补齐已有独立演进计划入口、新票等待原因、独立启停和主管理员明确批准/启用；旧连续研究列表排除计划运行；提交幂等及单飞保护。保留旧固定提交，详见 docs/EVOLUTION_USER_ACCEPTANCE.md | Python 连续演进 11/11；Node 定向 12/12；浏览器创建甲乙、甲暂停恢复、甲 3/3 新票批准但未启用、乙仍 0/3、普通管理员只读通过，console error 为空；合成模型/临时库，未验生产；语法及 diff-check 通过，未改 schema/路由/版本/标签/Release/main | Codex |
 
+| codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

@@ -1,0 +1,401 @@
+{
+  "candidate": "ab071e2e801f847ae04dd0b4d8a07d8d0717f4b4",
+  "source_files_unchanged": 631,
+  "checks": {
+    "no_automatic_replay": true,
+    "physical_requests": 3,
+    "succeeded": 2,
+    "uncertain": 1,
+    "observed_window_seconds": 39.283664,
+    "candidate_code_unchanged": true
+  },
+  "observations": [
+    {
+      "commit": "ab071e2e801f847ae04dd0b4d8a07d8d0717f4b4",
+      "captured_at": "2026-10-07T16:56:42.930519+08:00",
+      "live_audit_epoch": 1791363402.45952,
+      "source_files_verified": 631,
+      "plans": [
+        {
+          "id": "default",
+          "name": "原全站库存计划",
+          "revision": 0,
+          "archived": 0,
+          "enabled": false,
+          "ledger": {
+            "calls": 0,
+            "reserved_tokens": 0
+          }
+        },
+        {
+          "id": "4c87ef0b98174bfc9a1f0a363b5163f5",
+          "name": "验收计划A新版",
+          "revision": 2,
+          "archived": 0,
+          "enabled": true,
+          "ledger": {
+            "calls": 2,
+            "reserved_tokens": 5945
+          }
+        },
+        {
+          "id": "0fd43312486f4c32a81d188dcca80dfe",
+          "name": "验收计划B",
+          "revision": 3,
+          "archived": 1,
+          "enabled": false,
+          "ledger": {
+            "calls": 0,
+            "reserved_tokens": 0
+          }
+        },
+        {
+          "id": "d87db7b5f58343b29ed8fb291e55d413",
+          "name": "验收未知结果C",
+          "revision": 1,
+          "archived": 0,
+          "enabled": true,
+          "ledger": {
+            "calls": 1,
+            "reserved_tokens": 3849
+          }
+        }
+      ],
+      "tasks": [
+        {
+          "id": "5f441ff74dd547a9bd67d872f82b32a5",
+          "plan_id": "d87db7b5f58343b29ed8fb291e55d413",
+          "case_id": "e82b997cd7c0411292c506f85474b715",
+          "status": "uncertain",
+          "stage": "cancelled",
+          "error_code": "654161e8be41",
+          "updated_at": "2026-10-07T08:54:06+00:00"
+        },
+        {
+          "id": "a6b01112d1ec41d0b2036b3614b642d7",
+          "plan_id": "4c87ef0b98174bfc9a1f0a363b5163f5",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "status": "ready",
+          "stage": "ready",
+          "error_code": "",
+          "updated_at": "2026-10-07T08:50:12+00:00"
+        }
+      ],
+      "blind_calls": [
+        {
+          "id": "1772a1b47ba84e8ba093cdf02868010b",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "stage": "extract",
+          "status": "succeeded",
+          "created_at": "2026-10-07T08:50:07+00:00"
+        },
+        {
+          "id": "84824c6d909b4b6081c12c3c6874f06b",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "stage": "generate:10a6ea0e16c0697cd096e19b0702870d83f37060791017f754a91e44e00973f6",
+          "status": "succeeded",
+          "created_at": "2026-10-07T08:50:09+00:00"
+        },
+        {
+          "id": "3c88336085e4414bbe31462971703851",
+          "case_id": "e82b997cd7c0411292c506f85474b715",
+          "stage": "extract",
+          "status": "uncertain",
+          "created_at": "2026-10-07T08:53:21+00:00"
+        }
+      ],
+      "site_calls": [
+        {
+          "id": "9c53f41aa7e34275ab9c777adbe357e3",
+          "operation": "73fe553185a35a5583d1bb4eb8021f7b4dec4f24eb4bb436af38a26ae7d6cd82",
+          "subsystem": "human_ai",
+          "status": "succeeded",
+          "reserved_tokens": 4426,
+          "actual_tokens": 300,
+          "created_at": "2026-10-07T08:50:07+00:00"
+        },
+        {
+          "id": "122435d882224434a89871a1f5a0038f",
+          "operation": "f5296a22c07a4b37bff8a328aceed80d15fad464c94f27a24412517eec900dfc",
+          "subsystem": "human_ai",
+          "status": "succeeded",
+          "reserved_tokens": 2671,
+          "actual_tokens": 300,
+          "created_at": "2026-10-07T08:50:09+00:00"
+        },
+        {
+          "id": "e5651c15c3284967bc28478b1b080c08",
+          "operation": "ba3b38d39fe8d5572940a65228ade87615a7e7ababf2ef03435a1cf630136dc8",
+          "subsystem": "human_ai",
+          "status": "uncertain",
+          "reserved_tokens": 4425,
+          "actual_tokens": null,
+          "created_at": "2026-10-07T08:53:21+00:00"
+        }
+      ],
+      "synthetic_requests": [
+        {
+          "model": "synthetic-analysis-a",
+          "stage": "extract",
+          "started_at": 1791363007.4907076,
+          "completed": true,
+          "finished_at": 1791363009.4919236
+        },
+        {
+          "model": "synthetic-prose-b",
+          "stage": "generate",
+          "started_at": 1791363009.9526672,
+          "completed": true,
+          "finished_at": 1791363011.9536088
+        },
+        {
+          "model": "synthetic-disconnect",
+          "stage": "extract",
+          "started_at": 1791363201.8361466,
+          "completed": false,
+          "injected_failure": "connection_closed_after_receipt"
+        }
+      ]
+    },
+    {
+      "commit": "ab071e2e801f847ae04dd0b4d8a07d8d0717f4b4",
+      "captured_at": "2026-10-07T16:57:22.214183+08:00",
+      "live_audit_epoch": 1791363441.7636244,
+      "source_files_verified": 631,
+      "plans": [
+        {
+          "id": "default",
+          "name": "原全站库存计划",
+          "revision": 0,
+          "archived": 0,
+          "enabled": false,
+          "ledger": {
+            "calls": 0,
+            "reserved_tokens": 0
+          }
+        },
+        {
+          "id": "4c87ef0b98174bfc9a1f0a363b5163f5",
+          "name": "验收计划A新版",
+          "revision": 2,
+          "archived": 0,
+          "enabled": true,
+          "ledger": {
+            "calls": 2,
+            "reserved_tokens": 5945
+          }
+        },
+        {
+          "id": "0fd43312486f4c32a81d188dcca80dfe",
+          "name": "验收计划B",
+          "revision": 3,
+          "archived": 1,
+          "enabled": false,
+          "ledger": {
+            "calls": 0,
+            "reserved_tokens": 0
+          }
+        },
+        {
+          "id": "d87db7b5f58343b29ed8fb291e55d413",
+          "name": "验收未知结果C",
+          "revision": 1,
+          "archived": 0,
+          "enabled": true,
+          "ledger": {
+            "calls": 1,
+            "reserved_tokens": 3849
+          }
+        }
+      ],
+      "tasks": [
+        {
+          "id": "5f441ff74dd547a9bd67d872f82b32a5",
+          "plan_id": "d87db7b5f58343b29ed8fb291e55d413",
+          "case_id": "e82b997cd7c0411292c506f85474b715",
+          "status": "uncertain",
+          "stage": "cancelled",
+          "error_code": "654161e8be41",
+          "updated_at": "2026-10-07T08:54:06+00:00"
+        },
+        {
+          "id": "a6b01112d1ec41d0b2036b3614b642d7",
+          "plan_id": "4c87ef0b98174bfc9a1f0a363b5163f5",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "status": "ready",
+          "stage": "ready",
+          "error_code": "",
+          "updated_at": "2026-10-07T08:50:12+00:00"
+        }
+      ],
+      "blind_calls": [
+        {
+          "id": "1772a1b47ba84e8ba093cdf02868010b",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "stage": "extract",
+          "status": "succeeded",
+          "created_at": "2026-10-07T08:50:07+00:00"
+        },
+        {
+          "id": "84824c6d909b4b6081c12c3c6874f06b",
+          "case_id": "1fe22d6ab6b3428c99bc03089770272d",
+          "stage": "generate:10a6ea0e16c0697cd096e19b0702870d83f37060791017f754a91e44e00973f6",
+          "status": "succeeded",
+          "created_at": "2026-10-07T08:50:09+00:00"
+        },
+        {
+          "id": "3c88336085e4414bbe31462971703851",
+          "case_id": "e82b997cd7c0411292c506f85474b715",
+          "stage": "extract",
+          "status": "uncertain",
+          "created_at": "2026-10-07T08:53:21+00:00"
+        }
+      ],
+      "site_calls": [
+        {
+          "id": "9c53f41aa7e34275ab9c777adbe357e3",
+          "operation": "73fe553185a35a5583d1bb4eb8021f7b4dec4f24eb4bb436af38a26ae7d6cd82",
+          "subsystem": "human_ai",
+          "status": "succeeded",
+          "reserved_tokens": 4426,
+          "actual_tokens": 300,
+          "created_at": "2026-10-07T08:50:07+00:00"
+        },
+        {
+          "id": "122435d882224434a89871a1f5a0038f",
+          "operation": "f5296a22c07a4b37bff8a328aceed80d15fad464c94f27a24412517eec900dfc",
+          "subsystem": "human_ai",
+          "status": "succeeded",
+          "reserved_tokens": 2671,
+          "actual_tokens": 300,
+          "created_at": "2026-10-07T08:50:09+00:00"
+        },
+        {
+          "id": "e5651c15c3284967bc28478b1b080c08",
+          "operation": "ba3b38d39fe8d5572940a65228ade87615a7e7ababf2ef03435a1cf630136dc8",
+          "subsystem": "human_ai",
+          "status": "uncertain",
+          "reserved_tokens": 4425,
+          "actual_tokens": null,
+          "created_at": "2026-10-07T08:53:21+00:00"
+        }
+      ],
+      "synthetic_requests": [
+        {
+          "model": "synthetic-analysis-a",
+          "stage": "extract",
+          "started_at": 1791363007.4907076,
+          "completed": true,
+          "finished_at": 1791363009.4919236
+        },
+        {
+          "model": "synthetic-prose-b",
+          "stage": "generate",
+          "started_at": 1791363009.9526672,
+          "completed": true,
+          "finished_at": 1791363011.9536088
+        },
+        {
+          "model": "synthetic-disconnect",
+          "stage": "extract",
+          "started_at": 1791363201.8361466,
+          "completed": false,
+          "injected_failure": "connection_closed_after_receipt"
+        }
+      ]
+    }
+  ],
+  "shutdown": {
+    "commit": "ab071e2e801f847ae04dd0b4d8a07d8d0717f4b4",
+    "at": 1791363442.7779603,
+    "plans": [
+      {
+        "id": "default",
+        "name": "原全站库存计划",
+        "revision": 0,
+        "archived": 0
+      },
+      {
+        "id": "4c87ef0b98174bfc9a1f0a363b5163f5",
+        "name": "验收计划A新版",
+        "revision": 2,
+        "archived": 0
+      },
+      {
+        "id": "0fd43312486f4c32a81d188dcca80dfe",
+        "name": "验收计划B",
+        "revision": 3,
+        "archived": 1
+      },
+      {
+        "id": "d87db7b5f58343b29ed8fb291e55d413",
+        "name": "验收未知结果C",
+        "revision": 1,
+        "archived": 0
+      }
+    ],
+    "tasks": [
+      {
+        "id": "a6b01112d1ec41d0b2036b3614b642d7",
+        "status": "ready",
+        "stage": "ready",
+        "error_code": ""
+      },
+      {
+        "id": "5f441ff74dd547a9bd67d872f82b32a5",
+        "status": "uncertain",
+        "stage": "cancelled",
+        "error_code": "654161e8be41"
+      }
+    ],
+    "calls": [
+      {
+        "id": "9c53f41aa7e34275ab9c777adbe357e3",
+        "operation": "73fe553185a35a5583d1bb4eb8021f7b4dec4f24eb4bb436af38a26ae7d6cd82",
+        "subsystem": "human_ai",
+        "status": "succeeded",
+        "reserved_tokens": 4426,
+        "actual_tokens": 300
+      },
+      {
+        "id": "122435d882224434a89871a1f5a0038f",
+        "operation": "f5296a22c07a4b37bff8a328aceed80d15fad464c94f27a24412517eec900dfc",
+        "subsystem": "human_ai",
+        "status": "succeeded",
+        "reserved_tokens": 2671,
+        "actual_tokens": 300
+      },
+      {
+        "id": "e5651c15c3284967bc28478b1b080c08",
+        "operation": "ba3b38d39fe8d5572940a65228ade87615a7e7ababf2ef03435a1cf630136dc8",
+        "subsystem": "human_ai",
+        "status": "uncertain",
+        "reserved_tokens": 4425,
+        "actual_tokens": null
+      }
+    ],
+    "synthetic_requests": [
+      {
+        "model": "synthetic-analysis-a",
+        "stage": "extract",
+        "started_at": 1791363007.4907076,
+        "completed": true,
+        "finished_at": 1791363009.4919236
+      },
+      {
+        "model": "synthetic-prose-b",
+        "stage": "generate",
+        "started_at": 1791363009.9526672,
+        "completed": true,
+        "finished_at": 1791363011.9536088
+      },
+      {
+        "model": "synthetic-disconnect",
+        "stage": "extract",
+        "started_at": 1791363201.8361466,
+        "completed": false,
+        "injected_failure": "connection_closed_after_receipt"
+      }
+    ]
+  }
+}
