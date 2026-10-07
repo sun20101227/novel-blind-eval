@@ -100,7 +100,8 @@ with accounts.connect() as c:
 
     def test_duplicate_names_emails_passwords_and_role_are_checked_offline(self):
         self.offline()
-        self.assertEqual(self.register('alice', role='admin', verified=True)[0], 200)
+        self.assertEqual(self.register('alice', role='admin', verified=True)[0], 400)
+        self.assertEqual(self.register('alice')[0], 200)
         self.assertEqual(self.register('ALICE')[0], 409)
         self.assertEqual(self.register('other', email='ALICE@example.test')[0], 409)
         self.assertEqual(self.register('bad', password='short')[0], 400)
@@ -320,7 +321,7 @@ with accounts.connect() as c:
             db.set_meta(c, 'synthetic_checkpoint', 'saved')
         with accounts.connect() as c:
             tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            self.assertEqual(tables, {'meta', 'participants', 'users', 'sessions', 'email_codes', 'recovery_codes', 'auth_limits', 'integration_settings'})
+            self.assertEqual(tables, {'meta', 'participants', 'users', 'sessions', 'email_codes', 'recovery_codes', 'auth_limits', 'integration_settings', 'account_audit'})
             self.assertIsNone(c.execute("SELECT * FROM participants WHERE nickname='reading activity'").fetchone())
         with db.connect() as c:
             for table in ('sessions', 'email_codes', 'recovery_codes', 'auth_limits'):

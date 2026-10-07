@@ -5,8 +5,8 @@ App.mount(({ $, api, header, sessionReady, signal, on }) => {
   async function load(more=false){
     if(loading)return;loading=true;$('#myUploads').setAttribute('aria-busy','true');
     try{const r=await api('/api/user/books'+(more?'?page='+encodeURIComponent(next):''));
-      const html=r.books.map(b=>`<div class="upload-row"><div>${esc(b.name)}<small class="meta">上传者：${esc(b.uploader.username)} · ${esc(b.uploaded_at||'')} · ${b.size==null?'大小未知':Number(b.size).toLocaleString()+' 字节'}</small></div><button class="ghost" data-upload-preview="${esc(b.id)}">预览</button></div>`).join('');
-      if(more)$('#myUploads').insertAdjacentHTML('beforeend',html);else $('#myUploads').innerHTML=html||'<p class="meta">还没有上传素材。</p>';
+      const html=r.books.map(b=>`<div class="upload-row"><div>${esc(b.name)}<small class="meta">共享云端素材 · ${b.size==null?'大小未知':Number(b.size).toLocaleString()+' 字节'}</small></div><button class="ghost" data-upload-preview="${esc(b.id)}">预览</button></div>`).join('');
+      if(more)$('#myUploads').insertAdjacentHTML('beforeend',html);else $('#myUploads').innerHTML=html||'<p class="meta">还没有可阅读的共享素材。</p>';
       next=r.next_page||'';$('#moreUploads').hidden=!next;
     }catch(e){if(!signal.aborted){status.textContent=e.message;if(!more)$('#myUploads').textContent='暂时无法读取，请稍后刷新。';}}
     finally{loading=false;$('#myUploads').setAttribute('aria-busy','false');}
@@ -15,7 +15,7 @@ App.mount(({ $, api, header, sessionReady, signal, on }) => {
     if(variantsLoading)return;variantsLoading=true;
     try{const r=await api('/api/user/variants'+(more?'?before='+variantsBefore:''));
       const states={pending:'待审核',approved:'已通过',rejected:'未通过'};
-      const html=r.variants.map(v=>`<p>#${v.id} ${esc(v.name)} · ${esc(states[v.status]||v.status)} · 提交账号：${esc(v.submitted_by.username)}</p>`).join('');
+      const html=r.variants.map(v=>`<p>#${v.id} ${esc(v.name)} · ${esc(states[v.status]||v.status)}</p>`).join('');
       if(more)$('#myVariants').insertAdjacentHTML('beforeend',html);else $('#myVariants').innerHTML=html||'<p class="meta">还没有提交写法。</p>';
       variantsBefore=r.next_before;$('#moreVariants').hidden=!variantsBefore;
     }finally{variantsLoading=false;}

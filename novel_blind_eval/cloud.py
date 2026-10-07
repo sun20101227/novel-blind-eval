@@ -10,7 +10,7 @@ import time
 import threading
 from datetime import datetime, timezone
 
-from . import config, credentials, drive, logs
+from . import config, credentials, drive, logs, db
 
 
 class Unavailable(Exception):
@@ -421,7 +421,7 @@ store = Store()
 
 class Settings:
     # Non-secret settings are part of the database on Drive, never a local JSON file.
-    fields = {"SITE_NAME": str, "ACCESS_TOKEN": str, "LLM_BASE_URL": str, "LLM_MODEL": str,
+    fields = {"SITE_NAME": str, "ACCESS_TOKEN": str, "INVITE_REQUIRED": bool, "LLM_BASE_URL": str, "LLM_MODEL": str,
               "LLM_TEMPERATURE": float, "LLM_CONCURRENCY": int, "LLM_TIMEOUT": int, "LLM_STREAM": bool,
               "CHAPTER_CHARS": int, "EXCERPT_CHARS": int, "CONTEXT_CHARS": int, "CONT_MAX_CHARS": int,
               "BACKUP_EVERY_HOURS": float, "BACKUP_KEEP": int, "REVEAL_AFTER": int,
@@ -434,8 +434,11 @@ class Settings:
             return json.loads(db.get_meta(c, "web_settings") or "{}")
 
     def public(self):
+        from . import integrations
         saved = self.read(confirmed=True)
         values = {key: saved.get(key, getattr(config, key, "main" if key == "GITHUB_REF" else "")) for key in self.fields}
+        with db.read() as c:
+            values['INVITE_REQUIRED'] = integrations.settings(c)['INVITE_REQUIRED'] != '0'
         values.pop("ACCESS_TOKEN", None)
         return dict(values=values, reader_password_set=bool(config.ACCESS_TOKEN), llm_key_set=bool(config.LLM_API_KEY),
                     github_key_set=bool(credentials.get("github_token")))

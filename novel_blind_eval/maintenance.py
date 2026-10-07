@@ -171,7 +171,7 @@ def public(user):
                 must_change_password=False, maintenance=True)
 
 
-def session(raw):
+def session(raw, identity=None):
     key = str(path())
     with _lock:
         digest = auth.digest(raw or '')
@@ -185,7 +185,11 @@ def session(raw):
     else:
         try:
             from . import accounts
-            if accounts.ready():
+            if identity is not None:
+                # Account HTTP routes already own this connection; opening a
+                # second migrating connection would wait on its write lock.
+                valid = user in snapshot(identity)
+            elif accounts.ready():
                 with accounts.connect() as c:
                     valid = user in snapshot(c)
             else:

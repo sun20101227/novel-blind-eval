@@ -252,6 +252,28 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return self.token_admin() or bool(self._user and self._user["role"] == "admin")
 
+    def can_manage_roles(self, c):
+        """Only the exact, enabled ``admin`` account session may change roles."""
+        if getattr(self, '_user_api', False) or self.token_admin() or not self._user:
+            return False
+        if isinstance(self._user, dict) and self._user.get('maintenance'):
+            return False
+        current = c.execute("SELECT id,username,role,disabled,must_change_password FROM users WHERE id=?",
+                            (self._user['id'],)).fetchone()
+        active_session = c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?",
+                                   (auth.digest(self.read_session_token()), self._user['id'], time.time())).fetchone()
+        return bool(active_session and current and current['username'] == 'admin' and current['role'] == 'admin'
+                    and not current['disabled'] and not current['must_change_password'])
+
+    def is_super_admin(self, c):
+        # Business reads in Drive mode contain no active sessions: the host
+        # account database is authoritative for revocation and role changes.
+        from . import accounts
+        if config.STORAGE_BACKEND == 'drive' and accounts.ready():
+            with accounts.connect() as identity:
+                return self.can_manage_roles(identity)
+        return self.can_manage_roles(c)
+
     def session_cookie(self, value):
         secure = "; Secure" if config.TRUST_PROXY and self.headers.get("X-Forwarded-Proto") == "https" else ""
         self._set_cookie = f"novel-blind-eval_session={value}; Path=/; Max-Age={2592000 if value else 0}; HttpOnly; SameSite=Lax{secure}"
@@ -302,12 +324,13 @@ class Handler(BaseHTTPRequestHandler):
                 action = path[len('/api/auth/'):]
                 if action == 'register':
                     values = integrations.settings(c)
-                    invitation = values['ACCESS_TOKEN']
-                    need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
-                    provided = self.headers.get('X-Access-Token', '')
-                    need(self.is_admin() or (provided and hmac.compare_digest(provided.encode(), invitation.encode())), '需要读者口令', 403)
+                    if str(values.get('INVITE_REQUIRED', '0')) == '1':
+                        invitation = values['ACCESS_TOKEN']
+                        need(invitation, '管理员尚未设置邀请口令，暂不开放注册', 503)
+                        provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                        need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
-                    user = self._user or maintenance.session(token)
+                    user = self._user or maintenance.session(token, identity=c)
                     info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
                     out = dict(user=info, csrf=user['csrf'] if user else '',
                                storage_ready=cloud.store.ready())
@@ -315,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
                     need(method == 'POST', '没有这个接口', 404)
                     # Old recovery cookies are allowed to log out but cannot mutate accounts.
                     if action == 'logout' and not self._user:
-                        self._user = maintenance.session(token)
+                        self._user = maintenance.session(token, identity=c)
                         self.validate_write(method, path)
                     out, cookie = auth.route(c, action, self.body(), self.client_ip(), self._user, token)
                     if action == 'logout':
@@ -367,6 +390,13 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
+            if path == '/api/admin/users' or path.startswith('/api/admin/users/'):
+                # Keep identity administration on exactly one dispatch path.
+                # urlparse strips semicolon parameters, while int() accepts
+                # aliases such as +2; neither may fall through to Drive writes.
+                match = re.fullmatch(r'/api/admin/users(?:/([1-9][0-9]{0,18}))?', path)
+                need(not url.params and match and (not match[1] or int(match[1]) <= 9223372036854775807),
+                     '没有这个账户管理接口', 404)
             if self.headers.get_all('X-API-Key') is not None:
                 need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
                 keys = self.headers.get_all('X-API-Key')
@@ -492,7 +522,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                })
+                } or path.startswith('/api/admin/evolution/'))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -566,9 +596,15 @@ class Handler(BaseHTTPRequestHandler):
                         return
                 if path.startswith("/api/auth/"):
                     action = path[len("/api/auth/"):]
-                    if action == "register" and config.STORAGE_BACKEND == "drive":
-                        need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放注册", 503)
-                        need(self.has_access(), "需要读者口令", 403)
+                    if action == "register":
+                        policy = integrations.settings(c)
+                        invite_required = str(policy.get('INVITE_REQUIRED', '0')) == '1'
+                        if invite_required:
+                            invitation = policy.get('ACCESS_TOKEN', '')
+                            need(invitation, "管理员尚未设置邀请口令，暂不开放注册", 503)
+                            provided = self.headers.get('X-Access-Token', '') or self.body().get('invitation_code', '')
+                            need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()),
+                                 "邀请口令不正确", 403)
                     if method == "GET" and action == "me":
                         out = {"user": auth.user_info(self._user) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
@@ -764,6 +800,7 @@ class Handler(BaseHTTPRequestHandler):
         from . import accounts, cloud
         verification = config.EMAIL_VERIFICATION_REQUIRED
         private = config.PRIVATE
+        invitation_required = config.INVITE_REQUIRED
         if config.STORAGE_BACKEND == 'drive':
             try:
                 # Login loads this endpoint too. Resolve model status against
@@ -778,9 +815,11 @@ class Handler(BaseHTTPRequestHandler):
             policy = accounts.policy()
             verification = policy['EMAIL_VERIFICATION_REQUIRED'] != '0'
             private = bool(policy['ACCESS_TOKEN'])
+            invitation_required = str(policy.get('INVITE_REQUIRED', '1' if private else '0')) == '1'
         return dict(site_name=config.SITE_NAME, instance=INSTANCE_ID, reveal_after=config.REVEAL_AFTER, good=GOOD, bad=BAD,
                     llm=models_ready, private=private, storage_backend=config.STORAGE_BACKEND,
                     email_verification_required=verification,
+                    invitation_required=invitation_required,
                     storage_ready=config.STORAGE_BACKEND != 'drive' or cloud.store.ready(),
                     preview=getattr(config, "PREVIEW_MODE", False),
                     arena_reveal=config.ARENA_REVEAL, arena_min_seconds=config.ARENA_MIN_SECONDS, judge_min_seconds=config.JUDGE_MIN_SECONDS,
@@ -1146,6 +1185,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, c, method, parts, q):
         from . import management
+        if parts and parts[0] == 'evolution':
+            from . import evolution
+            body = self.body() if method in ('POST', 'PUT', 'DELETE') else {}
+            try:
+                if method != 'GET':
+                    with db.write():
+                        need(self.is_super_admin(c), '只有已登录的主管理员 admin 可以执行提示词演进操作', 403)
+                        return evolution.handle(c, method, parts[1:], dict(self._user), body, Deferred)
+                need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+                return evolution.handle(c, method, parts[1:], dict(self._user) if self._user else None, body, Deferred)
+            except (ValueError, RuntimeError) as e:
+                raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
             return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
         from . import model_diagnostics
@@ -1290,16 +1341,55 @@ class Handler(BaseHTTPRequestHandler):
             except DriveError as e:
                 raise ApiError(400, str(e)) from e
         if parts == ["users"] and method == "GET":
-            return {"users": db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())}
+            rows = db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
+            for row in rows:
+                row['is_primary_admin'] = (row['username'] == 'admin' and row['role'] == 'admin' and not row['disabled'])
+            return {"users": rows, "can_manage_roles": self.can_manage_roles(c),
+                    "is_primary_admin": bool(self._user and self._user['username'] == 'admin'
+                                              and self._user['role'] == 'admin'
+                                              and not self._user['disabled'])}
         if len(parts) == 2 and parts[0] == "users" and method == "PUT":
             uid = to_int(parts[1])
-            need(isinstance(b.get("disabled"), bool), "状态不正确")
+            need(set(b) in ({'disabled'}, {'role'}), "账户字段不正确")
+            target = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+            need(target, "账户不存在", 404)
+            if 'role' in b:
+                need(self.can_manage_roles(c), "只有主管理员登录会话可以修改角色", 403)
+                need(b['role'] in ('admin', 'reader'), "角色不正确")
+                need(target['username'] != 'admin', "主管理员账号不能修改")
+                if target['role'] == b['role']:
+                    return {"ok": True, "changed": False}
+                if target['role'] == 'admin' and b['role'] != 'admin':
+                    available = c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND disabled=0").fetchone()[0]
+                    need(available > 1, "至少保留一个可用管理员", 409)
+                with db.tx(c):
+                    # Authorization may have waited for the write lock.  Re-read
+                    # the exact Cookie session after acquiring it so a concurrent
+                    # password change or logout cannot commit a stale request.
+                    need(self.can_manage_roles(c), "主管理员会话已失效", 403)
+                    # Re-read under the transaction so a revoked session cannot
+                    # race authorization into a committed role change.
+                    actor = c.execute("SELECT * FROM users WHERE id=?", (self._user['id'],)).fetchone()
+                    need(actor and actor['username'] == 'admin' and actor['role'] == 'admin'
+                         and not actor['disabled'] and not actor['must_change_password'],
+                         "主管理员会话已失效", 403)
+                    current = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+                    need(current and current['role'] == target['role'], "账户状态已变化，请刷新后重试", 409)
+                    c.execute("UPDATE users SET role=? WHERE id=?", (b['role'], uid))
+                    c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+                    c.execute("INSERT INTO account_audit(actor_user_id,actor_username,target_user_id,target_username,action,previous_role,new_role,details,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                              (actor['id'], actor['username'], current['id'], current['username'], 'role.change',
+                               current['role'], b['role'], 'sessions_revoked=1', db.now()))
+                return {"ok": True, "changed": True, "revoked_sessions": True}
+            need(isinstance(b['disabled'], bool), "状态不正确")
+            need(target['username'] != 'admin', "主管理员账号不能停用")
+            need(target['role'] != 'admin', "不能停用管理员")
             with db.tx(c):
-                target = c.execute("SELECT role FROM users WHERE id=?", (uid,)).fetchone()
-                need(target and target["role"] != "admin", "不能停用管理员")
-                c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b["disabled"]), uid))
+                c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b['disabled']), uid))
                 c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
             return {"ok": True}
+        if len(parts) == 2 and parts[0] == "users" and method == "DELETE":
+            raise ApiError(403, "账户删除未开放，主管理员账号必须保留")
         if parts and parts[0] == "update":                 # 从 GitHub 更新，见 novel_blind_eval/update.py
             from . import update
             if method == 'POST' and parts[-1] in ('apply', 'rollback'):

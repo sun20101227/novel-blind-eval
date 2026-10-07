@@ -27,6 +27,18 @@ def describe(item):
                 uploader=uploader)
 
 
+def public_describe(item):
+    """Allowlist reader-visible fields; provenance is for administrators only."""
+    return dict(id=item['id'], name=item['name'], size=item.get('size'))
+
+
+def public_upload_response(item):
+    result = public_describe(item)
+    if 'existing' in item:
+        result['existing'] = bool(item['existing'])
+    return result
+
+
 def upload(name, raw, *, uploader=None, authorize=None):
     name = Path(str(name).replace('\\', '/')).name[:200]
     if not name.lower().endswith('.txt') or not raw or len(raw) > MAX_BYTES:
@@ -42,7 +54,7 @@ def upload(name, raw, *, uploader=None, authorize=None):
             for item in client.raw_by_hash(digest):
                 props = item.get('appProperties', {})
                 if props.get('uploader_id', '') != uploader['uploader_id']:
-                    continue  # Deduplicate within an owner; never give a reader another owner's file.
+                    continue  # Keep each owner's attribution even though reading is shared.
                 if not uploader['uploader_id'] and props.get('upload_source', 'system') != uploader['upload_source']:
                     continue
                 if hashlib.sha256(client.read_file(item['id'], ('raw',))).hexdigest() == digest:
@@ -84,12 +96,13 @@ def preview(file_id, *, owner=None):
     return dict(name=name, bytes=len(raw), chapters=len(chapters), preview=novel.decode(raw)[:3000])
 
 
-def listing(page='', *, owner=None):
+def listing(page='', *, owner=None, public=False):
     if len(page) > 2000:
         raise ValueError('分页标识太长')
     cloud.store.begin_task()
     try:
         result = cloud.store.client.books_page(page, owner=owner) if owner is not None else cloud.store.client.books_page(page)
-        return dict(books=[describe(item) for item in result.get('files', [])], next_page=result.get('nextPageToken', ''))
+        formatter = public_describe if public else describe
+        return dict(books=[formatter(item) for item in result.get('files', [])], next_page=result.get('nextPageToken', ''))
     finally:
         cloud.store.end_task()
