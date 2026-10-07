@@ -4,7 +4,7 @@ import re
 import time
 from contextlib import nullcontext
 
-from . import accounts, auth, blind_protocol as blind, config, db, generation_control as control, llm, schedules
+from . import accounts, auth, blind_protocol as blind, cloud, config, db, generation_control as control, llm, models, runtime, schedules
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS human_ai_inventory_tasks(
@@ -72,10 +72,28 @@ def usage(c):
 
 
 def status(c):
+    from . import human_ai_tasks as tasks
     value = settings(c)
     active = c.execute("SELECT t.owner,t.status,COUNT(*) count FROM human_ai_tasks t JOIN human_ai_inventory_tasks p ON p.task_id=t.id WHERE t.status NOT IN ('claimed','cancelled') GROUP BY t.owner,t.status").fetchall()
-    return dict(plan=value, accounts=audience(c), usage=usage(c), inventory=[dict(r) for r in active],
-                next_due=float(db.get_meta(c, 'human_ai_inventory_next') or 0), scope='human_ai_inventory_only',
+    recent = c.execute('SELECT t.*,p.revision,b.generator FROM human_ai_tasks t JOIN human_ai_inventory_tasks p ON p.task_id=t.id LEFT JOIN blind_cases b ON b.id=t.case_id ORDER BY t.created_at DESC,t.id DESC LIMIT 50').fetchall()
+    entries = [dict(tasks.public(r), owner=r['owner'], revision=r['revision'],
+                    generation_model=json.loads(r['target']).get('model', ''),
+                    extraction_model=json.loads(r['generator'] or '{}').get('model', '')) for r in recent]
+    try:
+        extraction = dict(model=(models.resolve(purpose='analysis') or llm.endpoint()).get('model', ''), available=True)
+    except Exception:
+        extraction = dict(model='', available=False)
+    used = usage(c)
+    next_due = float(db.get_meta(c, 'human_ai_inventory_next') or 0)
+    state = ('disabled' if not value['enabled'] else 'paused' if runtime.paused() else
+             'storage_wait' if config.STORAGE_BACKEND == 'drive' and not cloud.store.ready() else
+             'worker_stopped' if not tasks._thread or not tasks._thread.is_alive() else
+             'schedule_wait' if value['schedule'] and not schedules.current_window(value['schedule']) else
+             'budget_wait' if used['calls'] >= value['daily_calls'] or used['reserved_tokens'] >= value['daily_tokens'] else
+             'scheduled')
+    return dict(plan=value, accounts=audience(c), usage=used, inventory=[dict(r) for r in active],
+                tasks=entries, service_state=state, plan_mode='singleton', extraction=extraction,
+                next_due=next_due, scope='human_ai_inventory_only',
                 capacity=dict(plan_max=12, all_human_ai_max=24, per_account=1))
 
 
