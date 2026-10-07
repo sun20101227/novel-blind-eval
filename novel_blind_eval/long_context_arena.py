@@ -314,21 +314,23 @@ def start(run_id):
     lease = pool.reserve()
     from . import cloud, config
     store = cloud.store if config.STORAGE_BACKEND == 'drive' else None
+    acquired = False
     try:
         if store:
             store.begin_task()
+            acquired = True
         def worker():
             try:
                 run(run_id)
             except Exception:
                 pass  # Durable run/call states are the user-facing diagnostic.
             finally:
-                if store:
+                if acquired:
                     store.end_task()
         pool.run(lease, worker)
     except Exception:
         lease.close()
-        if store:
+        if acquired:
             store.end_task()
         raise
     return {'id': int(run_id), 'status': 'queued'}
@@ -467,6 +469,7 @@ def dashboard(c, run_id=None):
         retry_alert = {'level': 'warning' if row['retry_count'] and not recovered else ('info' if row['retry_count'] else 'none'),
                        'code': 'retry_recovered' if recovered else ('retry_pending' if row['retry_count'] else ''),
                        'retry_count': row['retry_count'], 'recovered': recovered}
+        reader_scores = c.execute('SELECT COUNT(*) n,AVG(total) total,AVG(causality) causality,AVG(motivation) motivation,AVG(foreshadowing) foreshadowing,AVG(timeline) timeline FROM long_context_reader_scores WHERE run_id=?', (row['id'],)).fetchone()
         summary = {
             'run_id': row['id'], 'strategy': strategy, 'status': row['status'],
             'comparison_id': req.get('comparison_id', ''), 'split': req.get('split', 'evaluation'),
@@ -475,6 +478,7 @@ def dashboard(c, run_id=None):
             'turns': req.get('turns', 0), 'completed_turns': len(succeeded),
             'retry_count': row['retry_count'], 'recovered': recovered,
             'retry_alert': retry_alert,
+            'reader_scores': dict(reader_scores, count=reader_scores['n']),
             'scored_steps': len(scored),
             'scores': [{'turn': item['turn'], 'dimensions': {key: item[key] for key in DIMENSIONS}, 'total': item['total']} for item in sorted(scored, key=lambda x: x['turn'])],
             'consistency': {'continuity_rate': _mean([int(x) for x in continuity]),

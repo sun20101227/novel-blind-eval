@@ -23,7 +23,7 @@ from .runtime import BoundedHTTPServer, Busy
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+PAGES = {"/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
@@ -779,6 +779,12 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "human-ai"): self.api_human_ai,
             ("GET", "arena"): self.api_arena,
         }
+        if parts == ['long-context', 'next'] and method == 'POST':
+            from . import long_context_review
+            return long_context_review.next_pair(c, self.participant(c))
+        if parts == ['long-context', 'vote'] and method == 'POST':
+            from . import long_context_review
+            return long_context_review.vote(c, self.participant(c), self.body())
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
         if method == "POST" and parts == ["battle", "skip"]:
@@ -1189,6 +1195,9 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body() if method in ("POST", "PUT") else {}
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if len(parts) == 4 and parts[1] == 'comparisons' and parts[3] == 'publish' and method == 'POST':
+                from . import long_context_review
+                return long_context_review.publish(c, parts[2])
             if parts == ['long-context', 'dashboard'] and method == 'GET':
                 return long_context_arena.dashboard(c, q.get("run_id", [None])[0])
             if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'dashboard' and method == 'GET':
