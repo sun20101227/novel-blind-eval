@@ -100,6 +100,15 @@ def unseen(c, participant, row):
                          (participant, row['source_id'], row['source_id'])).fetchone()
 
 
+def reserved(c, participant, source_hash):
+    """Keep completed or uncertain cases exclusive, but allow rejected runs to retry."""
+    return c.execute(
+        "SELECT 1 FROM blind_cases bc WHERE bc.owner=? AND bc.source_hash=? AND "
+        "(EXISTS (SELECT 1 FROM blind_battles bb WHERE bb.case_id=bc.id) OR "
+        "EXISTS (SELECT 1 FROM blind_calls cl WHERE cl.case_id=bc.id AND cl.status IN ('sending','uncertain'))) "
+        "LIMIT 1", (participant, source_hash)).fetchone()
+
+
 def choose(c, owner, request_key, generator):
     old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
     if old:
@@ -127,7 +136,7 @@ def choose(c, owner, request_key, generator):
             continue
         sha = digest(body)
         source = dict(source_id=row['id'], source_hash=sha)
-        if not unseen(c, owner, source) or c.execute('SELECT 1 FROM blind_cases WHERE owner=? AND source_hash=?', (owner, sha)).fetchone():
+        if not unseen(c, owner, source) or reserved(c, owner, sha):
             continue
         count += 1
         if secrets.randbelow(count) == 0:
@@ -232,5 +241,5 @@ def human_battle(case_id, participant, target):
         with db.read() as c:
             texts = {r['id']: r['content'] for r in c.execute('SELECT id,content FROM texts WHERE id IN (?,?)', (old['text_a'], old['text_b']))}
             played = c.execute('SELECT COUNT(*) FROM battles WHERE participant_id=?', (participant,)).fetchone()[0]
-        return dict(mode='human_ai', played=played, battle=dict(intro='', continuation=False,
+        return dict(mode='human_ai', blind=True, played=played, battle=dict(intro='', continuation=False,
                     a=dict(id=old['text_a'], content=texts[old['text_a']]), b=dict(id=old['text_b'], content=texts[old['text_b']])))

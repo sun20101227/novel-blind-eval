@@ -210,10 +210,10 @@ with accounts.connect() as c:
                 self.assertTrue(out['storage_ready'])
                 self.assertEqual(self.register(client=other)[0], 200)
             status, out = future.result(5)
-            # After the normal write lock is released this reaches model
-            # validation, rather than being misclassified as a Drive outage.
+            # After the normal write lock is released this reaches the blind
+            # protocol validation, rather than being misclassified as a Drive outage.
             self.assertEqual(status, 400, out)
-            self.assertIn('大模型', out['error'])
+            self.assertIn('盲测协议', out['error'])
             generate.assert_not_called()
 
     def test_restore_pauses_business_snapshot_but_keeps_accounts_usable(self):
