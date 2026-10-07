@@ -98,6 +98,8 @@
 
 | codex/global-resource-governance | d1e2fdd：固定 resource 71fde45（含 Drive 自动恢复）+ writing 8ea834a + arena 7457c08 原样组合，树3df0093；多计划真实全站一次额度、嵌套scope计费身份、unknown取消占用与双层恢复、真实槽位后停用独立验收，详见 LONG_SUPPLY_INDEPENDENT_REVIEW.md | 独立多计划3/3、Drive交叉3/3、页面9/9；只模拟最终传输，未替换scope/slot/guard。本范围无新增接入阻塞；原全量5失败/1错误及完整浏览器缺口仍保留，非整仓发布通过。未改版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/global-resource-governance | bcdbfbb：关闭指定三项旧资源失败，仅将slot替身改真实队列并精确验证模型测试必要的Drive预算/结果写；8965b25：真实schema工作台独立验收。固定resource bcdbfbb + writing 8ea834a + arena 7457c08 + workspace 1b8bdd3，树d5febe7，详见 RESOURCE_BLOCKERS_REVIEW.md | 原样指定3项2失败1错误；修复后三相关模块36/36，工作台真实Drive快照/HTTP独立3/3，单页5/5，零跳过。默认计划子集/去重/状态/权限/路由与故障不伪零通过；另3项auto_generation归writing待纳入，完整浏览器和最终全量仍待总控。未改业务保护/版本/标签/Release；main仅追加本行 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
