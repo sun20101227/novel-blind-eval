@@ -44,6 +44,7 @@
 | codex/auto-writing-observability-docs | 新增自动写作监控与容量边界文档：后台任务/队列/模型/token 上限、日志保留与脱敏、轮询尾延迟、取消/暂停/恢复和 uncertain 边界；链接恢复诊断与性能报告 | 文档变更；引用的压力回归已由 codex/observability-load-tests 验证 Python 1/1、Node 6/6；diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/human-ai-evolution-regression | 公共真人片段服务端盲测人工 AI 模式（隐藏来源和提炼提示、失败重试与未确认调用保护）；长上下文擂台扩展六种策略并记录压缩/记忆/检索/伏笔/矛盾/延迟/token 指标；补充验收矩阵和回归夹具 | `test_human_ai` 9/9、`test_api` 17/17、`test_cloud_accounts` 20/20、长上下文/剧情/自进化/集成专项 9/9；Node 64/64；`python -B tools/evolution_release_gate.py` 通过；`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/human-ai-protocol-fix | `/api/human-ai` 强制公共书库随机盲测；拒绝用户正文及来源字段，Drive 仅筛选读者上传，来源元数据仅留服务端审计；前端移除粘贴入口并脱敏盲测说明 | Python `test_human_ai.py` 4/4、`test_cloud.py` 30/30；Node `human-ai-arena.test.cjs` 6/6；py_compile 与 `git diff --check` 通过；模拟 Drive/模型，未写生产数据 | Codex |
+| codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 
 
 ## 已合并功能记录
