@@ -105,6 +105,16 @@ class CollectorTest(unittest.TestCase):
             self.assertEqual(ctx.exception.status, 503)
             self.assertNotIn('token', ctx.exception.message.lower())
 
+    def test_discovery_health_is_configuration_only_and_does_not_resolve_dns(self):
+        with patch.dict(os.environ, COLLECTOR_DISCOVERY_URL='https://ranking.example/books/',
+                        COLLECTOR_DISCOVERY_TOKEN='synthetic-ranking-token-123456',
+                        COLLECTOR_DISCOVERY_ALLOWED_HOSTS='ranking.example'), \
+             patch.object(service, 'PROXY_PORT', 1234), \
+             patch.object(service, 'addresses', side_effect=AssertionError('health must not access DNS')):
+            self.assertEqual(service.discovery_status(), dict(configured=True, ready=True, state='configured',
+                                                             upstream_verified=False, protocol=1))
+            self.assertEqual(service.discovery_config(resolve=False)[0], 'https://ranking.example/books/')
+
     def test_discovery_uses_proxy_and_normalizes_authorized_items(self):
         token = 'discovery-test-token-0123456789'
         response = type('Response', (), {

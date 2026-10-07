@@ -4,6 +4,7 @@ services:
     environment:
       NOVEL_COLLECTOR_URL: http://novel-collector:8787
       NOVEL_COLLECTOR_TOKEN: ${NOVEL_COLLECTOR_TOKEN:?Set a random collector token in .env}
+      NOVEL_DOWNLOAD_INTERVAL_SECONDS: ${NOVEL_DOWNLOAD_INTERVAL_SECONDS:-10}
   novel-collector:
     build:
       context: .

@@ -64,6 +64,12 @@ class SharedPool(unittest.TestCase):
                 test.assertEqual(self.headers['Authorization'], 'Bearer ' + UPSTREAM_TOKEN)
                 test.assertEqual(json.loads(self.rfile.read(int(self.headers['Content-Length']))),
                                  dict(category='synthetic-hot', limit=1))
+                if getattr(test, 'upstream_status', 200) != 200:
+                    raw = b'PRIVATE-UPSTREAM-BODY'
+                    self.send_response(test.upstream_status)
+                    self.send_header('Location', 'http://ranking.example/must-not-follow')
+                    self.send_header('Content-Length', str(len(raw)))
+                    self.end_headers(); self.wfile.write(raw); return
                 raw = json.dumps(dict(items=[dict(item_id='synthetic-1', title='合成书',
                                                    url='https://books.example/one')])).encode()
                 self.send_response(200)
@@ -115,6 +121,17 @@ class SharedPool(unittest.TestCase):
             self.assertEqual(code, 200, found); self.assertEqual(found['queued'], 1, found)
             self.assertTrue(downloads.tick())
             model.assert_not_called()
+            # The entire error round trip is real HTTP too; neither the
+            # upstream body nor its credential appears in platform errors.
+            for status, expected in [(401, 'discovery_auth'), (403, 'discovery_auth'),
+                                     (404, 'discovery_protocol'), (429, 'discovery_rate_limited'),
+                                     (503, 'discovery_unavailable'), *[(s, 'discovery_redirect') for s in (301, 302, 303, 307, 308)]]:
+                self.upstream_status = status
+                with self.subTest(status=status), self.assertRaises(server.ApiError) as error:
+                    downloads.request_json('/discover', dict(category='synthetic-hot', limit=1))
+                self.assertEqual(error.exception.download_code, expected)
+                self.assertNotIn('PRIVATE-UPSTREAM-BODY', str(error.exception))
+                self.assertNotIn(UPSTREAM_TOKEN, str(error.exception))
         saved = downloads.listing()['items'][0]
         self.assertEqual(saved['status'], 'saved')
         self.assertEqual(list(work.iterdir()), [])
