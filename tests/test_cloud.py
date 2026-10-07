@@ -463,6 +463,16 @@ class CloudTest(unittest.TestCase):
             self.assertEqual(call('/api/admin/system')[0], 200)
             self.assertEqual(call('/api/admin/system/settings','PUT',{"SITE_NAME":"Cloud account"},False)[0],403)
             self.assertEqual(call('/api/admin/system/settings','PUT',{"SITE_NAME":"Cloud account"})[0],200)
+            # The browser sends numeric controls as canonical strings; the
+            # same payload must be accepted even when values are unchanged.
+            status, saved, _ = call('/api/admin/system/settings','PUT',{
+                "SITE_NAME":"Cloud account", "LLM_CONCURRENCY":3,
+                "CHAPTER_CHARS":2500, "ARENA_REVEAL":False, "REVEAL_DETAIL":"kind"})
+            self.assertEqual(status, 200, saved)
+            _, current_settings, _ = call('/api/admin/system')
+            self.assertFalse(current_settings['settings']['values']['ARENA_REVEAL'])
+            self.assertEqual(call('/api/admin/system/settings','PUT',{
+                "SITE_NAME":"Cloud account", "ARENA_REVEAL":"0"})[0], 400)
             self.assertEqual(call('/api/admin/settings','PUT',{"SMTP_HOST":"smtp.test"})[0],200)
             self.assertEqual(call('/api/admin/ops/status')[0],409)
             self.assertEqual(call('/api/admin/update/status')[0],409)
