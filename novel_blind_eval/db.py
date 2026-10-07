@@ -461,6 +461,8 @@ def init():
         c.executescript(HUMAN_AI_TASK_SCHEMA)
         from .human_ai_inventory import SCHEMA as HUMAN_INVENTORY_SCHEMA
         c.executescript(HUMAN_INVENTORY_SCHEMA)
+        from .human_ai_plans import migrate as migrate_human_plans
+        migrate_human_plans(c)
         from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
         c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:
