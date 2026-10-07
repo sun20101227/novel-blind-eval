@@ -1,4 +1,28 @@
-# 49dbdaa 安全差异审查：三项发布阻断
+# 连续演进安全差异审查与修复复验
+
+## 当前结论：b766cdc 的三项具体阻断已修复
+
+固定复验提交：`b766cdc95dfef8b860df49c70b091344026ae3cd`。使用该提交的原样 `git archive`，无运行代码覆盖或补丁；只在本审查目录执行。
+
+原三项复现保持，增加正常对照后 **5/5 通过**：
+
+| 检查 | 固定修复提交的独立观测 |
+|---|---|
+| 长篇 training 重用封存留出 | 训练记录 0；未发送提议；提议中无留出内容 |
+| 回滚后已排队演进 | 新增模型调用 0；任务停止，状态为 failed |
+| 普通管理员重新启用回滚写法 | HTTP 403；发布保持 rolled_back；不可生成 |
+| 普通未回滚写法状态管理 | HTTP 200；仍可生成 |
+| 未回滚的发布写法与排队演进 | 正常生成成功；新一轮 4 次模型调用，运行 succeeded |
+
+另外独立运行 `test_continuous_evolution test_evolution_feedback test_evolution_revocation test_prompt_evolution_safety`：**23/23 通过**，覆盖原演进流程、预算与未知调用保护、模型并发等待期间回滚、新封存留出的发送前核验等相关边界。两组测试有重叠，不合计为 28 个独立场景。
+
+日志：`outputs/security-evolution-b766cdc-probes.log`、`outputs/security-evolution-b766cdc-regression.log`。正常对照在旧基线 49dbdaa 也已通过，日志 `outputs/security-evolution-positive-baseline.log`。
+
+本轮三项具体发布阻断可关闭，未发现这次修复通过整体禁用正常功能来规避断言。该结论不替代最终集成 SHA 的全量发布门禁，也不扩展为对任意改写或近重复书籍的隔离证明。
+
+父提交 `d9c9498` 是 49dbdaa 与 29fd821 的依赖合并；本审查没有将其合入功能分支，没有重复应用父提交。集成按总控安排挑选 `b766cdc`。
+
+## 49dbdaa 原始阻断记录
 
 审查提交：`49dbdaa9879b93ca6e910050785ce74cde90c059`。仅在本目录导出的隔离副本执行；没有修改集成目录、运行代码、版本或 main。
 
