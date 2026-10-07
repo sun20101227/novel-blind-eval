@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import test_studio_api as fixture
 from novel_blind_eval import auth, cloud_books, config, db, llm
-from novel_blind_eval import blind_protocol, human_ai_tasks, human_ai_inventory, long_context_arena, long_context_review, long_context_supply
+from novel_blind_eval import blind_protocol, human_ai_tasks, human_ai_inventory, human_ai_plans, long_context_arena, long_context_review, long_context_supply
 from novel_blind_eval import workspace_inventory as inventory
 
 
@@ -113,19 +113,44 @@ class InventoryTest(unittest.TestCase):
             self.assertIsNone(data[name]['personal']['available'])
 
     def test_singleton_inventory_scope_not_recent_fifty_or_reader_warm(self):
+        self.c.execute('DROP TABLE IF EXISTS human_ai_plan_tasks')
+        self.c.execute('DROP TABLE IF EXISTS human_ai_plans')
         for i in range(51):
             tid = 'plan-' + str(i)
             self.human(tid)
             self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES(?,1,'now')", (tid,))
         self.human('warm')
-        # Legacy duplicate task pointing at the same case must not duplicate stock.
+        # Counts now use task identity, including distinct legacy tasks/case reuse.
         self.c.execute("INSERT INTO human_ai_tasks SELECT 'duplicate',owner,status,stage,target,case_id,error,error_code,created_at,updated_at,started FROM human_ai_tasks WHERE id='plan-0'")
         self.human('already-claimed', state='claimed')
         self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES('already-claimed',1,'now')")
         data = self.read()['human_ai']
         self.assertEqual(data['plan_mode'], 'singleton')
-        self.assertEqual((data['prepared'], data['plan_prepared'], data['other_prepared']), (52, 51, 1))
-        self.assertEqual(data['personal']['prepared'], 52)
+        self.assertEqual((data['prepared'], data['plan_prepared'], data['other_prepared']), (53, 51, 2))
+        self.assertEqual(data['personal']['prepared'], 53)
+
+    def test_multiple_plans_count_tasks_not_overlapping_audiences_or_default(self):
+        self.c.executescript(human_ai_plans.SCHEMA)
+        for pid in ('default', 'a', 'archived'):
+            self.c.execute("INSERT INTO human_ai_plans(id,name,spec,revision,request_key,request_body,archived,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'now','now')",
+                           (pid, 'SECRET', json.dumps({'owners': ['me', 'other']}), 1, pid, '{}', int(pid == 'archived')))
+        for tid, pid in (('one', 'a'), ('two', 'archived')):
+            self.human(tid)
+            self.c.execute("INSERT INTO human_ai_plan_tasks VALUES(?,?,'')", (tid, pid))
+            # The legacy association remains too; it is not a second inventory.
+            self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES(?,1,'now')", (tid,))
+        self.human('warm')
+        for state in ('running', 'failed', 'uncertain', 'claimed'):
+            self.human(state, state=state)
+            self.c.execute("INSERT INTO human_ai_plan_tasks VALUES(?,'default','')", (state,))
+        data = self.read()['human_ai']
+        self.assertEqual(data['plan_mode'], 'multiple')
+        self.assertEqual((data['plan_count'], data['archived_plan_count']), (3, 1))
+        self.assertEqual((data['prepared'], data['plan_prepared'], data['default_plan_prepared'], data['other_prepared']), (3, 2, 0, 1))
+        self.assertEqual(data['personal']['prepared'], 3)
+        self.assertEqual(self.read('other')['human_ai']['personal']['prepared'], 0)
+        self.c.execute('DROP TABLE human_ai_plans')
+        self.assertEqual(self.read()['human_ai'], {'state': 'unavailable'})
 
     def test_long_units_two_arms_not_two_books_scores_never_counted(self):
         self.add_run(1); self.add_run(2); self.add_run(3, cid=None, state='running', chapters=1)
@@ -188,6 +213,7 @@ class InventoryHTTP(unittest.TestCase):
             status, data = self.client.call('GET', '/api/admin/workspace/inventory')
         self.assertEqual(status, 200, data)
         self.assertEqual(self.fixture.remote.version, version)
+        self.assertEqual(data['human_ai']['plan_mode'], 'multiple')
         self.assertNotEqual(data['human_ai']['personal']['state'], 'no_reader')
         self.client.cookie = ''
         status, data = self.client.call('GET', '/api/admin/workspace/inventory', headers={'X-Admin-Token': 'test-token'})

@@ -42,18 +42,26 @@ def _standard(c, pid):
 
 
 def _human(c, pid):
+    tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('human_ai_plans','human_ai_plan_tasks')")}
+    if tables and len(tables) != 2:
+        raise ValueError('incomplete inventory plan schema')
+    multiple = len(tables) == 2
+    # Old inventory is only the default plan after migration. Never sum owners,
+    # per-plan audience lists or the recent-50 UI rows to derive global stock.
+    plan_link = ("(SELECT it.plan_id FROM human_ai_plan_tasks it WHERE it.task_id=t.id)" if multiple else
+                 "(SELECT 'default' FROM human_ai_inventory_tasks it WHERE it.task_id=t.id)")
+    plan_counts = c.execute('SELECT COUNT(*),COALESCE(SUM(archived!=0),0) FROM human_ai_plans').fetchone() if multiple else (1, 0)
     return dict(
+        plan_mode='multiple' if multiple else 'singleton', plan_count=plan_counts[0], archived_plan_count=plan_counts[1],
         tasks=rows(c, 'SELECT status,COUNT(*) AS n FROM human_ai_tasks GROUP BY status'),
         heldout=experiments.heldout_books(c),
-        ready=rows(c, "SELECT t.case_id,t.target,t.owner,b.source_ref,b.source_file_id,"
-                   "MAX(EXISTS(SELECT 1 FROM human_ai_inventory_tasks it WHERE it.task_id=t.id)) AS from_plan,"
+        ready=rows(c, "SELECT t.id,t.case_id,t.target,t.owner,b.source_ref,b.source_file_id," + plan_link + " AS plan_id,"
                    "EXISTS(SELECT 1 FROM texts x JOIN premises p ON p.id=x.premise_id JOIN variants v ON v.id=x.variant_id "
                    "WHERE x.id=b.source_id AND x.active=1 AND x.archived=0 AND p.active=1 AND v.kind='human' "
                    "AND v.status='approved') AS local_live FROM human_ai_tasks t JOIN blind_cases b ON b.id=t.case_id "
                    "WHERE t.status='ready' AND t.owner=b.owner AND EXISTS(SELECT 1 FROM blind_outputs o "
                    "WHERE o.case_id=t.case_id AND o.target=t.target AND length(trim(o.content))>0) "
-                   "AND NOT EXISTS(SELECT 1 FROM blind_battles bb WHERE bb.case_id=t.case_id) "
-                   "GROUP BY t.case_id,t.target,t.owner"),
+                   "AND NOT EXISTS(SELECT 1 FROM blind_battles bb WHERE bb.case_id=t.case_id)"),
         pid=pid)
 
 
@@ -114,9 +122,11 @@ def human(data, signed_in):
     mine = [r for r in data['ready'] if r['owner'] == data['pid']]
     candidates = [r for r in mine if experiments.book_key(r['source_ref']) not in data['heldout']
                   and (r['source_file_id'] or r['local_live'])]
-    plan = sum(bool(r['from_plan']) for r in data['ready'])
+    plan = sum(r['plan_id'] is not None for r in data['ready'])
     return dict(state='ok', prepared=len(data['ready']), plan_prepared=plan,
-                other_prepared=len(data['ready']) - plan, plan_mode='singleton', tasks=states(data['tasks']),
+                default_plan_prepared=sum(r['plan_id'] == 'default' for r in data['ready']),
+                other_prepared=len(data['ready']) - plan, plan_mode=data['plan_mode'],
+                plan_count=data['plan_count'], archived_plan_count=data['archived_plan_count'], tasks=states(data['tasks']),
                 personal=personal(None if candidates else 0, signed_in,
                                   prepared=len(mine) if signed_in else None,
                                   pending_validation=len(candidates) if signed_in else None,
