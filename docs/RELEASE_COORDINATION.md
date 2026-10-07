@@ -95,6 +95,8 @@
 
 | codex/workspace-inventory | 对齐 arena 固定 385ab77（父80fb083）；核心三类数量修复7d1139c、进度入口对齐832b734保持。本补丁拆分人工 AI 全站未领取库存为单例计划 plan_prepared 与其他预热 other_prepared，按实际计划关联去重，不取最近50任务数；入口仍 /human-ai-inventory#inventoryForm 单例，不修改库存页或long-tasks.js，不声称多计划已完成 | Python 定向18/18（16.097秒，含库存/worker链及新增51份库存去重专项）、Node全量106/106；两页四屏宽/SPA/编辑/错误空态/三类入口浏览器通过，追加385ab77只读落点及单计划/提炼模型说明（合成API，不替代真实保存与无人warm全链或生产验收）；无本范围阻塞，待总控发布和线上验收，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 71fde45：有界单飞、可取消的 Drive 自动恢复与网页状态，未知写入先核对且不重发；b7623dd：固定 resource 58734c1 + writing 8ea834a + arena 80fb083 / 385ab77 的独立增量验收及 unknown 取消契约。详见 DRIVE_AUTOMATIC_RECOVERY.md 与 LONG_SUPPLY_INDEPENDENT_REVIEW.md | Drive 原有 74/74、新增恢复及离线 HTTP 16/16、Node 95/95；arena 80fb083 独立 3/3+2/2、页面13/13，385ab77 独立1/1、页面5/5，均模拟模型/Drive。原全量5失败/1错误仍未关闭；新候选浏览器、多计划固定SHA待验。未改版本/标签/Release；main仅追加本行 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
