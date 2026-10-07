@@ -12,6 +12,9 @@ services:
     environment:
       NOVEL_COLLECTOR_TOKEN: ${NOVEL_COLLECTOR_TOKEN:?Set a random collector token in .env}
       COLLECTOR_ALLOWED_HOSTS: ${COLLECTOR_ALLOWED_HOSTS:?Set explicitly allowed source domains in .env}
+      COLLECTOR_DISCOVERY_URL: ${COLLECTOR_DISCOVERY_URL:-}
+      COLLECTOR_DISCOVERY_TOKEN: ${COLLECTOR_DISCOVERY_TOKEN:-}
+      COLLECTOR_DISCOVERY_ALLOWED_HOSTS: ${COLLECTOR_DISCOVERY_ALLOWED_HOSTS:-}
     read_only: true
     tmpfs:
       - /work:size=256m,uid=10002,gid=10002,mode=0700,nosuid,exec
