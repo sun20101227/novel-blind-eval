@@ -10,7 +10,7 @@ function fixture(){
   let input, change, uuid=0, next={configured:true,enabled:true,counts:{},items:[],discovery:{sources:[{id:'hot',name:'saved',category:'old',revision:1}]}};
   const calls=[];
   const ctx={$,document:{activeElement:null},crypto:{randomUUID:()=>`fixture-${++uuid}`},esc:x=>String(x),on:(node,event,fn)=>{if(event==='input')input=fn;if(event==='change')change=fn;},
-    App:{saved(){},motion:{patch(){}}},adminApi:async(path,opts)=>{calls.push({path,opts});return typeof next==='function'?next(path,opts):next;}};
+    App:{saved(){},motion:{patch(node,html){node.innerHTML=html;}}},adminApi:async(path,opts)=>{calls.push({path,opts});return typeof next==='function'?next(path,opts):next;}};
   vm.createContext(ctx);
   vm.runInContext(script.slice(script.indexOf("const downloadRoot="),script.indexOf('const downloadPoll=')),ctx);
   vm.runInContext('const downloadPoll={refresh:()=>loadDownloadStatus()};',ctx);
@@ -91,4 +91,18 @@ test('new source draft survives polls and reports separate discovery and import 
   f.$('#downloadSourceSelect').value='hot';f.change();
   assert.match(f.$('#downloadDiscoveryStatus').textContent,/最近发现成功/);
   assert.match(f.$('#downloadDiscoveryStatus').textContent,/最近入库/);
+});
+
+test('pending original offers verification instead of another download',async()=>{
+  const f=fixture();
+  f.set({configured:true,enabled:true,counts:{},discovery:{sources:[]},items:[
+    {id:'pending',title:'等待保存',url:'https://books.example/1',status:'interrupted',original_recovery:{retained:true,state:'intent',checks:1}}
+  ]});
+  await f.ctx.loadDownloadStatus();
+  const html=f.$('#downloadTasks').innerHTML;
+  assert.match(html,/data-download-action="reconcile"/);
+  assert.match(html,/正文暂存于当前进程/);
+  assert.doesNotMatch(html,/data-download-action="(?:retry|resume)"/);
+  await f.ctx.downloadClick({dataset:{downloadAction:'reconcile',id:'pending'}});
+  assert.ok(f.calls.some(c=>c.path==='/api/admin/system/downloads/pending/reconcile'&&c.opts.method==='POST'));
 });

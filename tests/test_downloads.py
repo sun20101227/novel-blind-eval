@@ -306,15 +306,16 @@ class DownloadTest(unittest.TestCase):
 
     def test_save_error_and_ambiguous_commit_never_report_success(self):
         sid = self.submit()
-        with patch.object(downloads, 'request', return_value=TEXT), patch.object(cloud_books, 'upload', side_effect=drive.DriveError('offline')):
+        with patch.object(downloads, 'request', return_value=TEXT), patch.object(cloud_books, 'reconcile_original', side_effect=drive.DriveError('offline')):
             downloads.tick()
-        self.assertEqual(self.item()['status'], 'failed')
-        downloads.action(sid, 'retry')
-        def ambiguous(path, body):
-            self.fx.remote.ambiguous = True
-            return TEXT
-        with patch.object(downloads, 'request', side_effect=ambiguous):
-            downloads.tick()
+        self.assertEqual(self.item()['status'], 'interrupted')
+        with self.assertRaises(server.ApiError):
+            downloads.action(sid, 'retry')
+        downloads.action(sid, 'reconcile')
+        self.fx.remote.ambiguous = True
+        with patch.object(downloads, 'request') as request:
+            self.assertFalse(downloads.tick())
+            request.assert_not_called()
         self.assertFalse(cloud.store.ready())
         self.fx.remote.ambiguous = False
         self.fx.attach()

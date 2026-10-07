@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS download_jobs(
  attempts INTEGER NOT NULL DEFAULT 0, rights_confirmed INTEGER NOT NULL DEFAULT 0,
  rights_confirmed_at TEXT NOT NULL DEFAULT '', checkpoint TEXT NOT NULL DEFAULT 'queued',
  resume_count INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+ body_attempt TEXT NOT NULL DEFAULT '',
  source_revision INTEGER NOT NULL DEFAULT 0, auto_retry_count INTEGER NOT NULL DEFAULT 0,
  retry_at REAL NOT NULL DEFAULT 0, last_success_at TEXT NOT NULL DEFAULT '',
  lease_until REAL NOT NULL DEFAULT 0, source_id TEXT NOT NULL DEFAULT '',
@@ -64,6 +65,15 @@ CREATE TABLE IF NOT EXISTS download_sources(
  last_discovered INTEGER NOT NULL DEFAULT 0, last_queued INTEGER NOT NULL DEFAULT 0,
  last_skipped INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ix_download_sources_due ON download_sources(enabled,next_run_at);
+CREATE TABLE IF NOT EXISTS download_originals(
+ job_id TEXT NOT NULL, token TEXT NOT NULL, attempt INTEGER NOT NULL,
+ folder TEXT NOT NULL, database_id TEXT NOT NULL, sha256 TEXT NOT NULL,
+ bytes INTEGER NOT NULL, chapters INTEGER NOT NULL, title TEXT NOT NULL, name TEXT NOT NULL,
+ uploader TEXT NOT NULL, source_revision INTEGER NOT NULL, rights_at TEXT NOT NULL,
+ state TEXT NOT NULL DEFAULT 'prepared', file_id TEXT NOT NULL DEFAULT '',
+ checks INTEGER NOT NULL DEFAULT 0, request INTEGER NOT NULL DEFAULT 0,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ PRIMARY KEY(job_id,token));
 """
 MAX_BATCH = 20
 MAX_PENDING = 100
@@ -108,6 +118,7 @@ ERROR_CATALOG = {
     'invalid_result': ('采集结果不是完整 TXT', '检查书源规则、章节权限和验证码页面；确认后重新采集。', False),
     'drive_unavailable': ('云盘保存未完成', '先重连并检查小说库是否已有该文件，再恢复任务，避免盲目重复保存。', True),
     'result_uncertain': ('云盘写入结果待核对', '先在云盘小说库核对文件；确认不存在后才重新下载。', False),
+    'original_pending': ('原文保存等待核验', '云盘恢复后复用当前进程保留的 TXT；可点击“核验原文”。不会重新下载，未知写入查空时仍需人工处理。', False),
     'lease_lost': ('任务租约已失效', '检查云盘状态后点击“恢复任务”；旧检查点不会被静默覆盖。', True),
     'failed': ('下载失败', '查看此页的处理建议，修复配置后再重试。', True),
 }
@@ -359,7 +370,7 @@ def _archive_source(c, sid):
               (db.now(), db.now(), sid))
     c.execute("UPDATE download_jobs SET status='cancelled',checkpoint='cancelled',retry_at=0,"
               "message='来源已归档，停止后续采集',error_code='cancelled',error_stage='queue',updated_at=? "
-              "WHERE source_id=? AND status='queued'", (db.now(), sid))
+              "WHERE source_id=? AND status IN ('queued','running','interrupted')", (db.now(), sid))
     c.execute('UPDATE download_jobs SET retry_at=0 WHERE source_id=?', (sid,))
 
 
@@ -378,6 +389,8 @@ def configure_discovery(body):
             _put_source(c, item)
     _wake.set()
     logs.event('download.discovery.configure')
+    from . import download_storage
+    download_storage.discard_revoked()
     return discovery_status()
 
 
@@ -412,6 +425,8 @@ def source_action(method, sid, operation, body):
                 _put_source(c, item)
     _wake.set()
     logs.event('download.source.' + (operation or ('create' if method == 'POST' else 'edit')))
+    from . import download_storage
+    download_storage.discard_revoked()
     return discovery_status()
 
 
@@ -771,17 +786,30 @@ def submit(body):
 
 
 def listing():
+    from . import download_storage
     with db.read() as c:
         items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,source_id,source_item_id,source_name,error_code,error_stage,error_retryable,last_error_at,created_at,updated_at,auto_retry_count,retry_at,last_success_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
         counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
+        download_storage.annotate(c, items)
     return dict(items=items, counts=counts)
 
 
 def action(sid, action):
+    from . import download_storage
     with db.write(), db.connect() as c:
         row = c.execute('SELECT * FROM download_jobs WHERE id=?', (sid,)).fetchone()
         require(row, '下载任务不存在', 404)
+        if action == 'reconcile':
+            try:
+                download_storage.request_check(c, row)
+            except download_storage.Blocked as exc:
+                require(False, str(exc), 409)
+            _wake.set()
+            return dict(ok=True)
         if action in ('retry', 'resume'):
+            require(not download_storage.pending(c, row), '原文保存结果待核验；请使用“核验原文”，不能重新下载', 409)
+            body = download_storage._local()['body']
+            require(not body or body['env']['job_id'] != sid, '已有下载正文等待保存；请使用“核验原文”', 409)
             require(enabled(), '下载功能已停用，请联系管理员重新启用', 409)
             source = c.execute('SELECT archived_at FROM download_sources WHERE id=?', (row['source_id'],)).fetchone()
             require(not source or not source['archived_at'], '来源已归档，不能恢复其下载任务', 409)
@@ -795,7 +823,8 @@ def action(sid, action):
             state, message = 'queued', '已恢复排队' if action == 'resume' else '已重新排队'
             checkpoint = 'queued'
         elif action == 'cancel':
-            require(row['status'] == 'queued' or row['retry_at'] > 0, '只能取消尚未开始的任务或等待自动重试的任务', 409)
+            require(row['status'] in ('queued', 'running', 'interrupted') or row['retry_at'] > 0 or
+                    download_storage.pending(c, row), '此任务不需要取消', 409)
             state, message = 'cancelled', '已取消'
             checkpoint = 'cancelled'
         else:
@@ -809,6 +838,7 @@ def action(sid, action):
                    db.now() if action == 'cancel' else '', int(action in ('retry', 'resume')), db.now(), sid))
     _wake.set()
     _record(sid, action, message)
+    download_storage.discard_revoked()
     return dict(ok=True)
 
 
@@ -841,6 +871,9 @@ def recover():
                   "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,"
                   "message='服务重启或重新连接，请检查小说库后恢复',updated_at=? WHERE status='running'",
                   (code, stage, retryable, hint, error_at, db.now()))
+        c.execute("UPDATE download_jobs SET error_code='original_pending',error_retryable=0,"
+                  "message='原文保存等待核验；恢复后不会重新下载' WHERE status='interrupted' AND EXISTS "
+                  "(SELECT 1 FROM download_originals WHERE job_id=download_jobs.id AND token=download_jobs.body_attempt AND state!='done')")
     for row in rows:
         _record(row['id'], 'interrupted', '服务重启或重新连接，等待管理员恢复')
     return {'interrupted': len(rows)}
@@ -848,6 +881,7 @@ def recover():
 
 def recover_all(body):
     """One explicit, idempotent batch; never replay an uncertain Drive save."""
+    from . import download_storage
     require(isinstance(body, dict) and set(body) == {'request_id'}, '恢复请求需包含 request_id')
     request_id = body['request_id']
     require(isinstance(request_id, str) and re.fullmatch(r'[a-zA-Z0-9_-]{16,64}', request_id), '恢复请求编号无效')
@@ -864,10 +898,14 @@ def recover_all(body):
         # Only pre-upload checkpoints with recorded authorization are eligible.
         # Validated/unknown checkpoints may already have produced a remote file.
         eligible = ("status='interrupted' AND checkpoint='collecting' AND rights_confirmed=1 AND NOT EXISTS "
-                    "(SELECT 1 FROM download_sources WHERE id=download_jobs.source_id AND archived_at!='')")
+                    "(SELECT 1 FROM download_sources WHERE id=download_jobs.source_id AND archived_at!='') AND NOT EXISTS "
+                    "(SELECT 1 FROM download_originals WHERE job_id=download_jobs.id AND token=download_jobs.body_attempt AND state!='done')")
         rows = c.execute('SELECT id FROM download_jobs WHERE ' + eligible + ' ORDER BY updated_at,rowid LIMIT ?',
                          (capacity,)).fetchall()
         for row in rows:
+            retained = download_storage._local()['body']
+            if retained and retained['env']['job_id'] == row['id']:
+                continue
             c.execute("UPDATE download_jobs SET status='queued',lease_token='',lease_until=0,"
                       "error_code='',error_stage='',error_retryable=0,error_id='',last_error_at='',"
                       "message='已由管理员恢复排队',resume_count=resume_count+1,updated_at=? WHERE id=? AND status='interrupted'",
@@ -950,6 +988,7 @@ def _retry_time(c, row, code, stage):
 
 
 def tick():
+    from . import download_storage
     if config.STORAGE_BACKEND != 'drive' or not enabled() or not _tick_lock.acquire(blocking=False):
         return False
     task = False
@@ -959,6 +998,9 @@ def tick():
     try:
         cloud.store.begin_task()
         task = True
+        recovered = download_storage.resume()
+        if recovered is not None:
+            return recovered
         _reap_expired_leases(time.time())
         with db.write(), db.connect() as c:
             now = time.time()
@@ -974,8 +1016,8 @@ def tick():
             row = dict(row)
             sid = row['id']
             lease = uuid.uuid4().hex
-            c.execute("UPDATE download_jobs SET status='running',checkpoint='collecting',lease_token=?,lease_until=?,attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=? AND status='queued'",
-                      (lease, now + 720, db.now(), sid))
+            c.execute("UPDATE download_jobs SET status='running',checkpoint='collecting',lease_token=?,body_attempt=?,lease_until=?,attempts=attempts+1,message='正在采集，单本最多等待 10 分钟',updated_at=? WHERE id=? AND status='queued'",
+                      (lease, lease, now + 720, db.now(), sid))
             if c.execute('SELECT changes()').fetchone()[0] != 1:
                 return False
             sched = c.execute('SELECT interval_seconds FROM download_scheduler WHERE id=1').fetchone()
@@ -986,6 +1028,8 @@ def tick():
         _record(sid, 'running', '采集任务开始')
         raw = request('/download', dict(url=row['url']))
         stage = 'validation'
+        if len(raw) > cloud_books.MAX_BYTES:
+            fail('result_too_large')
         try:
             text = raw.decode('utf-8-sig')
         except UnicodeError:
@@ -994,10 +1038,6 @@ def tick():
             fail('invalid_result')
         chapters = len(novel.chapters(text))
         digest = hashlib.sha256(raw).hexdigest()
-        with db.write(), db.connect() as c:
-            c.execute("UPDATE download_jobs SET checkpoint='validated',updated_at=? WHERE id=? AND status='running' AND lease_token=?", (db.now(), sid, lease))
-            if c.execute('SELECT changes()').fetchone()[0] != 1:
-                fail('lease_lost', 409)
         # Prefer upstream book metadata; don't append job IDs to book identities.
         found = re.search(r'^书名[：:]\s*([^\r\n]{1,160})', text[:1000], re.M)
         title = found.group(1).strip() if found else row['title']
@@ -1006,22 +1046,7 @@ def tick():
         uploader.update(source_id=row.get('source_id', ''), source_item_id=row.get('source_item_id', ''),
                         source_name=row.get('source_name', ''))
         stage = 'upload'
-        file = cloud_books.upload(name, raw, uploader=uploader)
-        stage = 'commit'
-        with db.connect() as c:
-            c.execute("UPDATE download_jobs SET status='saved',checkpoint='saved',lease_token='',lease_until=0,"
-                      "error_code='',error_stage='',error_retryable=0,error_id='',last_error_at='',"
-                      "retry_at=0,last_success_at=?,message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? "
-                      "WHERE id=? AND status='running' AND lease_token=?",
-                      (db.now(), '已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid, lease))
-            if c.execute('SELECT changes()').fetchone()[0] != 1:
-                fail('lease_lost', 409)
-            if row['source_id']:
-                c.execute('UPDATE download_sources SET last_import_at=? WHERE id=?', (db.now(), row['source_id']))
-        logs.event('download.saved', job_id=sid)
-        _record(sid, 'saved', 'TXT 已校验并保存到云盘')
-        _scheduler_success()
-        return True
+        return download_storage.stage(row, lease, raw, digest, chapters, title, name, uploader)
     except (cloud.Unavailable, drive.DriveError) as exc:
         # An uncertain Drive commit closes the store. Reconnect runs recover().
         if sid and cloud.store.ready():

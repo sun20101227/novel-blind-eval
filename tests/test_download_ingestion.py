@@ -145,7 +145,7 @@ class SourceLifecycle(unittest.TestCase):
         self.assertEqual(item['retry_at'], 0)
         downloads.action(item['id'], 'retry')
         with patch.object(downloads, 'request', return_value=test_downloads.TEXT), \
-                patch.object(downloads.cloud_books, 'upload', side_effect=RuntimeError('PRIVATE-RESPONSE')):
+                patch.object(downloads.cloud_books, 'reconcile_original', side_effect=RuntimeError('PRIVATE-RESPONSE')):
             self.assertFalse(downloads.tick())
         item = downloads.listing()['items'][0]
         self.assertEqual((item['checkpoint'], item['error_stage'], item['retry_at']), ('validated', 'upload', 0))
@@ -205,7 +205,8 @@ class LibraryBridgeHTTP(unittest.TestCase):
         body = dict(id='http-source', name='HTTP 验收', enabled=False, category='hot')
         for path, method, data in [(root, 'POST', body), (root + '/http-source', 'PUT', {**body, 'revision': 1}),
                                    (root + '/http-source/copy', 'POST', dict(id='copy', name='copy', revision=1)),
-                                   (root + '/http-source/archive', 'POST', dict(revision=1))]:
+                                   (root + '/http-source/archive', 'POST', dict(revision=1)),
+                                   ('/api/admin/system/downloads/unprivileged/reconcile', 'POST', {})]:
             self.assertIn(self.fx.guest.call(method, path, data, self.fx.header)[0], (401, 403))
         admin = {'X-Admin-Token': 'test-token'}
         code, created = self.fx.guest.call('POST', root, body, admin)

@@ -72,6 +72,47 @@ def upload(name, raw, *, uploader=None, authorize=None):
         cloud.store.end_task()
 
 
+def reconcile_original(name, *, digest, size, uploader, authorize, before_create, raw=None):
+    """Download recovery: verify first, and create only with durable permission.
+
+    Caller owns a Store task permit. The shared upload lock serializes this with
+    ordinary uploads. An empty lookup is NEVER permission to replay a write.
+    """
+    with _upload_lock:
+        authorize()
+        client = cloud.store.client
+
+        def verified(item):
+            item = client.file_info(item['id'], ('raw',))
+            props = item.get('appProperties', {})
+            if any(props.get(k, '') != v for k, v in uploader.items()):
+                return None
+            if props.get('sha256') != digest:
+                return None
+            if item.get('size') is not None and int(item['size']) != size:
+                raise drive.DriveError('云盘原文件大小校验失败')
+            content = client.read_file(item['id'], ('raw',))
+            if len(content) != size or hashlib.sha256(content).hexdigest() != digest:
+                raise drive.DriveError('云盘原文件摘要校验失败')
+            return dict(describe(item), sha256=digest)
+
+        for item in client.raw_by_hash(digest):
+            found = verified(item)
+            if found:
+                authorize()
+                return found
+        if raw is None:
+            return None
+        if not 0 < len(raw) <= MAX_BYTES or len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('下载缓存校验失败')
+        # The callback commits the intent, then rechecks pause/identity. A lost
+        # commit receipt aborts here before create; future searches stay safe.
+        if not before_create():
+            return None
+        item = client.create(name, raw, 'raw', properties=dict(uploader, sha256=digest, uploaded_at=db.now()))
+        return verified(item)
+
+
 def _is_shared(item):
     props = item.get('appProperties', {})
     try:

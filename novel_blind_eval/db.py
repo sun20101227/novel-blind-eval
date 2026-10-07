@@ -320,6 +320,7 @@ MIGRATIONS = [
     ("download_jobs", "checkpoint", "TEXT NOT NULL DEFAULT 'queued'"),
     ("download_jobs", "resume_count", "INTEGER NOT NULL DEFAULT 0"),
     ("download_jobs", "lease_token", "TEXT NOT NULL DEFAULT ''"),
+    ("download_jobs", "body_attempt", "TEXT NOT NULL DEFAULT ''"),
     ("download_jobs", "lease_until", "REAL NOT NULL DEFAULT 0"),
     ("download_jobs", "source_id", "TEXT NOT NULL DEFAULT ''"),
     ("download_jobs", "source_item_id", "TEXT NOT NULL DEFAULT ''"),
