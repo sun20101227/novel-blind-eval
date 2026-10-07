@@ -101,6 +101,7 @@
 
 | 版本 | 提交 | 包含分支 | 日期 |
 |------|------|----------|------|
+| 2.6.8 | 92c88d0 | codex/human-ai-ready-pool、codex/named-automatic-tasks、codex/automatic-task-ui、codex/automatic-tasks-acceptance，另合入 f15e063 测试夹具：长篇自动题材与多任务管理、人工 AI 后台预热、暂停发送边界。Linux 流水线 37575800545 成功，Python 602、Node 90 全通过，归档与无凭据启动校验通过，Release 与两个附件已发布；安装包 SHA256：58d2f68fd3617f5e3470b7a62b1624c9ca86bd002e53a735c3b940aab4f4d394。Windows 首轮连接/时限失败，同候选复跑 601 通过、1 跳过；未执行生产升级。 | 2026-10-07 |
 | 2.6.2 | 9041cb8 | 总控紧急修复：管理员故障维护登录（f278ef4 + 99821d5）；云端完整回归、页面测试、打包及启动校验通过 | 2026-10-06 |
 | 2.6.3 | d6c89e2 | 总控发布：云盘上传期间只读响应、并发队列与恢复边界；人工 AI 擂台及私有样本隔离；包含 2.6.2 管理员维护能力 | 2026-10-06 |
 | 2.6.4 | a000185 | codex/web-loading-performance、codex/novel-blind-eval-cloud-ui、codex/high-load-runtime、codex/recovery-diagnostics；跨页登录、故障账户、加载优化、有界运行时、救援与恢复日志 | 2026-10-06 |
