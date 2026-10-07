@@ -1,0 +1,78 @@
+{
+  "_capture": {
+    "source": "https://fanqienovel.com/api/rank/category/list?app_id=2503&rank_list_type=3&offset=0&limit=10&category_id=1139&rank_version=&gender=0&rankMold=2",
+    "observed_date": "2026-10-07",
+    "status": 200,
+    "content_type": "application/json; charset=utf-8",
+    "raw_bytes": 19274,
+    "raw_sha256": "06531557cf27b20385df179965714ef4c42aced089f8a301915434b3bf374c6e",
+    "projection": "Only public ranking IDs, titles, positions, category and response envelope retained. No abstracts, chapters, cookies or signed cover URLs."
+  },
+  "code": 0,
+  "data": {
+    "book_list": [
+      {
+        "bookId": "7231424472606051384",
+        "bookName": "惹枝",
+        "currentPos": 1,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7423691438321323070",
+        "bookName": "穿乱，疯癫靠抢劫建",
+        "currentPos": 2,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7638631629665078297",
+        "bookName": "皇辈装",
+        "currentPos": 3,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7289383132648705082",
+        "bookName": "舟渡",
+        "currentPos": 4,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7402200659753176126",
+        "bookName": "攀枝",
+        "currentPos": 5,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7626575114431122494",
+        "bookName": "清冷权臣，哭！",
+        "currentPos": 6,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7200738711116450877",
+        "bookName": "掌娇娇",
+        "currentPos": 7,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7640771121582722110",
+        "bookName": "遁，盲王爷",
+        "currentPos": 8,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7651286824677035033",
+        "bookName": "扮装朝，暗恋疾",
+        "currentPos": 9,
+        "curent_category_id": 1139
+      },
+      {
+        "bookId": "7485232984434412569",
+        "bookName": "纨绔郡宠",
+        "currentPos": 10,
+        "curent_category_id": 1139
+      }
+    ],
+    "rankVersion": "1791340800",
+    "total_num": 100
+  }
+}

@@ -36,3 +36,11 @@ test('health does not claim a configured ranking is live; discovery failures are
     if(state==='error')assert.match(f.$('#downloadNotice').textContent,/discovery_auth/);
   }
 });
+
+test('native ranking results explicitly remain discovery only',async()=>{
+  const f=fixture();
+  f.set({state:'discovery_only',discovered:1,queued:0,items:[{title:'公开书单',url:'https://fanqienovel.com/page/123'}],counts:{},discovery:{sources:[]}});
+  await f.ctx.downloadClick({id:'downloadDiscoveryRun',dataset:{}});
+  assert.match(f.$('#downloadNotice').textContent,/未排队、未入库/);
+  assert.match(f.$('#downloadNotice').textContent,/fanqienovel.com/);
+});

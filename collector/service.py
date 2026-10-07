@@ -21,6 +21,11 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+try:
+    from . import fanqie_rank
+except ImportError:  # Docker executes this file directly.
+    import fanqie_rank
+
 REVISION = '76150dbd2827b4de97cde83cffb3ee367bc9be3a'
 MAX_BYTES = 16 * 1024 * 1024
 TIMEOUT = 600
@@ -174,7 +179,9 @@ def workspace_root():
 
 
 def download(url):
-    validate_url(url)
+    parsed = validate_url(url)
+    if parsed.hostname == fanqie_rank.HOST:
+        raise Error(422, 'Fanqie text download backend is not configured')
     if not LOCK.acquire(blocking=False):
         raise Error(409, 'Collector busy')
     try:
@@ -304,6 +311,12 @@ def _discovery_request(category, limit):
         'Content-Type': 'application/json',
         'Accept': 'application/json',
     })
+    return _discovery_fetch(req)
+
+
+def _discovery_fetch(req):
+    if not PROXY_PORT:
+        raise Error(503, 'Discovery proxy unavailable', 'discovery_config')
     # Set the proxy on this request explicitly: urllib's ProxyHandler otherwise
     # honors NO_PROXY (including '*'), bypassing address pinning on some hosts.
     req.set_proxy('127.0.0.1:' + str(PROXY_PORT), 'http')
@@ -335,6 +348,25 @@ def _discovery_request(category, limit):
         return json.loads(raw.decode('utf-8'))
     except (UnicodeError, ValueError):
         raise Error(502, 'Discovery response JSON invalid', 'discovery_protocol') from None
+
+
+def discover_fanqie(category, limit):
+    if os.environ.get('COLLECTOR_FANQIE_RANK_ENABLED') != '1':
+        raise Error(503, 'Fanqie public ranking disabled', 'discovery_fanqie_config')
+    try:
+        url = fanqie_rank.query_url(category, limit)
+    except ValueError:
+        raise Error(400, 'Expected category such as 0_2_1139 and limit 1-10', 'discovery_fanqie_config') from None
+    if fanqie_rank.HOST not in allowed_hosts() or fanqie_rank.HOST not in discovery_allowed_hosts():
+        raise Error(503, 'Fanqie ranking host is not configured', 'discovery_fanqie_config')
+    validate_url(url, discovery_allowed_hosts())
+    # Public, credential-free request. Never send collector/external source tokens.
+    result = _discovery_fetch(urllib.request.Request(url, headers={
+        'Accept': 'application/json', 'User-Agent': 'NovelBlindEval-PublicRank/1.0'}))
+    try:
+        return fanqie_rank.parse_response(result, category, limit)
+    except ValueError:
+        raise Error(502, 'Fanqie ranking structure changed or access rejected', 'discovery_protocol') from None
 
 
 def discover(category, limit):
@@ -404,9 +436,14 @@ class Handler(BaseHTTPRequestHandler):
                 ready = root.is_dir() and (source / 'app.jar').is_file() and (source / 'rules').is_dir() and bool(allowed_hosts())
                 return self.reply(200, json.dumps(dict(engine='so-novel', protocol=1, revision=REVISION,
                                                        allowed_hosts=sorted(allowed_hosts()), ready=ready,
+                                                       fanqie_ranking=dict(provider=fanqie_rank.PROVIDER,
+                                                           configured=os.environ.get('COLLECTOR_FANQIE_RANK_ENABLED') == '1'
+                                                               and fanqie_rank.HOST in allowed_hosts()
+                                                               and fanqie_rank.HOST in discovery_allowed_hosts(),
+                                                           download_ready=False, upstream_verified=False),
                                                        discovery=discovery_status()),
                                              separators=(',', ':')).encode())
-            if self.path == '/discover' and self.command == 'POST':
+            if self.path in ('/discover', '/discover/fanqie') and self.command == 'POST':
                 length = int(self.headers.get('Content-Length', '0'))
                 if not 0 < length <= 8192 or self.headers.get('Transfer-Encoding'):
                     raise Error(413, 'Request too large')
@@ -416,7 +453,8 @@ class Handler(BaseHTTPRequestHandler):
                         not isinstance(body.get('limit'), int) or isinstance(body['limit'], bool) or
                         not 1 <= body['limit'] <= DISCOVERY_MAX_ITEMS):
                     raise Error(400, 'Expected category and limit')
-                return self.reply(200, json.dumps({'items': discover(body['category'], body['limit'])},
+                discoverer = discover_fanqie if self.path == '/discover/fanqie' else discover
+                return self.reply(200, json.dumps({'items': discoverer(body['category'], body['limit'])},
                                                   ensure_ascii=False, separators=(',', ':')).encode())
             if self.path != '/download' or self.command != 'POST':
                 raise Error(404, 'Not found')
