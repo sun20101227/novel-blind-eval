@@ -34,6 +34,8 @@
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
 | codex/auth-recovery-drill | 47af213：Drive 故障认证救援演练；邀请门禁与规范化并发注册、旧维护会话锁复用、密码撤销与旧备份恢复、API key/管理员令牌/自动化令牌越权、账户库丢失时安装口令救援；修复维护会话在账户连接内被误判失效 | 新增演练 5/5；维护入口回归 5/5；Python 语法、`git diff --check` 通过 | Codex |
+| codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
+| codex/human-ai-evolution-regression | 公共真人片段服务端盲测人工 AI 模式（隐藏来源和提炼提示、失败重试与未确认调用保护）；长上下文擂台扩展六种策略并记录压缩/记忆/检索/伏笔/矛盾/延迟/token 指标；补充验收矩阵和回归夹具 | `test_human_ai` 9/9、`test_api` 17/17、`test_cloud_accounts` 20/20、长上下文/剧情/自进化/集成专项 9/9；Node 64/64；`python -B tools/evolution_release_gate.py` 通过；`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
