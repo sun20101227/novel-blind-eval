@@ -54,13 +54,73 @@ def upload(name, raw, *, uploader=None, authorize=None):
         cloud.store.end_task()
 
 
-def read(file_id, *, owner=None):
+def _is_shared(item):
+    props = item.get('appProperties', {})
+    return bool(props.get('uploader_user_id')) and props.get('upload_source') in ('user_web', 'user_api')
+
+
+def shared_allowed(item):
+    """Return whether a Drive raw book is eligible for public blind tests."""
+    if not _is_shared(item):
+        return False
+    from . import experiments
+    with db.read() as c:
+        held = experiments.heldout_books(c)
+        if experiments.book_key(Path(item.get('name', '')).stem) in held:
+            return False
+        sources = c.execute('SELECT source FROM premises WHERE source_file_id=?', (item.get('id', ''),))
+        return not any(experiments.book_key(row['source']) in held for row in sources)
+
+
+def random_shared_fragment(seed, minimum=200, maximum=None):
+    """Choose a reproducible eligible chapter while keeping source metadata internal."""
+    from . import human_ai_library, llm
+    maximum = maximum or llm.human_ai_max_chars()
+    cloud.store.begin_task()
+    try:
+        page, items = '', []
+        for _ in range(200):
+            result = cloud.store.client.books_page(page, shared=True)
+            items.extend(item for item in result.get('files', []) if shared_allowed(item))
+            page = result.get('nextPageToken', '')
+            if not page:
+                break
+        if not items:
+            raise auth.AuthError('公共书库暂时没有可盲测的小说片段', 409)
+        import random
+        rng = random.Random(int(seed))
+        rng.shuffle(items)
+        for item in items:
+            if int(item.get('size') or 0) > MAX_BYTES:
+                continue
+            try:
+                name, raw = read(item['id'], shared=True)
+            except (ValueError, drive.DriveError, auth.AuthError):
+                continue
+            for title, content in human_ai_library.chapters(novel.decode(raw)):
+                text = content.strip()
+                n = len(''.join(text.split()))
+                if minimum <= n <= maximum:
+                    props = item.get('appProperties', {})
+                    return dict(content=text, file_id=item['id'], name=name,
+                                uploader_id=props.get('uploader_user_id', ''),
+                                uploader_name=props.get('uploader_name', ''), seed=int(seed))
+        raise auth.AuthError('公共书库暂无符合长度要求的片段', 409)
+    finally:
+        cloud.store.end_task()
+
+
+def read(file_id, *, owner=None, shared=False):
+    if owner is not None and shared:
+        raise auth.AuthError('书库筛选条件不正确', 400)
     cloud.store.begin_task()
     try:
         client = cloud.store.client
         item = client.file_info(file_id, ('raw',))
         if owner is not None and item.get('appProperties', {}).get('uploader_id') != owner:
             raise auth.AuthError('没有这个上传文件', 404)
+        if shared and not shared_allowed(item):
+            raise auth.AuthError('没有这个公共书库文件', 404)
         if int(item.get('size') or 0) > MAX_BYTES:
             raise ValueError('云盘 TXT 超过 16 MiB 上限')
         raw = client.read_file(file_id, ('raw',))
@@ -74,18 +134,21 @@ def read(file_id, *, owner=None):
         cloud.store.end_task()
 
 
-def preview(file_id, *, owner=None):
-    name, raw = read(file_id, owner=owner)
+def preview(file_id, *, owner=None, shared=False):
+    name, raw = read(file_id, owner=owner, shared=shared)
     chapters = novel.chapters(novel.decode(raw))
     return dict(name=name, bytes=len(raw), chapters=len(chapters), preview=novel.decode(raw)[:3000])
 
 
-def listing(page='', *, owner=None):
+def listing(page='', *, owner=None, shared=False):
     if len(page) > 2000:
         raise ValueError('分页标识太长')
+    if owner is not None and shared:
+        raise auth.AuthError('书库筛选条件不正确', 400)
     cloud.store.begin_task()
     try:
-        result = cloud.store.client.books_page(page, owner=owner) if owner is not None else cloud.store.client.books_page(page)
-        return dict(books=[describe(item) for item in result.get('files', [])], next_page=result.get('nextPageToken', ''))
+        result = cloud.store.client.books_page(page, shared=True) if shared else cloud.store.client.books_page(page, owner=owner)
+        books = [item for item in result.get('files', []) if not shared or shared_allowed(item)]
+        return dict(books=[describe(item) for item in books], next_page=result.get('nextPageToken', ''))
     finally:
         cloud.store.end_task()

@@ -98,7 +98,7 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
 <main class="arena">
   <section id="intro" class="card" hidden style="max-width:46rem;margin:0 auto 1rem">
     <h1>擂台：两篇里哪篇更好？</h1>
-    <p>选择一种对战模式。常规擂台比较已有写法和真人对照；人工对战会把你提供的小说片段提炼成写作提示，再按预置规则生成一篇内容相似的 AI 对照篇。</p>
+    <p>选择一种对战模式。常规擂台比较已有写法和真人对照；人工 AI 擂台只从公共书库随机抽取片段，服务端提炼情境后生成盲测对照篇。</p>
     <div class="mode-pick" role="group" aria-label="对战模式">
       <button type="button" class="chip" data-mode="standard" aria-pressed="false">常规擂台（AI 写法竞赛）</button>
       <button type="button" class="chip" data-mode="human_ai" aria-pressed="false">人工片段 vs AI</button>
@@ -107,20 +107,14 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
       <p>每一场给你两篇小说片段，写的是<b>同一个情境、同一段剧情</b>。左右是随机的。</p>
     </div>
     <div id="humanIntro" hidden>
-      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="pasteSource" aria-pressed="true">直接粘贴</button><button type="button" class="chip" id="librarySourceBtn" aria-pressed="false">从我的书库选择</button></div>
-      <div id="pasteSourcePanel"><label class="f"><span>你的小说片段</span><textarea id="humanText" maxlength="12000" placeholder="粘贴一段你自己写的小说，模型会先提炼人物和事件，再生成内容相似的对照篇。"></textarea></label></div>
-      <div id="librarySource" hidden>
-        <p class="meta">只显示当前登录账号上传的 TXT。目录和预览不会调用模型；只会发送你确认的片段。<a href="/uploads">管理我的上传</a></p>
-        <label class="f"><span>我的书籍</span><select id="libraryBook"><option value="">选择我的书</option></select></label>
-        <div class="library-row"><button type="button" class="ghost" id="libraryRefresh">刷新书库</button><button type="button" class="ghost" id="moreBooks" hidden>更多书籍</button></div>
-        <div id="chapterList" role="group" aria-label="章节列表"></div><button type="button" class="ghost" id="moreChapters" hidden>更多章节</button>
-        <div class="library-row"><label class="f" style="flex:1"><span>从第几个字符开始（从 0 计）</span><input id="fragmentStart" type="number" min="0" step="1" value="0"></label><label class="f" style="flex:1"><span>最多读取多少字符（含空白）</span><input id="fragmentLength" type="number" min="200" step="1" value="2000"></label></div>
-        <button type="button" class="ghost" id="loadFragment">预览所选片段</button>
-        <p id="libraryStatus" class="meta" role="status"></p>
-        <label class="f"><span>将发送给模型的片段</span><textarea id="libraryPreview" readonly placeholder="选择章节和范围后，点击预览。"></textarea></label>
+      <div class="source-pick" role="group" aria-label="原文来源"><button type="button" class="chip" id="librarySourceBtn" aria-pressed="true">公共书库盲测</button></div>
+      <div id="pasteSourcePanel" hidden><textarea id="humanText" aria-hidden="true" tabindex="-1"></textarea></div>
+      <div id="librarySource">
+        <p class="meta">服务端会从所有读者上传的 TXT 中随机抽取合规片段，再用独立提示词生成器制作 AI 对照篇。参赛者不会看到上传者、原文来源或隐藏提示词；管理员保留审计记录。</p>
+        <p id="libraryStatus" class="meta" role="status">点击开始后，服务端会从公共书库随机抽取一段合规正文。</p>
       </div>
-      <p class="meta" id="sourceSummary">已选择直接粘贴；开始前会先检查长度。</p>
-      <p class="meta" id="humanHint">两侧展示完整片段。原文由你提供，结果仅作个人对照，不计入公开排行榜。</p>
+      <p class="meta" id="sourceSummary">服务端会随机抽取公共书库片段；不会接受用户正文。</p>
+      <p class="meta" id="humanHint">两侧展示公共盲测片段和 AI 对照篇；不会展示来源、上传者或隐藏提示词。</p>
       <p class="meta">点击“生成并开始对战”会调用模型提炼提示并生成对照，可能产生费用；不会自动启动后续版本。</p>
       <details><summary class="meta">查看预置生成提示词</summary><pre class="prompt" id="humanPreset">模型加载中……</pre></details>
     </div>
@@ -227,7 +221,7 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
 header("/");
 let CFG = {good: [], bad: []}, MODE = null, cur = null, winner = null, guess = "", comment = "", hls = [], shownAt = 0, pop = null, revealed = false;
 let ready = false, isAdmin = false;
-let sourceMode = "paste", libraryBook = "", selectedChapter = null, libraryFragment = "";
+let sourceMode = "library", libraryBook = "", selectedChapter = null, libraryFragment = "", blindSeed = null;
 let booksNext = "", chaptersNext = null, booksLoading = false, chaptersLoading = false, fragmentLoading = false;
 let selectionRevision = 0, bookRevision = 0, booksLoaded = false;
 let sending = false, loading = false;   // 正在提交 / 正在取下一场：这期间不能改选、不能重复提交
@@ -242,7 +236,7 @@ on(NARROW, "change", relabel); relabel();
 function sourceSummary(text){
   const n = [...String(text || "").replace(/\s/g, "")].length;
   $("#sourceSummary").textContent = sourceMode === "library"
-    ? (libraryFragment ? `已读取书库片段（${n} 字）；生成前仍会再次检查长度。` : "请选择章节并读取片段；不会自动把整本书发送给模型。")
+    ? "服务端会随机抽取公共书库片段；请求不会携带用户正文、来源或上传者信息。"
     : `已选择直接粘贴${n ? `（${n} 字）` : ""}；开始前会先检查长度。`;
 }
 async function loadLibraryBooks(){
@@ -274,12 +268,7 @@ async function loadLibraryFragment(){
     libraryFragment = r.content || ""; $("#libraryStatus").textContent = `已读取“${r.title}”，${r.chars} 字；不会发送其他章节。`; sourceSummary(libraryFragment);
   }catch(e){ libraryFragment = ""; sourceSummary(""); $("#libraryStatus").textContent = e.message || "无法读取片段。"; }
 }
-on($("#pasteSource"), "click", () => { sourceMode="paste"; $("#pasteSource").setAttribute("aria-pressed","true"); $("#librarySourceBtn").setAttribute("aria-pressed","false"); $("#pasteSourcePanel").hidden=false; $("#librarySource").hidden=true; sourceSummary($("#humanText").value); });
-on($("#librarySourceBtn"), "click", () => { sourceMode="library"; $("#pasteSource").setAttribute("aria-pressed","false"); $("#librarySourceBtn").setAttribute("aria-pressed","true"); $("#pasteSourcePanel").hidden=true; $("#librarySource").hidden=false; loadLibraryBooks(); sourceSummary(libraryFragment); });
-on($("#libraryRefresh"), "click", loadLibraryBooks);
-on($("#libraryBook"), "change", () => loadLibraryChapters());
-on($("#chapterList"), "click", e => { const b=e.target.closest("[data-chapter]"); if(!b)return; selectedChapter=Number(b.dataset.chapter); document.querySelectorAll("#chapterList [data-chapter]").forEach(x=>x.setAttribute("aria-pressed",String(x===b))); $("#libraryStatus").textContent="已选择章节，请读取片段。"; });
-on($("#loadFragment"), "click", loadLibraryFragment);
+on($("#librarySourceBtn"), "click", () => { sourceMode="library"; if(blindSeed === null) blindSeed = crypto.getRandomValues(new Uint32Array(2)).join(""); $("#librarySourceBtn").setAttribute("aria-pressed","true"); sourceSummary(""); });
 on($("#humanText"), "input", () => { if(sourceMode === "paste") sourceSummary($("#humanText").value); });
 // 底栏高度随屏宽和换行变化，正文底部留白跟着走，最后几行不会被挡住
 if(window.ResizeObserver){
@@ -345,7 +334,7 @@ function show(r){
   $("#voteBox").hidden = false; $("#revealBox").hidden = true;
   for(const s of ["a", "b"]){ $("#who-" + s).textContent = ""; $("#who-" + s).className = "who"; $("#side-" + s).classList.remove("win"); renderSide(s); }
   App.motion.enter($("#stage"));
-  $("#ctxSum").textContent = MODE === "human_ai" ? "模型从原文提炼的写作提示" : cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
+  $("#ctxSum").textContent = MODE === "human_ai" ? "公共书库盲测说明" : cur.continuation ? "前文回顾（两篇都是接着这段往下写的）" : "情境（两篇写的都是这个故事）";
   $("#ctx").textContent = (cur.continuation ? "……" : "") + cur.intro;
   $("#ctxBox").open = false;
   $("#progress").textContent = `第 ${r.played + 1} 场`;
@@ -521,10 +510,7 @@ document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click"
 for(const id of ["#modeBtn", "#modeDone"]) $(id).addEventListener("click", () => { if(!loading && !sending) setup(); });
 $("#start").addEventListener("click", async () => {
   if(loading || sending || $("#start").disabled) return;
-  const content = (sourceMode === "library" ? libraryFragment : $("#humanText").value).trim();
   if(MODE === "human_ai"){
-    const n = [...content.replace(/\s/g, "")].length;
-    if(n < 200 || n > CFG.human_ai_max_chars){ toast(`请提供 200–${CFG.human_ai_max_chars} 字的小说片段`); return; }
     if(!CFG.llm){ toast("还没有配置大模型，暂时不能生成 AI 对照篇"); return; }
   }
   const start = $("#start"); start.disabled = true; loading = true;
@@ -535,8 +521,8 @@ $("#start").addEventListener("click", async () => {
     if(MODE === "standard"){
       loading = false; await next(); $("#intro").hidden = true;
     }else{
-      const r = await api("/api/human-ai", {method: "POST", body: {content}});
-      show(r); $("#humanText").value = "";
+      const r = await api("/api/human-ai", {method: "POST", body: {mode:"shared", request_key: blindSeed || ""}});
+      show(r); blindSeed = null;
     }
     try{ localStorage.setItem("novel-blind-eval_arena_intro", "1"); }catch(e){}
   }catch(e){ setup(); toast(e.message); }
