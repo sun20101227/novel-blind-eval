@@ -64,6 +64,7 @@ arena 拥有长篇生成和读者分发，evolution 通过 `long_context_supply.
 
 ## arena 接入函数契约（本批冻结）
 
+- 可供 arena 合入的函数提交：`7efa1f3795e74fa318d5e9fe5948f20ff0c4da20`，分支 `codex/evolution-human-loop`；它以 arena 已提交依赖 `84bfca4` 为基底，并已同步 `origin/main`。固定历史封存补丁为前置独立提交 `2cec6c9a47f76937819232d8a863ada43b8a72b6`；若逐个 cherry-pick，先取封存补丁再取函数提交。
 - 两处调用由 arena 负责人接入；当前分支基底 `84bfca4` 尚未接入。`backend()` 要求 arena 提供可调用的 `evolution_adapter(c,row)`，缺少时计划停在 `waiting_dependency`，提议也不发送。此能力名称与 arena 负责人当前实现一致；不能仅添加空函数来跳过检查。
 - `evolution_reader.check_request(c, review_id, *, sending=True)`：只读，无网络、锁获取、提交或账本写入。普通复评返回 `None`；有效演进复评返回解码后的 cycle 字典，其中含 `id`、`plan_id`、冻结 `spec`。`review_id` 是复评组 ID，不是 run ID。
 - `sending=True` 核对计划启用/时段/配置 revision、候选/基础写法/祖先回滚、留出快照及双方运行请求指纹。arena 必须在排队前、模型槽位等待中、取得槽位后且发送前，通过既有 guard 使用新连接重查；不能复用等待前的 SQLite 读快照。
