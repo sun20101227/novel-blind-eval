@@ -1,9 +1,10 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from novel_blind_eval import config, db, evolution
+from novel_blind_eval import config, db, evolution, evolution_runtime
 
 
 class PromptEvolutionSafetyTest(unittest.TestCase):
@@ -13,6 +14,7 @@ class PromptEvolutionSafetyTest(unittest.TestCase):
             patch.object(config, "STORAGE_BACKEND", "local"),
             patch.object(config, "DB_PATH", Path(self.tmp.name) / "evolution.db"),
             patch.object(config, "BACKUP_DIR", Path(self.tmp.name) / "backups"),
+            patch.object(config, 'LLM_MODEL', 'synthetic'),
         ]
         for item in self.patches:
             item.start()
@@ -33,7 +35,7 @@ class PromptEvolutionSafetyTest(unittest.TestCase):
             c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note,created_at) VALUES(?,?,?,?,?)",
                       (premise, variant, "正文" * 200, "雨夜车站", db.now()))
             text = c.execute("SELECT max(id) FROM texts").fetchone()[0]
-            c.execute("INSERT INTO judgments(participant_id,text_id,human,read,comment,tags,created_at) VALUES('p',?,?,?,?,?,?)",
+            c.execute("INSERT INTO judgments(participant_id,text_id,human,read,comment,tags,quality_source,split,created_at) VALUES('p',?,?,?,?,?,'issued-v1','development',?)",
                       (text, 1, 1, "反馈", "{}", db.now()))
             return variant
 
@@ -48,14 +50,23 @@ class PromptEvolutionSafetyTest(unittest.TestCase):
                 "strategy": {"name": "候选", "system_prompt": "写正文"},
             })
             self.assertEqual(c.execute("SELECT COUNT(*) FROM variants").fetchone()[0], 2)
-            run_id = evolution.start_evaluation(c, self.user, candidate["id"], {"max_cases": 1, "max_calls": 1})
-            with patch("novel_blind_eval.evolution.llm.chat", return_value="测试正文" * 30):
+            hold = c.execute("INSERT INTO premises(text,source) VALUES('独立留出任务','unseen-book')").lastrowid
+            heldout = evolution.create_holdout(c, self.user, {'premise_ids': [hold]})['dataset']['id']
+            evolution.approve_dataset(c, self.user, heldout)
+            run_id = evolution.start_evaluation(c, self.user, candidate["id"], {"max_cases": 1, "max_calls": 3, 'holdout_dataset_id': heldout})
+            def reply(messages, **kwargs):
+                if '对两篇匿名小说' in messages[0]['content']:
+                    pair = json.loads(messages[1]['content'])
+                    return json.dumps({side: {d: 4 if pair[side].startswith('候选') else 2 for d in evolution_runtime.DIMENSIONS} for side in ('A', 'B')})
+                return ('候选正文' if messages[0]['content'] == '写正文' else '基础正文') * 30
+            with patch("novel_blind_eval.evolution.llm.chat", side_effect=reply):
                 self.assertEqual(evolution.run(c, run_id)["run"]["status"], "succeeded")
             evolution.approve(c, self.user, candidate["id"])
             release = evolution.publish(c, self.user, candidate["id"])["release"]
             self.assertEqual(c.execute("SELECT COUNT(*) FROM variants").fetchone()[0], 3)
             self.assertEqual(evolution.rollback(c, self.user, release["id"], "回归")["release"]["status"], "rolled_back")
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM evolution_audit").fetchone()[0], 7)
+            self.assertEqual(c.execute('SELECT status FROM variants WHERE id=?', (release['variant_id'],)).fetchone()[0], 'rejected')
+            self.assertTrue(c.execute("SELECT 1 FROM evolution_audit WHERE action='release.rollback'").fetchone())
 
     def test_limits_and_holdout_cases_are_rejected(self):
         baseline = self._seed()

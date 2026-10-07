@@ -1,6 +1,7 @@
 """SQLite accounts, expiring email codes, and revocable server-side sessions."""
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import sqlite3
@@ -112,8 +113,9 @@ def init(c):
     from . import recovery
     c.executescript(recovery.SCHEMA)
     # Startup never resets an existing account's password or role.
-    if not c.execute("SELECT 1 FROM users WHERE username='admin'").fetchone():
+    if not c.execute("SELECT 1 FROM users LIMIT 1").fetchone() and db.get_meta(c, 'primary_admin_identity') is None:
         create_user(c, "admin", None, config.ADMIN_TOKEN if config.STORAGE_BACKEND == "drive" else "admin", role="admin", verified=True)
+    ensure_primary_admin(c)
     if config.STORAGE_BACKEND == "drive":
         for row in c.execute("SELECT id,password_hash FROM users WHERE role='admin'").fetchall():
             if check_password("admin", row["password_hash"]):
@@ -131,6 +133,40 @@ def ensure_account_schema(c):
     if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone():
         if "must_change_password" not in {r["name"] for r in c.execute("PRAGMA table_info(users)")}:
             c.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+        ensure_primary_admin(c)
+
+
+def ensure_primary_admin(c):
+    """Pin the legacy bootstrap identity once; names never grant authority later."""
+    if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
+        return
+    if db.get_meta(c, 'primary_admin_identity') is not None:
+        return
+    primary = c.execute("SELECT id,participant_id FROM users WHERE username COLLATE BINARY='admin'").fetchone()
+    if primary:
+        db.set_meta(c, 'primary_admin_identity', json.dumps([primary['id'], primary['participant_id']]))
+
+
+def is_primary_account(c, user):
+    if not user:
+        return False
+    if config.STORAGE_BACKEND == 'drive' and not getattr(c, 'account_store', False):
+        from . import accounts
+        if accounts.ready():
+            with accounts.connect() as identity:
+                return is_primary_account(identity, user)
+        return False
+    try:
+        identity = json.loads(db.get_meta(c, 'primary_admin_identity') or 'null')
+        return (isinstance(identity, list) and len(identity) == 2 and type(identity[0]) is int
+                and isinstance(identity[1], str) and bool(identity[1])
+                and user['id'] == identity[0] and user['participant_id'] == identity[1])
+    except (ValueError, TypeError, KeyError, IndexError):
+        return False
+
+
+def is_primary_admin(c, user):
+    return bool(is_primary_account(c, user) and user['role'] == 'admin' and not user['disabled'])
 
 
 def ensure_identity_schema(c):
@@ -156,9 +192,8 @@ def create_user(c, username, email, password, *, role="reader", verified=False):
                      "VALUES(?,?,?,?,?,?,?,?,?)", (username, email, identity_key(username), normalize_email(email), password_hash(password), role, int(verified), pid, db.now())).lastrowid
 
 
-def user_info(user):
-    primary = (user["username"] == "admin" and user["role"] == "admin"
-               and not bool(user["disabled"]))
+def user_info(user, c=None):
+    primary = is_primary_admin(c, user) if c is not None else False
     return {**{k: user[k] for k in ("id", "username", "email", "role", "verified", "must_change_password")},
             "is_primary_admin": primary,
             "can_manage_roles": primary,
@@ -336,7 +371,7 @@ def route(c, action, body, ip, user=None, token=""):
         with db.tx(c):
             c.execute("DELETE FROM sessions WHERE expires<? OR token_hash=?", (time.time(), digest(token)))
             c.execute("INSERT INTO sessions VALUES(?,?,?,?)", (digest(raw), row["id"], csrf, time.time() + 30 * 86400))
-        return {"user": user_info(row), "csrf": csrf}, raw
+        return {"user": user_info(row, c), "csrf": csrf}, raw
     if action == "logout":
         with db.tx(c):
             c.execute("DELETE FROM sessions WHERE token_hash=?", (digest(token),))
@@ -365,7 +400,7 @@ def route(c, action, body, ip, user=None, token=""):
                 current = c.execute('SELECT * FROM users WHERE id=?', (user['id'],)).fetchone()
         except sqlite3.IntegrityError:
             raise AuthError('这个用户名已被使用，请换一个', 409) from None
-        return {'ok': True, 'user': user_info(current)}, None
+        return {'ok': True, 'user': user_info(current, c)}, None
     if action == "password":
         if not user:
             raise AuthError("请先登录", 401)

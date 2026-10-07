@@ -31,6 +31,23 @@ class Windows(unittest.TestCase):
             list(pool.map(work,range(30)))
         self.assertEqual(peak,3)
 
+    def test_recovery_defers_while_another_thread_is_admitting_a_job(self):
+        entered, release = threading.Event(), threading.Event()
+        def admit():
+            with llm._jobs_lock:
+                entered.set()
+                release.wait(3)
+        worker = threading.Thread(target=admit)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            started = time.monotonic()
+            self.assertIs(control.recover(), False)
+            self.assertLess(time.monotonic() - started, 1)
+        finally:
+            release.set()
+            worker.join(3)
+
 
 class Supply(unittest.TestCase):
     setUpCloud = test_cloud.CloudTest.setUp
@@ -88,6 +105,81 @@ class Supply(unittest.TestCase):
                 self.assertEqual(c.execute('SELECT calls FROM schedule_runs WHERE id=?',(wid,)).fetchone()[0],4)
                 self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE variant_id=?',(self.vid,)).fetchone()[0],1)
                 self.assertEqual(llm.generation_plan(c,self.vid,[self.pid])['total'],0)
+
+    def interrupted_after_checkpoint(self, *, before_step_save=False):
+        step = control.step
+        def interrupt(v, stage, *args):
+            step(v, stage, *args)
+            raise control.Paused('synthetic restart boundary')
+        with patch.object(control, 'step', side_effect=interrupt), patch.object(transport, 'complete', side_effect=self.reply) as calls:
+            jid = llm.start_job(self.vid, [self.pid])
+            self.wait(jid)
+            self.assertEqual(calls.call_count, 1)
+        # Reconstruct the durable state at a process exit after the paid reply.
+        with db.connect() as c:
+            c.execute("UPDATE jobs SET status='running',failed=0 WHERE id=?", (jid,))
+            c.execute("UPDATE generation_runs SET status='pending',error='' WHERE last_job_id=?", (jid,))
+            if before_step_save:
+                c.execute('DELETE FROM generation_steps WHERE run_id IN (SELECT id FROM generation_runs WHERE last_job_id=?)', (jid,))
+        # A restarted process has no live memory; normal reconnect rightly
+        # refuses to replace a database that still advertises a running job.
+        self.store.memory.close()
+        self.store.memory = None
+        self.attach()
+        return jid
+
+    def assert_automatic_resume(self, *, before_step_save=False):
+        jid = self.interrupted_after_checkpoint(before_step_save=before_step_save)
+        with patch.object(transport, 'complete', side_effect=self.reply) as calls:
+            schedules.tick()
+            with db.connect() as c:
+                old = dict(c.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())
+                resumed = c.execute('SELECT MAX(id) FROM jobs').fetchone()[0]
+            self.assertEqual(old['status'], 'resumed')
+            self.assertNotEqual(resumed, jid)
+            self.assertEqual(self.wait(resumed)['done'], 1)
+            self.assertEqual(calls.call_count, 2)  # Only draft and revision; preparation was paid.
+            schedules.tick()
+            self.assertEqual(calls.call_count, 2)
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM texts WHERE variant_id=?', (self.vid,)).fetchone()[0], 1)
+
+    def test_scheduler_resumes_interrupted_job_without_manual_retry(self):
+        self.assert_automatic_resume()
+
+    def test_scheduler_reuses_paid_result_before_step_checkpoint(self):
+        self.assert_automatic_resume(before_step_save=True)
+
+    def test_auto_resume_respects_cancel_unknown_failure_and_changed_inputs(self):
+        jid = self.interrupted_after_checkpoint()
+        with db.connect() as c:
+            rid = c.execute('SELECT id FROM generation_runs WHERE last_job_id=?', (jid,)).fetchone()[0]
+        mutations = [
+            ("UPDATE jobs SET cancelled=1 WHERE id=?", (jid,)),
+            ("UPDATE model_calls SET status='uncertain' WHERE run_id=?", (rid,)),
+            ("UPDATE model_calls SET status='failed' WHERE run_id=?", (rid,)),
+            ("UPDATE generation_runs SET status='rejected' WHERE id=?", (rid,)),
+            ("UPDATE variants SET system_prompt='changed' WHERE id=?", (self.vid,)),
+            ("UPDATE variants SET status='pending' WHERE id=?", (self.vid,)),
+            ("UPDATE premises SET text='changed' WHERE id=?", (self.pid,)),
+            ("UPDATE generation_runs SET snapshot='{}' WHERE id=?", (rid,)),
+        ]
+        snapshot = self.remote.data
+        for sql, params in mutations:
+            with self.subTest(sql=sql):
+                self.store.restore(snapshot)
+                with db.connect() as c:
+                    c.execute(sql, params)
+                with patch.object(llm, 'start_job') as start:
+                    schedules.tick()
+                    start.assert_not_called()
+
+    def test_saturated_background_pool_defers_automatic_resume(self):
+        jid = self.interrupted_after_checkpoint()
+        with patch.object(llm, 'start_job', side_effect=runtime.Busy('synthetic capacity')):
+            self.assertEqual(control.resume_interrupted(), [])
+        with db.connect() as c:
+            self.assertEqual(c.execute('SELECT status FROM jobs WHERE id=?', (jid,)).fetchone()[0], 'interrupted')
 
     def cleanup_boundary(self, *, failed):
         cloud_entered,cloud_release=threading.Event(),threading.Event()
@@ -222,6 +314,10 @@ class Supply(unittest.TestCase):
             jid=schedules.run_window(wid)[0]
             try:
                 self.assertTrue(entered.wait(1))
+                control.recover()
+                with db.connect() as c:
+                    self.assertEqual(c.execute('SELECT status FROM jobs WHERE id=?', (jid,)).fetchone()[0], 'running')
+                    self.assertEqual(c.execute("SELECT COUNT(*) FROM model_calls WHERE job_id=? AND status='uncertain'", (jid,)).fetchone()[0], 0)
                 self.assertEqual(schedules.run_window(wid),[])
                 with self.assertRaises(llm.JobRunning):llm.start_job(self.vid,[self.pid])
             finally:release.set();self.wait(jid)

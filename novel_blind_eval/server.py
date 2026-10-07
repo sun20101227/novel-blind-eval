@@ -23,7 +23,7 @@ from .runtime import BoundedHTTPServer, Busy
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+PAGES = {"/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
@@ -136,11 +136,15 @@ class Handler(BaseHTTPRequestHandler):
             self._pending_response = lambda: self.send_json(obj, status, extra_headers)
             return
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self._response_status = status
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header('X-App-Revision', ASSET_REVISION)
+        if status >= 400:
+            self.close_connection = True
+            self.send_header('Connection', 'close')
         for k, v in (extra_headers or []):
             self.send_header(k, v)
         self.end_headers()
@@ -203,6 +207,7 @@ class Handler(BaseHTTPRequestHandler):
                 block = self.rfile.read1(min(65536, n - len(raw)))
                 need(block, "请求内容不完整", 400)
                 raw.extend(block)
+                self._body_bytes_read += len(block)
         except TimeoutError:
             self.close_connection = True
             raise ApiError(408, "请求读取超时，请重试") from None
@@ -253,17 +258,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.token_admin() or bool(self._user and self._user["role"] == "admin")
 
     def can_manage_roles(self, c):
-        """Only the exact, enabled ``admin`` account session may change roles."""
+        """Only the pinned bootstrap account's active session may change roles."""
         if getattr(self, '_user_api', False) or self.token_admin() or not self._user:
             return False
         if isinstance(self._user, dict) and self._user.get('maintenance'):
             return False
-        current = c.execute("SELECT id,username,role,disabled,must_change_password FROM users WHERE id=?",
+        current = c.execute("SELECT id,participant_id,username,role,disabled,must_change_password FROM users WHERE id=?",
                             (self._user['id'],)).fetchone()
         active_session = c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?",
                                    (auth.digest(self.read_session_token()), self._user['id'], time.time())).fetchone()
-        return bool(active_session and current and current['username'] == 'admin' and current['role'] == 'admin'
-                    and not current['disabled'] and not current['must_change_password'])
+        return bool(active_session and current and auth.is_primary_admin(c, current)
+                    and not current['must_change_password'])
 
     def is_super_admin(self, c):
         # Business reads in Drive mode contain no active sessions: the host
@@ -331,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                         need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
                     user = self._user or maintenance.session(token, identity=c)
-                    info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
+                    info = maintenance.public(user) if user and not self._user else auth.user_info(user, c) if user else None
                     out = dict(user=info, csrf=user['csrf'] if user else '',
                                storage_ready=cloud.store.ready())
                 else:
@@ -370,6 +375,8 @@ class Handler(BaseHTTPRequestHandler):
         self._collect_response = True
         self._pending_response = None
         self._body = {}
+        self._body_bytes_read = 0
+        self._response_status = 0
         self._rate_result = None
         self.connection.settimeout(15)
         try:
@@ -379,8 +386,42 @@ class Handler(BaseHTTPRequestHandler):
         if self._pending_response:
             try:
                 self._pending_response()
+                self.discard_rejected_body()
             except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
                 self.close_connection = True
+
+    def discard_rejected_body(self):
+        """Keep a late small body from resetting an already sent rejection.
+
+        Authentication stays before body parsing. Cleanup happens after the
+        response and outside database locks, bounded by both bytes and time.
+        """
+        if self._response_status < 400 or self.headers.get('Transfer-Encoding'):
+            return
+        lengths = self.headers.get_all('Content-Length') or []
+        if len(lengths) != 1:
+            return
+        try:
+            remaining = min(65536, int(lengths[0]) - self._body_bytes_read)
+        except ValueError:
+            return
+        if remaining <= 0:
+            return
+        self.close_connection = True
+        deadline = time.monotonic() + .1
+        try:
+            self.wfile.flush()
+            while remaining > 0:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                block = self.rfile.read1(min(8192, remaining))
+                if not block:
+                    break
+                remaining -= len(block)
+        except (OSError, TimeoutError):
+            pass  # The rejection has already been sent; never retry the action.
 
     def _dispatch(self, method):
         from . import cloud, drive, system, experiments, automation, maintenance, accounts
@@ -606,7 +647,7 @@ class Handler(BaseHTTPRequestHandler):
                             need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()),
                                  "邀请口令不正确", 403)
                     if method == "GET" and action == "me":
-                        out = {"user": auth.user_info(self._user) if self._user else None,
+                        out = {"user": auth.user_info(self._user, c) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
                     else:
                         need(method == "POST", "没有这个接口", 404)
@@ -620,8 +661,6 @@ class Handler(BaseHTTPRequestHandler):
                         need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
                     elif path != "/api/config":
                         need(self._user, "请先登录并验证邮箱", 401)
-                        if config.STORAGE_BACKEND == "drive" and not self.is_admin():
-                            need(config.PRIVATE, "管理员尚未设置邀请口令，暂不开放试用", 503)
                         need(self.has_access(), "需要读者口令", 403)
                     out = self.route(c, method, path, parse_qs(url.query))
             if isinstance(out, Deferred):
@@ -779,6 +818,12 @@ class Handler(BaseHTTPRequestHandler):
             ("POST", "human-ai"): self.api_human_ai,
             ("GET", "arena"): self.api_arena,
         }
+        if parts == ['long-context', 'next'] and method == 'POST':
+            from . import long_context_review
+            return long_context_review.next_pair(c, self.participant(c))
+        if parts == ['long-context', 'vote'] and method == 'POST':
+            from . import long_context_review
+            return long_context_review.vote(c, self.participant(c), self.body())
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
         if method == "POST" and parts == ["battle", "skip"]:
@@ -831,7 +876,7 @@ class Handler(BaseHTTPRequestHandler):
         # Keep the legacy response key for older reading pages, but there is
         # only one display identity: the authenticated account username.
         return dict(nickname=self._user['username'], username=self._user['username'], judged=n,
-                    needs_username=auth.user_info(self._user)['needs_username'])
+                    needs_username=auth.user_info(self._user, c)['needs_username'])
 
     def api_set_me(self, c, parts, q):
         self.participant(c)
@@ -1189,8 +1234,11 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body() if method in ("POST", "PUT") else {}
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if len(parts) == 4 and parts[1] == 'comparisons' and parts[3] == 'publish' and method == 'POST':
+                from . import long_context_review
+                return long_context_review.publish(c, parts[2])
             if parts == ['long-context', 'dashboard'] and method == 'GET':
-                return long_context_arena.dashboard(c)
+                return long_context_arena.dashboard(c, q.get("run_id", [None])[0])
             if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'dashboard' and method == 'GET':
                 return long_context_arena.dashboard(c, int(parts[2]))
             if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
@@ -1198,16 +1246,25 @@ class Handler(BaseHTTPRequestHandler):
                                                 scorer=self._user['username'] if self._user else 'admin-token')
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
-            if parts == ['long-context', 'runs'] and method == 'POST':
-                result = long_context_arena.create(c, b)
-                return Deferred(lambda: long_context_arena.run(result['id']))
+            if parts in (['long-context', 'runs'], ['long-context', 'comparisons']) and method == 'POST':
+                from . import blind_protocol
+                payload = dict(b, model_snapshot=blind_protocol.profile_snapshot(c, b['profile_id']) if b.get('profile_id') else blind_protocol.snapshot(llm.endpoint()))
+                if parts[-1] == 'comparisons':
+                    result = long_context_arena.create_comparison(c, payload)
+                    return result
+                result = long_context_arena.create(c, payload)
+                return Deferred(lambda: long_context_arena.start(result['id']))
             if len(parts) == 3 and parts[1] == 'runs':
                 run_id = int(parts[2])
                 if method == 'GET':
-                    return long_context_arena.get(run_id)
-            if len(parts) == 4 and parts[1] == 'runs' and parts[3] == 'retry' and method == 'POST':
-                run_id = int(parts[2]); long_context_arena.retry(c, run_id)
-                return Deferred(lambda: long_context_arena.run(run_id))
+                    return long_context_arena.dashboard(c, run_id)
+            if len(parts) == 4 and parts[1] == 'runs' and method == 'POST':
+                run_id = int(parts[2])
+                if parts[3] == 'pause':
+                    return long_context_arena.pause(c, run_id)
+                if parts[3] in ('retry', 'resume'):
+                    long_context_arena.retry(c, run_id, b.get('acknowledge_uncertain') is True)
+                    return Deferred(lambda: long_context_arena.start(run_id))
             raise ApiError(404, '长上下文研究接口不存在')
         from . import experiments
         if parts and parts[0] == "self-evolution":
@@ -1228,15 +1285,14 @@ class Handler(BaseHTTPRequestHandler):
                 return plot_logic.leaderboard(c, (q.get("candidate", [""])[0] or "").strip())
             if parts == ["plot-logic", "runs"] and method == "POST":
                 need(isinstance(b, dict), "剧情逻辑评测参数不正确")
-                forbidden = {"context", "source", "source_id", "source_hash", "hidden_prompt", "fragment"}
-                need(not forbidden & set(b), "剧情逻辑评测不接受来源文本或隐藏提示")
+                need(set(b) <= {"name", "request_key", "profile_id", "candidates"}, "剧情逻辑评测不接受来源文本或隐藏提示")
+                need(isinstance(b.get("candidates"), list) and 1 <= len(b["candidates"]) <= 30, "请选择候选")
+                need(all(isinstance(x, dict) and set(x) <= {"key", "name"} for x in b["candidates"]), "公共盲测不接受预写正文")
                 pid = self.participant(c)
                 key = str(b.get("request_key") or uuid.uuid4().hex)
                 need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
-                snapshot = b.get("model_snapshot") or blind_protocol.snapshot(llm.endpoint())
-                case = blind_protocol.choose(c, pid, key, snapshot)
-                created = plot_logic.create_public(c, dict(b, model_snapshot=snapshot), case)
-                return Deferred(lambda: plot_logic.run(created["id"]))
+                snapshot = blind_protocol.profile_snapshot(c, b['profile_id']) if b.get('profile_id') else blind_protocol.snapshot(llm.endpoint())
+                return Deferred(lambda: plot_logic.public_request(pid, key, b, snapshot))
             if len(parts) == 3 and parts[1] == "runs" and method == "GET":
                 return plot_logic.get(int(parts[2]), expose_context=False)
             if len(parts) == 6 and parts[1] == "runs" and parts[3] == "samples" and parts[5] == "score" and method == "POST":
@@ -1361,13 +1417,12 @@ class Handler(BaseHTTPRequestHandler):
             except DriveError as e:
                 raise ApiError(400, str(e)) from e
         if parts == ["users"] and method == "GET":
-            rows = db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
+            rows = db.rows(c.execute("SELECT id,participant_id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
             for row in rows:
-                row['is_primary_admin'] = (row['username'] == 'admin' and row['role'] == 'admin' and not row['disabled'])
+                row['is_primary_admin'] = auth.is_primary_admin(c, row)
+                row.pop('participant_id')
             return {"users": rows, "can_manage_roles": self.can_manage_roles(c),
-                    "is_primary_admin": bool(self._user and self._user['username'] == 'admin'
-                                              and self._user['role'] == 'admin'
-                                              and not self._user['disabled'])}
+                    "is_primary_admin": auth.is_primary_admin(c, self._user)}
         if len(parts) == 2 and parts[0] == "users" and method == "PUT":
             uid = to_int(parts[1])
             need(set(b) in ({'disabled'}, {'role'}), "账户字段不正确")
@@ -1376,7 +1431,7 @@ class Handler(BaseHTTPRequestHandler):
             if 'role' in b:
                 need(self.can_manage_roles(c), "只有主管理员登录会话可以修改角色", 403)
                 need(b['role'] in ('admin', 'reader'), "角色不正确")
-                need(target['username'] != 'admin', "主管理员账号不能修改")
+                need(not auth.is_primary_account(c, target), "主管理员账号不能修改")
                 if target['role'] == b['role']:
                     return {"ok": True, "changed": False}
                 if target['role'] == 'admin' and b['role'] != 'admin':
@@ -1390,8 +1445,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Re-read under the transaction so a revoked session cannot
                     # race authorization into a committed role change.
                     actor = c.execute("SELECT * FROM users WHERE id=?", (self._user['id'],)).fetchone()
-                    need(actor and actor['username'] == 'admin' and actor['role'] == 'admin'
-                         and not actor['disabled'] and not actor['must_change_password'],
+                    need(actor and auth.is_primary_admin(c, actor) and not actor['must_change_password'],
                          "主管理员会话已失效", 403)
                     current = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
                     need(current and current['role'] == target['role'], "账户状态已变化，请刷新后重试", 409)
@@ -1402,7 +1456,7 @@ class Handler(BaseHTTPRequestHandler):
                                current['role'], b['role'], 'sessions_revoked=1', db.now()))
                 return {"ok": True, "changed": True, "revoked_sessions": True}
             need(isinstance(b['disabled'], bool), "状态不正确")
-            need(target['username'] != 'admin', "主管理员账号不能停用")
+            need(not auth.is_primary_account(c, target), "主管理员账号不能停用")
             need(target['role'] != 'admin', "不能停用管理员")
             with db.tx(c):
                 c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b['disabled']), uid))
@@ -1457,6 +1511,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "status":
             need(b.get("status") in ("approved", "rejected", "pending"), "状态不对")
             with db.tx(c):
+                from . import evolution
+                need(b['status'] == 'rejected' or not evolution.revoked_variant(c, int(parts[1])), '已回滚写法不能通过通用管理接口重新启用', 403)
                 c.execute("UPDATE variants SET status=? WHERE id=? AND kind!='human'", (b["status"], int(parts[1])))
             return {"ok": True}
         if method == "PUT" and len(parts) == 2 and parts[0] == "variants":
@@ -1470,6 +1526,8 @@ class Handler(BaseHTTPRequestHandler):
                 fields["name"] = fields["name"] or "未命名"
             old = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
             need(old and old["kind"] != "human", "写法不存在或不能修改")
+            from . import evolution
+            need(not evolution.revoked_variant(c, old['id']), '已回滚写法不能通过通用管理接口修改', 403)
             if fields and (c.execute("SELECT 1 FROM texts WHERE variant_id=?", (old["id"],)).fetchone()
                            or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()
                            or c.execute("SELECT 1 FROM batch_variants WHERE variant_id=?", (old["id"],)).fetchone()):
@@ -1710,6 +1768,8 @@ def variant_fields(b):
 
 def insert_variant(c, fields, **extra):
     f = {**fields, **extra, "created_at": db.now()}
+    from . import evolution
+    need(not f.get('parent_id') or not evolution.revoked_variant(c, f['parent_id']), '不能从已回滚写法重新启用或复制生成策略', 403)
     if f.get('parent_id') and 'model_snapshot' not in f:
         parent = c.execute('SELECT model_profile_id,model_snapshot FROM variants WHERE id=?', (f['parent_id'],)).fetchone()
         if parent:
@@ -1775,6 +1835,8 @@ def serve():
     schedules.start()
     from . import automation
     automation.start_worker()
+    from . import evolution_worker
+    evolution_worker.start()
     from . import downloads
     downloads.start_worker()
     from .runtime import Monitor

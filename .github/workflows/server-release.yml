@@ -3,6 +3,12 @@ name: 发布 Linux 服务器版
 on:
   push:
     tags: ["server-v*"]
+  workflow_dispatch:
+    inputs:
+      existing_tag:
+        description: "重新验证并发布已有 server-vX.Y.Z 标签（不创建或移动标签）"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -11,33 +17,64 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: 校验发布标签名称
+        env:
+          REQUESTED_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.existing_tag || github.ref_name }}
+        shell: bash
+        run: |
+          if [[ ! "$REQUESTED_TAG" =~ ^server-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected an existing server-vX.Y.Z tag" >&2
+            exit 1
+          fi
+          printf 'RELEASE_TAG=%s\n' "$REQUESTED_TAG" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: refs/tags/${{ env.RELEASE_TAG }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 核对标签提交与版本元数据
+        shell: bash
+        run: |
+          git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"
+          release_sha="$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")"
+          test "$(git rev-parse HEAD)" = "$release_sha"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          version = json.loads(Path('.novel-blind-eval-release.json').read_text(encoding='utf-8'))['version']
+          if version != os.environ['RELEASE_TAG'].removeprefix('server-v'):
+              raise SystemExit('Release metadata version does not match the selected tag')
+          PY
+          printf 'RELEASE_SHA=%s\n' "$release_sha" >> "$GITHUB_ENV"
+          printf 'RELEASE_ARCHIVE=dist/novel-blind-eval-server-%s.tar.gz\n' "${RELEASE_TAG#server-}" >> "$GITHUB_ENV"
       - name: 运行测试
+        env:
+          # Local is the suite baseline; Drive fixtures explicitly select Drive.
+          STORAGE_BACKEND: local
         run: python -m unittest discover tests
       - name: 检查页面鉴权、密钥、轮询和编辑保护
         run: node --test tests/*.test.cjs
       - name: 打包 Linux 服务器版
-        run: python deploy/package-server.py --ref "${{ github.ref_name }}" --label "${{ github.ref_name }}"
+        run: python deploy/package-server.py --ref "refs/tags/$RELEASE_TAG" --label "$RELEASE_TAG"
       - name: 校验发布包并检查未授权启动
-        run: python deploy/verify-server.py dist/novel-blind-eval-server-*.tar.gz --sha "$GITHUB_SHA"
+        run: python deploy/verify-server.py "$RELEASE_ARCHIVE" --sha "$RELEASE_SHA"
       - name: 生成校验文件
-        run: cd dist && sha256sum novel-blind-eval-server-*.tar.gz > SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum -- "${RELEASE_ARCHIVE##*/}" > SHA256SUMS.txt
       - name: 发布 GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           notes="docs/releases/$RELEASE_TAG.md"
           if [ -f "$notes" ]; then
-            gh release create "$RELEASE_TAG" dist/novel-blind-eval-server-*.tar.gz dist/SHA256SUMS.txt \
+            gh release create "$RELEASE_TAG" "$RELEASE_ARCHIVE" dist/SHA256SUMS.txt \
               --verify-tag --latest --title "$RELEASE_TAG" --notes-file "$notes"
           else
-            gh release create "$RELEASE_TAG" dist/novel-blind-eval-server-*.tar.gz dist/SHA256SUMS.txt \
+            gh release create "$RELEASE_TAG" "$RELEASE_ARCHIVE" dist/SHA256SUMS.txt \
               --verify-tag --latest --title "$RELEASE_TAG" --generate-notes \
               --notes "Linux 服务器版。私有仓库资产需认证下载，部署方式见 docs/INSTALL.md。"
           fi

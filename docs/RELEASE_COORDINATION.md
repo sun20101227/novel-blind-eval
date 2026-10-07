@@ -4,8 +4,9 @@
 
 ## 当前版本
 
-- 数字最大远端标签：`server-v2.6.6`（09d77bb）。当前发布版本为 `2.6.6`。`server-v2.6.5` 标签保留但未生成 Release。
-- GitHub 当前 Latest 发布包：[`server-v2.6.6`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.6)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37502335382](https://github.com/sun20101227/novel-blind-eval/actions/runs/37502335382) 全部通过。
+- 数字最大远端标签：`server-v2.6.7`，发布提交 `fe52425d59b7d3a078fe59e85184c4bf8906bbd1`。当前发布版本为 `2.6.7`。`server-v2.6.5` 标签保留但未生成 Release。
+- GitHub 当前 Latest 发布包：[`server-v2.6.7`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.7)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37567021841](https://github.com/sun20101227/novel-blind-eval/actions/runs/37567021841) 全部通过。首次运行因测试默认存储环境失败；工作流修复后重新检出并验证原标签，没有移动标签。
+- 2.6.7 固定功能候选 `f22f931`：Python 569 项（568 通过、1 项 Windows 跳过）、Node 81/81、演进门禁、归档与无凭据启动通过；正式发布 Linux 全量、页面、归档与启动校验通过。番茄仅榜单元数据发现，无正文自动下载；新候选真人长篇复测自动关联尚未完成，详见发布说明。
 - 2.6.5 发布前本地验证：Python 377 项通过、1 项 Windows 符号链接用例跳过；Node 60 项通过；语法检查和 diff-check 通过。
 - `server-v2.6.1` 的发布任务失败，未生成 Release；保留原标签，不移动、不删除。
 - 注意：`server-v2.5.003` 是在 2.6.0 之后误编的号，已被 2.6.1 包含。不要再以 2.5.x 为基准计算版本。
@@ -14,6 +15,10 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/release-2.6.7 | 集成候选：公共人工 AI 与隐藏提炼、七策略多章比较与普通读者逐章盲评、training/evaluation 用途冻结、连续演进及三项 P0 修复、账号权限与共享书库、下载恢复与番茄仅元数据发现；修复早拒绝请求晚到正文导致 Win10053。详情见 INTEGRATION_ACCEPTANCE.md | 代码已冻结，最终 Python/Node/门禁/归档与启动校验运行中；各分支和旧 SHA 专项不替代本候选全量。无真实付费模型质量或生产吞吐结论；未改版本/标签/Release，未推 main | Codex 集成 |
+| codex/evolution-safety-fixes | 49dbdaa 后续三 P0：全局留出与长篇 training 来源交叉排除、提议发送前重查；回滚核验覆盖模型并发槽位等待；通用状态/编辑/复制及生成方案不可重新启用已回滚写法；公共盲测 target 优先归因。仅 cherry-pick 安全提交，不重复合依赖基线 d9c9498（49dbdaa + 29fd821）；不含未完成候选真人复测关联 | 原样运行安全负责人 2bbbbf1 脚本 3/3：HTTP 403、回滚后模型调用 0、留出训练记录/提议泄漏 0；定向回归与精确命令见 docs/CONTINUOUS_EVOLUTION_SECURITY_FIX.md；无真实模型/Drive；未改版本/标签/Release，未推 main | Codex |
+| codex/continuous-evolution | 默认关闭的有界连续候选调度、持久调用预算与断点复用；接入冻结 training 长篇逐章读者反馈，evaluation 与旧无 split 只留独立证据；显式映射标准/公共人工 AI 开发反馈；classic 配置实际执行、分层模型比较、复用主管理员正式发布与回滚停用。依赖账号 schema 02bdd51（已在分支），长篇来源契约 989f4c1/662dac3（由集成合入）；不修改其 schema 或通用路由 | Python 定向 101/101：连续 11、反馈契约 3、正式发布 2、HTTP 权限 9、迁移 6、自动导入 17、自动生成 23、Drive 30；Node 76/76；语法与 diff-check 通过。慢模拟模型期间 3 客户端/24 HTTP 请求 p95 27.07ms。无真实模型调用；完整门禁、打包和合并后全量交集成验证；候选真人长篇复测仍待建立关联。未改版本/标签/Release，未推 main | Codex |
+| codex/auto-resume-scheduler | 重启后自动检查并续跑已授权写作与自动导入任务；复用已确认模型输出和步骤，未知结果需明确确认；worker 单飞、保留取消和配置变更保护、避免恢复与请求接纳锁反转；不包含 evolution schema/路由改动 | 自动导入 17/17（真实 worker 两轮链路，模拟模型/Drive）、自动生成 23/23、云端 30/30；Node 64/64；Python/JS 语法与 diff-check 通过；无真实模型调用，未验证生产吞吐；未改版本、标签或 Release | Codex |
 | codex/download-recovery-ops | 发布前文案最小修复：清除设置页/下载说明“不会进入读者池”的旧表述，明确合格 TXT 共享只读、上传者与来源审计仅管理员可见；README 明确番茄无正文下载后端，外部 JSON 完整链路及追更仅适用于已支持书源；无功能代码变更 | README、下载/发现/番茄及用户上传说明、设置页文案交叉复核；现有 Node 发现设置/下载交接 4 项通过；diff-check 通过；未改版本/标签/Release | Codex |
 | codex/download-recovery-ops | 第三批：新增 fanqie-public-rank-v1 原生公开榜单适配器、设置页选择与仅发现响应；真实官网 GET 200 / code=0 的 10 条元数据捕获与解析回归，不解码字体混淆，固定第一页/无凭据/受控代理。番茄路径不排队、不下载、不入库；保留外部授权来源完整下载链路。文档列明固定 So Novel 无番茄规则、恢复包正文协议未实测及所缺授权后端 | Python 采集器/下载/发现/公共池/番茄 41 项及 62 子测试通过；Node 10 项通过；Python 编译、JS 语法、diff-check 通过。真实探测仅官方榜单元数据；本地 HTTP 及模拟 Drive/Java/模型验证，无正文下载、付费调用、部署、版本/标签/Release 改动 | Codex |
 | codex/download-recovery-ops | 第二批：发现调度加入暂停/排空、并发租约和配置变更核对；失败/取消/未确认任务不被定时重放；健康检查不请求外网并区分配置与实源验收，错误类别脱敏，轮询不覆盖未保存输入；新增来源证据、配置和既有救援运维指南。当前仍为外部 JSON 发现协议，未声称已支持番茄原生热榜 | Python 采集器/下载/发现运维/公共池 36 项及 51 个子测试通过；Node 9 项通过；编译、JS 语法和 diff-check 通过。真实本地 HTTP 配合合成来源、Java产物、Drive与模型；未进行真实小说下载、付费调用或服务器部署 | Codex |
@@ -58,6 +63,7 @@
 | codex/human-ai-protocol-fix | `/api/human-ai` 强制公共书库随机盲测；拒绝用户正文及来源字段，Drive 仅筛选读者上传，来源元数据仅留服务端审计；前端移除粘贴入口并脱敏盲测说明 | Python `test_human_ai.py` 4/4、`test_cloud.py` 30/30；Node `human-ai-arena.test.cjs` 6/6；py_compile 与 `git diff --check` 通过；模拟 Drive/模型，未写生产数据 | Codex |
 | codex/plot-logic-leaderboard | 新增公共书库随机盲测协议、服务端隐藏提示提炼与模型快照审计；新增剧情与逻辑榜单及管理员 API，四项 0–5 逻辑评分，公开读取去除来源和内部提示 | plot_logic 模块 smoke 通过；Python 全量语法检查、git diff --check 通过；旧人工 AI 测试仍发送已禁止的用户正文，按新协议返回 400，需总控合并后更新测试夹具 | Codex |
 | codex/long-context-arena | 长篇生成擂台研究版：固定模型快照、三种有界上下文压缩策略、多轮续写、逐轮上下文/提示/结果快照，失败后从已保存轮次恢复；与公开擂台分离 | 长上下文专项 2 通过；Node 全量待总控合并后验证；diff-check 通过；未改版本/Release/main | Codex |
+| codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
 
 
 ## 已合并功能记录
@@ -80,6 +86,7 @@
 | 2.6.4 | a000185 | codex/web-loading-performance、codex/novel-blind-eval-cloud-ui、codex/high-load-runtime、codex/recovery-diagnostics；跨页登录、故障账户、加载优化、有界运行时、救援与恢复日志 | 2026-10-06 |
 | 2.6.5 | 4de587e | 已推送标签但 Linux 发布流水线两次因自动生成清理竞态失败，未生成 GitHub Release；标签保留不移动 | 2026-10-07 |
 | 2.6.6 | 7aaa873 | 自动生成清理竞态修复；等待 Drive 与后台池全部释放后再重连；Linux 归档、无凭据启动校验、校验文件和 GitHub Release 全部通过 | 2026-10-07 |
+| 2.6.7 | fe52425 | 总控合并 codex/release-2.6.7：账号稳定身份与邀请设置、公共书库与盲测、七策略长篇逐章盲评、持续演进与三项安全修复、自动恢复、发现运维与番茄仅榜单、HTTP 早拒绝连接修复；原标签经修复后的工作流完整验证并发布，服务器包 SHA256 为 4b269a9c90ea9b32ed8b24e7a23f195f77d699896cf7319c69880e833c93e3a8 | 2026-10-07 |
 
 
 ## 2.6.4 功能交付记录

@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import test_auth
 import test_cloud
-from novel_blind_eval import accounts, admin_keys, auth, automation, config, db, integrations, llm, server
+from novel_blind_eval import accounts, admin_keys, auth, automation, config, db, evolution, evolution_runtime, integrations, llm, server
 
 
 class AuthIntegrationRegression(unittest.TestCase):
@@ -115,12 +115,15 @@ class AuthIntegrationRegression(unittest.TestCase):
                    (test_auth.Client(self.base), {'X-API-Key': key}, 403),
                    (test_auth.Client(self.base), {'Authorization': 'Bearer ' + automation.rotate_token()}, 401)]
         paths = [self.publish_path, f'/api/admin/evolution/candidates/{self.candidate_id}/approve',
-                 '/api/admin/evolution/releases/1/rollback']
+                 '/api/admin/evolution/releases/1/rollback', '/api/admin/evolution/datasets/holdout',
+                 '/api/admin/evolution/runs/1/retry']
         for client, headers, expected in clients:
             for path in paths:
                 with self.subTest(path=path, headers=tuple(headers)):
                     status, result = client.call('POST', path, {}, headers)
                     self.assertEqual(status, expected, result)
+            status, result = client.call('PUT', '/api/admin/evolution/continuous', {'enabled': True}, headers)
+            self.assertEqual(status, expected, result)
         self.assertEqual(before, self.business_state())
 
     def test_evolution_reads_require_an_admin(self):
@@ -136,6 +139,27 @@ class AuthIntegrationRegression(unittest.TestCase):
         self.assertEqual(self.operator.call('GET', '/api/admin/evolution/datasets')[0], 200)
 
     def test_primary_session_can_publish_once_but_csrf_and_revocation_are_enforced(self):
+        # Approved legacy rows without evaluation evidence can no longer publish.
+        self.assertEqual(self.primary.call('POST', self.publish_path, {})[0], 400)
+        with db.connect() as c:
+            base = c.execute("INSERT INTO variants(kind,name,status,system_prompt) VALUES('prompt','base','approved','BASE')").lastrowid
+            c.execute('UPDATE evolution_candidates SET parent_variant_id=?,status=? WHERE id=?',(base,'draft',self.candidate_id))
+            pid = c.execute("INSERT INTO premises(text,source) VALUES('synthetic holdout','independent-fixture-book')").lastrowid
+            ds = evolution.create_holdout(c,self.users['admin'],{'premise_ids':[pid]})['dataset']['id']
+            evolution.approve_dataset(c,self.users['admin'],ds)
+            with patch.object(llm,'endpoint',return_value={'base_url':'http://localhost:1','model':'synthetic'}):
+                rid = evolution.start_evaluation(c,self.users['admin'],self.candidate_id,{'holdout_dataset_id':ds})
+        def reply(messages, **kwargs):
+            if '对两篇匿名小说' in messages[0]['content']:
+                pair = json.loads(messages[1]['content'])
+                return json.dumps({s:{d:4 if pair[s].startswith('候选') else 2 for d in evolution_runtime.DIMENSIONS} for s in ('A','B')})
+            return ('基础' if messages[0]['content']=='BASE' else '候选')*100
+        endpoint = patch.object(llm,'endpoint',return_value={'base_url':'http://localhost:1','model':'synthetic'})
+        endpoint.start(); self.addCleanup(endpoint.stop)
+        with patch.object(llm,'chat',side_effect=reply):
+            self.assertTrue(evolution_runtime.process(rid))
+        with db.connect() as c:
+            evolution.approve(c,self.users['admin'],self.candidate_id)
         before = self.business_state()
         for headers in ({'X-CSRF-Token': ''}, {'Origin': 'https://other.example'}):
             self.assertEqual(self.primary.call('POST', self.publish_path, {}, headers)[0], 403)

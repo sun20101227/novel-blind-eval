@@ -7,13 +7,20 @@ import hashlib
 import json
 import re
 import time
+from contextlib import nullcontext
 
-from . import db, llm, textutil
+from . import config, db, llm, textutil
+from .generation_control import Paused
 
 MAX_CASES = 50
 MAX_CALLS = 100
 MAX_CONCURRENCY = 2
 MIN_APPROVAL_CASES = 1
+
+
+class Revoked(Paused):
+    """A revoked baseline needs a new approved configuration, not auto retry."""
+    pass
 
 
 def _clip(value, limit):
@@ -93,63 +100,66 @@ def dataset(c, dataset_id):
         "SELECT * FROM evolution_cases WHERE dataset_id=? ORDER BY id", (dataset_id,)).fetchall())}
 
 
-def dataset_from_feedback(c, user, body):
-    name = _clip(body.get("name"), 80) or "读者反馈评测集"
-    description = _clip(body.get("description"), 300)
-    try:
-        maximum = max(1, min(MAX_CASES, int(body.get("max_cases") or 20)))
-    except (TypeError, ValueError):
-        raise ValueError("max_cases 不正确") from None
-    include_comments = bool(body.get("include_comments", True))
-    # A holdout split, internal sample, human-AI sample, and archived text are
-    # never eligible. The query uses actual judged AI text only.
-    rows = c.execute(
-        "SELECT t.id text_id,t.premise_id,t.content,t.source_note,j.id judgment_id,j.comment,j.tags "
-        "FROM judgments j JOIN texts t ON t.id=j.text_id JOIN variants v ON v.id=t.variant_id "
-        "LEFT JOIN premises p ON p.id=t.premise_id "
-        "WHERE j.fast=0 AND t.archived=0 AND COALESCE(v.internal,0)=0 AND v.kind='prompt' "
-        "AND COALESCE(p.mode,'standard')='standard' AND COALESCE(j.split,'')!='holdout' "
-        "ORDER BY j.id DESC LIMIT ?", (maximum * 4,)).fetchall()
-    selected = []
-    seen = set()
-    for r in rows:
-        input_text = _clip(r["source_note"] or "", 1200)
-        if not input_text:
-            premise = c.execute("SELECT text FROM premises WHERE id=?", (r["premise_id"],)).fetchone()
-            input_text = _clip(premise[0] if premise else "", 1200)
-        if not input_text:
-            continue
-        notes = _clip(r["comment"] if include_comments else "", 1000)
-        digest = _case_hash(r["text_id"], r["judgment_id"], input_text, notes)
-        if digest in seen:
-            continue
-        seen.add(digest)
-        selected.append((r, input_text, notes, digest))
-        if len(selected) >= maximum:
-            break
-    need = len(selected)
+def dataset_from_feedback(c, user, body, *, preview=False, commit=True):
+    from . import evolution_feedback, models
+    maximum = max(1, min(MAX_CASES, int(body.get('max_cases') or 20)))
+    selected = evolution_feedback.collect(c, maximum)
+    if preview:
+        return selected
     uid, _ = _actor(user)
-    # Dataset approval is an explicit human action, separate from collecting cases.
-    status = "draft"
     now = db.now()
-    with db.tx(c):
-        did = c.execute("INSERT INTO evolution_datasets(name,description,source,status,created_by,created_at,updated_at) "
-                        "VALUES(?,?,?,?,?,?,?)", (name, description, "feedback", status, uid, now, now)).lastrowid
-        c.executemany("INSERT INTO evolution_cases(dataset_id,premise_id,text_id,judgment_id,input_text,target_notes,tags,source_hash,created_at) "
-                      "VALUES(?,?,?,?,?,?,?,?,?)", ((did, r["premise_id"], r["text_id"], r["judgment_id"], text, notes,
-                                                      r["tags"] or "[]", digest, now) for r, text, notes, digest in selected))
-        _audit(c, user, "dataset.create_from_feedback", details=f"dataset={did};cases={need}")
+    with (db.tx(c) if commit else nullcontext()):
+        did = c.execute("INSERT INTO evolution_datasets(name,description,source,status,created_by,created_at,updated_at) VALUES(?,?,'feedback','draft',?,?,?)",
+                        (_clip(body.get('name'), 80) or '开发集人类反馈', _clip(body.get('description'), 300), uid, now, now)).lastrowid
+        for r in selected:
+            provenance = r['provenance']
+            tags = dict(stratum=provenance.get('stratum', provenance['source_kind']), provenance=provenance)
+            c.execute('INSERT INTO evolution_cases(dataset_id,premise_id,text_id,judgment_id,input_text,target_notes,tags,source_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+                      (did, r['premise_id'], r['text_id'], r['judgment_id'], r['input_text'], r['target_notes'], models.encode(tags), r['source_hash'], now))
+        _audit(c, user, 'dataset.create_from_feedback', details=f'dataset={did};cases={len(selected)}')
     return dataset(c, did)
 
 
-def approve_dataset(c, user, dataset_id):
+def holdout_books(c):
+    from . import experiments
+    return {experiments.book_key(r[0]) for r in c.execute("SELECT p.source FROM evolution_cases e JOIN evolution_datasets d ON d.id=e.dataset_id JOIN premises p ON p.id=e.premise_id WHERE d.source='holdout'")}
+
+
+def create_holdout(c, user, body):
+    """Seal unused public premises by book, never build holdout from feedback."""
+    from . import experiments
+    ids = body.get('premise_ids')
+    if not isinstance(ids, list) or not 1 <= len(ids) <= MAX_CASES or any(type(x) is not int for x in ids) or len(set(ids)) != len(ids):
+        raise ValueError('请选择 1–50 个不同的公共留出情境')
+    used = {r[0] for r in c.execute('SELECT DISTINCT book FROM book_usage')}
+    used |= {experiments.book_key(r[0]) for r in c.execute("SELECT DISTINCT p.source FROM premises p JOIN texts t ON t.premise_id=p.id WHERE EXISTS(SELECT 1 FROM judgments j WHERE j.text_id=t.id) OR EXISTS(SELECT 1 FROM battles b WHERE b.text_a=t.id OR b.text_b=t.id) OR EXISTS(SELECT 1 FROM issues i WHERE i.text_a=t.id OR i.text_b=t.id)")}
+    used |= {experiments.book_key(r[0]) for r in c.execute("SELECT p.source FROM evolution_cases e JOIN evolution_datasets d ON d.id=e.dataset_id JOIN premises p ON p.id=e.premise_id WHERE d.source!='holdout'")}
+    cases = []
+    for pid in ids:
+        p = c.execute("SELECT * FROM premises WHERE id=? AND active=1 AND COALESCE(mode,'standard')='standard'", (pid,)).fetchone()
+        if not p or not experiments.book_key(p['source']) or experiments.book_key(p['source']) in used:
+            raise ValueError('留出情境必须来自未发给读者、未用于学习的独立书籍')
+        cases.append(dict(p))
+    uid, _ = _actor(user)
+    with db.tx(c):
+        did = c.execute("INSERT INTO evolution_datasets(name,source,status,created_by,created_at,updated_at) VALUES(?,'holdout','draft',?,?,?)", (_clip(body.get('name'), 80) or '隔离留出集', uid, db.now(), db.now())).lastrowid
+        for p in cases:
+            task = llm.task_message(p)
+            c.execute("INSERT OR IGNORE INTO book_usage(book,purpose,created_at) VALUES(?,'holdout',?)", (experiments.book_key(p['source']), db.now()))
+            c.execute('INSERT INTO evolution_cases(dataset_id,premise_id,input_text,tags,source_hash,created_at) VALUES(?,?,?,?,?,?)',
+                      (did, p['id'], task, json.dumps({'stratum': str(p['genre']) + ':' + ('long' if p['target_chars'] > 2000 else 'short')}), hashlib.sha256(task.encode()).hexdigest(), db.now()))
+        _audit(c, user, 'dataset.seal_holdout', details=f'dataset={did};cases={len(cases)}')
+    return dataset(c, did)
+
+
+def approve_dataset(c, user, dataset_id, *, commit=True):
     row = c.execute("SELECT * FROM evolution_datasets WHERE id=?", (dataset_id,)).fetchone()
     if not row:
         raise ValueError("评测集不存在")
     count = c.execute("SELECT COUNT(*) FROM evolution_cases WHERE dataset_id=?", (dataset_id,)).fetchone()[0]
     if not count:
         raise ValueError("评测集没有案例")
-    with db.tx(c):
+    with (db.tx(c) if commit else nullcontext()):
         c.execute("UPDATE evolution_datasets SET status='approved',updated_at=? WHERE id=?", (db.now(), dataset_id))
         _audit(c, user, "dataset.approve", details=f"dataset={dataset_id};cases={count}")
     return dataset(c, dataset_id)
@@ -164,13 +174,13 @@ def candidates(c):
     return {"candidates": out}
 
 
-def create_candidate(c, user, body):
+def create_candidate(c, user, body, *, commit=True):
     try:
         dataset_id = int(body.get("dataset_id"))
     except (TypeError, ValueError):
         raise ValueError("请指定评测集") from None
     ds = c.execute("SELECT * FROM evolution_datasets WHERE id=?", (dataset_id,)).fetchone()
-    if not ds or ds["status"] != "approved":
+    if not ds or ds["status"] != "approved" or ds['source'] == 'holdout':
         raise ValueError("评测集尚未批准或不存在")
     parent = None
     parent_id = body.get("parent_variant_id")
@@ -182,9 +192,16 @@ def create_candidate(c, user, body):
         if not parent:
             raise ValueError("父写法不存在")
     strategy = _strategy(body.get("strategy"), parent)
+    from . import models
+    from .server import variant_fields
+    # Freeze inherited executable steps now, not from a mutable parent at publish.
+    strategy = {**models.strategy_body(parent or {}), **strategy}
+    strategy.update(variant_fields(strategy))
+    for key in ('pre_steps', 'post_steps'):
+        strategy[key] = _json(strategy[key], [])
     uid, _ = _actor(user)
     now = db.now()
-    with db.tx(c):
+    with (db.tx(c) if commit else nullcontext()):
         cid = c.execute("INSERT INTO evolution_candidates(dataset_id,parent_variant_id,name,strategy_json,status,created_by,created_at,updated_at) "
                         "VALUES(?,?,?,?,?,?,?,?)", (dataset_id, parent_id or None, strategy["name"],
                                                      json.dumps(strategy, ensure_ascii=False), "draft", uid, now, now)).lastrowid
@@ -206,10 +223,34 @@ def _active_run(c):
     return c.execute("SELECT id FROM evolution_runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
 
 
-def start_evaluation(c, user, candidate_id, body):
+def revoked_variant(c, variant_id):
+    return bool(c.execute("SELECT 1 FROM evolution_releases WHERE variant_id=? AND status='rolled_back'", (variant_id,)).fetchone())
+
+
+def require_live_candidate(c, candidate_id, baseline_id):
+    candidate_row = c.execute('SELECT status FROM evolution_candidates WHERE id=?', (candidate_id,)).fetchone()
+    baseline = c.execute('SELECT status FROM variants WHERE id=?', (baseline_id,)).fetchone()
+    if (not candidate_row or candidate_row['status'] == 'rolled_back' or not baseline
+            or baseline['status'] != 'approved' or revoked_variant(c, baseline_id)):
+        raise Revoked('候选或基础写法已停用/回滚，禁止继续模型调用')
+
+
+def frozen_variant(value):
+    from . import models, generation_control
+    out = {**value, **models.strategy_body(value)}
+    if out['workflow'] != 'classic':
+        raise ValueError('离线比较只支持受限 classic 策略配置')
+    out['_wire_identity'] = generation_control.models_identity(llm.endpoint(out))
+    out['_banned'] = value.get('_banned', textutil.load_banned(config.BANNED_WORDS_FILE))
+    return out
+
+
+def start_evaluation(c, user, candidate_id, body, *, commit=True):
     cand = c.execute("SELECT * FROM evolution_candidates WHERE id=?", (candidate_id,)).fetchone()
     if not cand:
         raise ValueError("候选不存在")
+    if cand['status'] in ('published', 'rolled_back'):
+        raise ValueError('已发布或已回滚的候选不能重新评测')
     ds = c.execute("SELECT * FROM evolution_datasets WHERE id=?", (cand["dataset_id"],)).fetchone()
     if not ds or ds["status"] != "approved":
         raise ValueError("评测集尚未批准")
@@ -223,14 +264,39 @@ def start_evaluation(c, user, candidate_id, body):
         raise ValueError("评测上限不正确") from None
     if not 1 <= max_cases <= MAX_CASES or not 1 <= max_calls <= MAX_CALLS or not 1 <= concurrency <= MAX_CONCURRENCY:
         raise ValueError(f"评测上限为 {MAX_CASES} 案例、{MAX_CALLS} 次调用、并发 {MAX_CONCURRENCY}")
-    cases = c.execute("SELECT id FROM evolution_cases WHERE dataset_id=? ORDER BY id LIMIT ?", (ds["id"], max_cases)).fetchall()
+    evaluation_id = int(body.get('holdout_dataset_id') or ds['id'])
+    evaluation = c.execute('SELECT * FROM evolution_datasets WHERE id=?', (evaluation_id,)).fetchone()
+    if not evaluation or evaluation['status'] != 'approved':
+        raise ValueError('评测集尚未批准')
+    cases = [dict(r) for r in c.execute("SELECT * FROM evolution_cases WHERE dataset_id=? ORDER BY id LIMIT ?", (evaluation_id, max_cases))]
     if not cases:
         raise ValueError("评测集没有可用案例")
+    parent = db.row(c.execute("SELECT * FROM variants WHERE id=? AND status='approved' AND kind='prompt'", (cand['parent_variant_id'],)).fetchone())
+    if not parent:
+        raise ValueError('比较需要已批准的基础写法')
+    strategy = _json(cand['strategy_json'], {})
+    from . import models
+    limits = dict(tokens=int(body.get('max_tokens', 500000)), output_tokens=int(body.get('output_tokens', 2000)),
+                  daily_calls=int(body.get('daily_calls', 100)), min_delta=float(body.get('min_delta', .01)))
+    if not (1000 <= limits['tokens'] <= 2000000 and 100 <= limits['output_tokens'] <= 4000 and 1 <= limits['daily_calls'] <= 1000 and 0 < limits['min_delta'] <= 1):
+        raise ValueError('预算或比较门槛不正确')
+    for case in cases:
+        tags = _json(case['tags'], {})
+        case['stratum'] = tags.get('stratum', 'unspecified') if isinstance(tags, dict) else 'unspecified'
+        if evaluation['source'] == 'holdout':
+            premise = c.execute('SELECT * FROM premises WHERE id=?', (case['premise_id'],)).fetchone()
+            if not premise or llm.task_message(dict(premise)) != case['input_text']:
+                raise ValueError('封存留出情境已改变，请重新建立评测集')
+            case['premise'] = dict(premise)
+    checkpoint = dict(schema='paired-eval-v1', baseline=frozen_variant(parent), variant=frozen_variant({**parent, **strategy}),
+                      judge=frozen_variant(parent), cases=cases, limits=limits, isolated_holdout=evaluation['source']=='holdout' and evaluation_id != ds['id'],
+                      strategy_hash=hashlib.sha256(cand['strategy_json'].encode()).hexdigest(), loop=bool(body.get('_loop')))
     uid, _ = _actor(user)
     now = db.now()
-    with db.tx(c):
+    with (db.tx(c) if commit else nullcontext()):
         run_id = c.execute("INSERT INTO evolution_runs(candidate_id,dataset_id,status,requested_by,max_cases,max_calls,concurrency,created_at) "
-                           "VALUES(?,?,?,?,?,?,?,?)", (candidate_id, ds["id"], "queued", uid, len(cases), max_calls, concurrency, now)).lastrowid
+                           "VALUES(?,?,?,?,?,?,?,?)", (candidate_id, evaluation_id, "queued", uid, len(cases), max_calls, concurrency, now)).lastrowid
+        c.execute('UPDATE evolution_runs SET checkpoint=? WHERE id=?', (models.encode(checkpoint), run_id))
         c.executemany("INSERT INTO evolution_results(run_id,case_id,created_at) VALUES(?,?,?)", ((run_id, x["id"], now) for x in cases))
         old = cand["status"]
         c.execute("UPDATE evolution_candidates SET status='evaluating',updated_at=? WHERE id=?", (now, candidate_id))
@@ -248,49 +314,10 @@ def _messages(strategy, input_text):
 
 
 def run(c, run_id):
-    """Execute a fixed snapshot. The caller runs this after releasing request DB locks."""
-    with db.write(), db.connect() as target:
-        run_row = target.execute("SELECT * FROM evolution_runs WHERE id=?", (run_id,)).fetchone()
-        if not run_row or run_row["status"] not in ("queued", "running"):
-            return {"run": db.row(run_row)} if run_row else {"error": "运行不存在"}
-        cand = target.execute("SELECT * FROM evolution_candidates WHERE id=?", (run_row["candidate_id"],)).fetchone()
-        cases = target.execute("SELECT r.id result_id,c.* FROM evolution_results r JOIN evolution_cases c ON c.id=r.case_id "
-                               "WHERE r.run_id=? ORDER BY r.id", (run_id,)).fetchall()
-        strategy = _json(cand["strategy_json"], {})
-        parent = db.row(target.execute("SELECT * FROM variants WHERE id=?", (cand["parent_variant_id"],)).fetchone()) if cand["parent_variant_id"] else {}
-        variant = {**(parent or {}), **strategy}
-        target.execute("UPDATE evolution_runs SET status='running',started_at=? WHERE id=?", (db.now(), run_id))
-        target.commit()
-    calls = tokens = 0
-    failures = 0
-    for item in cases:
-        if calls >= run_row["max_calls"]:
-            failures += 1
-            with db.write(), db.connect() as target:
-                target.execute("UPDATE evolution_results SET status='failed',error=? WHERE id=?", ("达到调用上限", item["result_id"]))
-            continue
-        try:
-            before = getattr(llm._usage, "calls", 0)
-            output = llm.chat(_messages(strategy, item["input_text"]), max_tokens=4000, ep=llm.endpoint(variant), attempts=1)
-            calls += max(1, getattr(llm._usage, "calls", 0) - before)
-            tokens += int(getattr(llm._usage, "tokens", 0) or 0)
-            score = 1.0 if textutil.nchars(output) >= 20 else 0.0
-            with db.write(), db.connect() as target:
-                target.execute("UPDATE evolution_results SET status='succeeded',output=?,score=? WHERE id=?", (output[:20000], score, item["result_id"]))
-        except Exception as exc:  # noqa: BLE001 - preserve failure for the admin UI
-            failures += 1
-            calls += 1
-            with db.write(), db.connect() as target:
-                target.execute("UPDATE evolution_results SET status='failed',error=? WHERE id=?", (_clip(str(exc), 300), item["result_id"]))
-    status = "succeeded" if failures == 0 and cases else "failed"
-    error = "部分案例评测失败" if failures else ""
-    with db.write(), db.connect() as target:
-        target.execute("UPDATE evolution_runs SET status=?,calls=?,tokens=?,finished_at=?,error=?,checkpoint=? WHERE id=?",
-                       (status, calls, tokens, db.now(), error, json.dumps({"completed": len(cases) - failures, "total": len(cases)}), run_id))
-        target.execute("UPDATE evolution_candidates SET status=?,failure_reason=?,updated_at=? WHERE id=?",
-                       ("draft" if status == "succeeded" else "rejected", error, db.now(), run_row["candidate_id"]))
-        return {"run": db.row(target.execute("SELECT * FROM evolution_runs WHERE id=?", (run_id,)).fetchone()),
-                "results": db.rows(target.execute("SELECT * FROM evolution_results WHERE run_id=? ORDER BY id", (run_id,)).fetchall())}
+    from .evolution_runtime import process
+    process(run_id)
+    with db.read() as target:
+        return run_detail(target, run_id)
 
 
 def run_detail(c, run_id):
@@ -304,6 +331,8 @@ def approve(c, user, candidate_id):
     cand = c.execute("SELECT * FROM evolution_candidates WHERE id=?", (candidate_id,)).fetchone()
     if not cand:
         raise ValueError("候选不存在")
+    if cand['status'] in ('published', 'rolled_back'):
+        raise ValueError('已发布或已回滚的候选不能再次批准')
     if cand["status"] == "approved":
         return candidate(c, candidate_id)
     run_row = c.execute("SELECT * FROM evolution_runs WHERE candidate_id=? AND status='succeeded' ORDER BY id DESC LIMIT 1", (candidate_id,)).fetchone()
@@ -312,6 +341,11 @@ def approve(c, user, candidate_id):
     good = c.execute("SELECT COUNT(*) FROM evolution_results WHERE run_id=? AND status='succeeded'", (run_row["id"],)).fetchone()[0]
     if good < MIN_APPROVAL_CASES:
         raise ValueError("有效评测案例不足")
+    state = _json(run_row['checkpoint'], {})
+    if (state.get('schema') != 'paired-eval-v1' or not state.get('isolated_holdout')
+            or good != run_row['max_cases'] or not state.get('assessment', {}).get('eligible')
+            or state.get('strategy_hash') != hashlib.sha256(cand['strategy_json'].encode()).hexdigest()):
+        raise ValueError('未通过隔离留出集的分层成对比较；输出长度不能证明质量提升')
     with db.tx(c):
         c.execute("UPDATE evolution_candidates SET status='approved',failure_reason='',updated_at=? WHERE id=?", (db.now(), candidate_id))
         _audit(c, user, "candidate.approve", candidate_id=candidate_id, run_id=run_row["id"], previous=cand["status"], new="approved",
@@ -325,19 +359,26 @@ def publish(c, user, candidate_id):
         raise ValueError("候选不存在")
     if cand["status"] not in ("approved", "published"):
         raise ValueError("只有已批准候选才能发布")
-    previous = c.execute("SELECT * FROM evolution_releases WHERE status='active' ORDER BY id DESC LIMIT 1").fetchone()
+    previous = c.execute("SELECT * FROM evolution_releases WHERE status='active' AND variant_id=? ORDER BY id DESC LIMIT 1", (cand['parent_variant_id'],)).fetchone()
     if cand["status"] == "published":
         existing = c.execute("SELECT * FROM evolution_releases WHERE candidate_id=? ORDER BY id DESC LIMIT 1", (candidate_id,)).fetchone()
         return {"release": db.row(existing), "candidate": candidate(c, candidate_id)}
+    # Recheck the evidence even if the candidate was approved before migration.
+    approved_run = c.execute("SELECT checkpoint FROM evolution_runs WHERE candidate_id=? AND status='succeeded' ORDER BY id DESC LIMIT 1", (candidate_id,)).fetchone()
+    state = _json(approved_run[0] if approved_run else '', {})
+    if not state.get('isolated_holdout') or not state.get('assessment', {}).get('eligible') or state.get('strategy_hash') != hashlib.sha256(cand['strategy_json'].encode()).hexdigest():
+        raise ValueError('发布前必须重新核验固定候选与留出比较')
     from .server import insert_variant, variant_fields
-    strategy = _json(cand["strategy_json"], {})
-    parent = db.row(c.execute("SELECT * FROM variants WHERE id=?", (cand["parent_variant_id"],)).fetchone()) if cand["parent_variant_id"] else {}
-    fields = variant_fields({**(parent or {}), **strategy})
+    from . import generation_control
+    strategy = state['variant']
+    if strategy['_wire_identity'] != generation_control.models_identity(llm.endpoint(strategy)) or strategy['_banned'] != textutil.load_banned(config.BANNED_WORDS_FILE):
+        raise ValueError('模型配置或公共禁词已改变，请重新评测')
+    fields = variant_fields(strategy)
     fields["name"] = strategy.get("name") or cand["name"]
     # Preserve the immutable model binding snapshot when the candidate inherited one.
     for key in ("model_profile_id", "model_snapshot", "strategy_id", "strategy_version_id", "workflow"):
         if strategy.get(key) not in (None, "", "{}"):
-            fields[key] = strategy[key]
+            fields[key] = json.dumps(strategy[key], ensure_ascii=False) if isinstance(strategy[key], dict) else strategy[key]
     uid, _ = _actor(user)
     now = db.now()
     with db.tx(c):
@@ -361,11 +402,16 @@ def rollback(c, user, release_id, reason=""):
     with db.tx(c):
         c.execute("UPDATE evolution_releases SET status='rolled_back',rolled_back_at=?,rollback_reason=? WHERE id=?",
                   (db.now(), _clip(reason, 300), release_id))
+        c.execute("UPDATE variants SET status='rejected' WHERE id=?", (release['variant_id'],))
+        c.execute('UPDATE texts SET active=0,archived=1 WHERE variant_id=?', (release['variant_id'],))
+        c.execute("UPDATE jobs SET cancelled=1 WHERE variant_id=? AND status='running'", (release['variant_id'],))
+        c.execute("UPDATE evolution_candidates SET status='rolled_back',updated_at=? WHERE id=?", (db.now(), release['candidate_id']))
         previous = None
         if release["previous_release_id"]:
             previous = c.execute("SELECT * FROM evolution_releases WHERE id=?", (release["previous_release_id"],)).fetchone()
-            if previous:
+            if previous and previous['status'] == 'superseded':
                 c.execute("UPDATE evolution_releases SET status='active' WHERE id=?", (previous["id"],))
+                previous = c.execute('SELECT * FROM evolution_releases WHERE id=?', (previous['id'],)).fetchone()
         _audit(c, user, "release.rollback", candidate_id=release["candidate_id"], previous="active", new="rolled_back",
                details=f"release={release_id};restored={previous['id'] if previous else 'none'}")
     return {"release": db.row(c.execute("SELECT * FROM evolution_releases WHERE id=?", (release_id,)).fetchone()),
@@ -379,6 +425,14 @@ def releases(c):
 
 def handle(c, method, parts, user, body, deferred):
     """Route the isolated admin API. `deferred` wraps model work outside DB locks."""
+    if parts == ['continuous']:
+        from . import evolution_worker
+        if method == 'GET':
+            return evolution_worker.status(c)
+        if method == 'PUT':
+            return evolution_worker.configure(c, user, body)
+    if parts == ['datasets', 'holdout'] and method == 'POST':
+        return create_holdout(c, user, body)
     if parts == ["datasets"] and method == "GET":
         return datasets(c)
     if parts == ["datasets", "from-feedback"] and method == "POST":
@@ -395,7 +449,14 @@ def handle(c, method, parts, user, body, deferred):
         return candidate(c, int(parts[1]))
     if len(parts) == 3 and parts[0] == "candidates" and parts[2] == "evaluate" and method == "POST":
         run_id = start_evaluation(c, user, int(parts[1]), body)
-        return deferred(lambda: run(c, run_id))
+        from . import evolution_worker
+        evolution_worker._wake.set()
+        return {'run_id': run_id, 'queued': True}
+    if len(parts) == 3 and parts[0] == 'runs' and parts[2] == 'retry' and method == 'POST':
+        from . import evolution_runtime, evolution_worker
+        result = evolution_runtime.retry(c, int(parts[1]), confirm=body.get('confirm_retry') is True)
+        evolution_worker._wake.set()
+        return result
     if len(parts) == 3 and parts[0] == "candidates" and parts[2] == "approve" and method == "POST":
         return approve(c, user, int(parts[1]))
     if len(parts) == 3 and parts[0] == "candidates" and parts[2] == "publish" and method == "POST":

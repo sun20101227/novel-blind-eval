@@ -168,6 +168,50 @@ class HumanAITest(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn('盲测协议', result.get('error', ''))
 
+    def test_request_key_replays_confirmed_battle_without_another_model_call(self):
+        first = self.create()
+        with patch.object(llm, 'chat') as chat:
+            status, replay = self.client.call('POST', '/api/human-ai', {'request_key': 'human-ai-test'})
+        self.assertEqual(status, 200, replay)
+        self.assertEqual(replay['battle'], first)
+        chat.assert_not_called()
+
+    def test_unknown_result_cannot_be_rebilled_by_same_or_new_key(self):
+        with patch.object(llm, 'chat', side_effect=TimeoutError()):
+            self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': 'unknown'})[0], 502)
+        with patch.object(llm, 'chat') as chat:
+            for key in ('unknown', 'different'):
+                self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': key})[0], 409)
+        chat.assert_not_called()
+
+    def test_extraction_and_generation_keep_distinct_frozen_endpoints(self):
+        from novel_blind_eval import models
+        analysis = dict(ENDPOINT, model='synthetic-analysis')
+        def resolve(v=None, purpose='generation'):
+            return analysis if purpose == 'analysis' else None
+        with patch.object(models, 'resolve', side_effect=resolve), patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]) as chat:
+            status, result = self.client.call('POST', '/api/human-ai', {'request_key': 'separate-models'})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(chat.call_args_list[0].kwargs['ep'], analysis)
+        self.assertEqual(chat.call_args_list[1].kwargs['ep'], ENDPOINT)
+
+    def test_plot_logic_uses_hidden_extraction_and_replays_public_case(self):
+        body = {'request_key': 'plot-case', 'candidates': [{'key': 'one', 'name': '因果清晰'}]}
+        with patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]) as chat:
+            status, result = self.client.call('POST', '/api/admin/plot-logic/runs', body)
+        self.assertEqual(status, 200, result)
+        self.assertEqual(chat.call_count, 2)
+        self.assertIn(SOURCE.strip(), chat.call_args_list[0].args[0][0]['content'])
+        self.assertNotIn(SOURCE.strip(), chat.call_args_list[1].args[0][0]['content'])
+        self.assertIn(PROMPT, chat.call_args_list[1].args[0][0]['content'])
+        self.assertNotIn(PROMPT, json.dumps(result, ensure_ascii=False))
+        self.assertNotIn(SOURCE.strip(), json.dumps(result, ensure_ascii=False))
+        with patch.object(llm, 'chat') as chat:
+            replay = self.client.call('POST', '/api/admin/plot-logic/runs', body)
+        self.assertEqual(replay[0], 200, replay)
+        self.assertEqual(replay[1]['id'], result['id'])
+        chat.assert_not_called()
+
 
 class HumanAICloudTest(HumanAITest):
     def storage(self):
@@ -188,6 +232,29 @@ class HumanAICloudTest(HumanAITest):
         self.assertEqual(status, 200, result)
         self.assertIn('reveal', result)
         self.assertFalse(config.DB_PATH.exists())
+
+    def test_slow_book_read_releases_database_for_other_http_requests(self):
+        from novel_blind_eval import cloud_books
+        entered, release = threading.Event(), threading.Event()
+        original = cloud_books.read
+        response = []
+        def read(*args, **kwargs):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError('fixture did not release')
+            return original(*args, **kwargs)
+        with patch.object(cloud_books, 'read', side_effect=read), patch.object(llm, 'chat', side_effect=[PROMPT, DRAFT]):
+            worker = threading.Thread(target=lambda: response.append(self.client.call('POST', '/api/human-ai', {'request_key': 'slow-read'})))
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(3))
+                self.assertEqual(self.client.call('GET', '/api/me')[0], 200)
+                self.assertFalse(response)
+            finally:
+                release.set()
+                worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(response[0][0], 200, response)
 
 
 if __name__ == '__main__':

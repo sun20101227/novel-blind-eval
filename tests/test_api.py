@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -120,6 +121,18 @@ def age_issues(seconds=120):
 class FlowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # Other discovered modules may import config before this module sets
+        # its legacy environment. Own this fixture's runtime configuration.
+        settings = patch.multiple(config, STORAGE_BACKEND='local', DATA_DIR=Path(TMP),
+            DB_PATH=Path(TMP)/'flow.db', BACKUP_DIR=Path(TMP)/'backups',
+            EXPORT_DIR=Path(TMP)/'exports', RAW_DIR=Path(TMP)/'raw', TRAIN_DIR=Path(TMP)/'train',
+            BANNED_WORDS_FILE=Path(TMP)/'banned_words.txt', ADMIN_TOKEN='test-token',
+            REVEAL_AFTER=3, ACCESS_TOKEN='', PRIVATE=False,
+            LLM_BASE_URL=f'http://127.0.0.1:{MOCK.server_address[1]}/v1', LLM_API_KEY='k', LLM_MODEL='mock-model',
+            EXCERPT_CHARS=300, CHAPTER_CHARS=600, CONTEXT_CHARS=500,
+            RATE_LIMIT_PER_MIN=10000, BACKUP_EVERY_HOURS=0)
+        settings.start()
+        cls.addClassCleanup(settings.stop)
         cls.mock = MOCK
         threading.Thread(target=cls.mock.serve_forever, daemon=True).start()
         db.init()
