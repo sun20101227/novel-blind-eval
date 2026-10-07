@@ -34,6 +34,8 @@ CATALOG = {
     'draining': ('服务正在更新或维护', '等待服务启动检查通过后再恢复。'),
     'dispatch_unknown': ('上次恢复启动结果待核对', '查看后续任务与服务商记录；不会自动重复发起。'),
     'binding_required': ('旧任务缺少可验证的模型绑定', '在模型服务选择有效模型，并创建新的评测方案。'),
+    'budget': ('任务预算已用尽', '调整 token 或运行窗口预算后，从已保存步骤恢复；已完成步骤不会重复调用。'),
+    'paused': ('后台任务已暂停', '管理员恢复运行后，可从已保存步骤继续；当前未启动的模型请求不会计费。'),
 }
 
 
@@ -59,7 +61,10 @@ def category(error=None, *, code=None, uncertain=False):
     if code and code >= 500:
         return 'upstream'
     message = str(error or '')
-    for token, name in (('流式', 'stream'), ('上限', 'truncated'), ('拦截', 'blocked'), ('未返回正文', 'empty')):
+    for token, name in (('预算', 'budget'), ('token 预算', 'budget'), ('管理员已暂停', 'paused'),
+                        ('服务重启', 'paused'), ('已保存步骤', 'paused'),
+                        ('取消', 'cancelled'), ('更新程序', 'draining'),
+                        ('流式', 'stream'), ('上限', 'truncated'), ('拦截', 'blocked'), ('未返回正文', 'empty')):
         if token in message:
             return name
     return 'failed'

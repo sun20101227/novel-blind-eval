@@ -26,6 +26,10 @@ test('uncertain retry is explicit and rendered provider-looking text is escaped'
   assert.equal(h.calls[0].opts.body.confirm_retry,true);assert.deepEqual(Array.from(h.calls[0].opts.body.job_ids),[7]);
   h.calls[0].resolve({id:'retry',status:'checking',items:[],checks:[]});await pending;
 });
+test('checkpoint audit renders versions and lengths without snapshot payload',async()=>{
+  const h=harness(),html=h.ui.render({id:9,diagnostics:[],checkpoints:[{run_id:'run-1',status:'paused',model_version:'g:p:1:2',prompt_version:'abc123',created_at:'2026-10-07T00:00:00Z',context:{bible:{effective_chars:80,limit_chars:80},context:{effective_chars:80,limit_chars:80},beats:{effective_chars:20,limit_chars:80}}}]});
+  assert.ok(html.includes('g:p:1:2'));assert.ok(html.includes('abc123'));assert.ok(html.includes('80/80'));assert.ok(!html.includes('system_prompt'));assert.ok(!html.includes('private'));
+});
 test('logs are closed by default, can pause, and advance a cursor instead of redownloading',async()=>{
   const h=harness(),p=h.polls[1];assert.equal(p.options.paused(),true);h.node('[data-runtime-logs]').open=true;
   assert.equal(p.options.paused(),false);await h.click('[data-log-pause]');assert.equal(p.options.paused(),true);
