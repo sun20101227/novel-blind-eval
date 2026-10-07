@@ -1,6 +1,6 @@
 # Drive 自动恢复阶段交付
 
-本阶段接续 `9243291`，功能分支为 `codex/global-resource-governance`。此前文档的“尚未实施”描述保留为历史验收事实；本阶段新增如下实现，不修改版本、标签或 Release。
+本阶段接续 `9243291`，实现固定提交为 `71fde45`，功能分支为 `codex/global-resource-governance`。此前文档的“尚未实施”描述保留为历史验收事实；本阶段新增如下实现，不修改版本、标签或 Release。
 
 ## 行为与边界
 
@@ -19,6 +19,6 @@
 - 原有 `test_drive_storage_oauth test_cloud test_network_concurrency test_cloud_accounts`：74/74，51.705 秒（`outputs/drive-recovery-existing.log`）。
 - 新增 `test_storage_recovery`：16/16，8.958 秒；覆盖有限次数、单飞、取消、忙锁、Retry-After 日期、并发 401、撤销分类、应用/未应用/第三版本核对、服务线程生命周期、取消任务不复活、已确认模型结果不重复调用及 unknown 不自动重放。
 - 实际 HTTP 验证普通读者/缺 CSRF 拒绝，离线管理员及维护会话取消可达且不访问业务写连接。
-- 页面测试覆盖状态渲染、保留编辑和重复点击只发一个请求；完整 Node 结果见本阶段提交记录。未执行新页面浏览器视觉验收。
+- 页面测试覆盖状态渲染、保留编辑和重复点击只发一个请求；完整 Node 95/95，零跳过（`outputs/drive-recovery-node.log`）。未执行新页面浏览器视觉验收。
 
 本阶段定向通过不关闭 `RESOURCE_GOVERNANCE_CONTRACT.md` 记录的固定 `58734c1` 全量 5 失败、1 错误及 1 跳过，也不代表整仓可发布。arena 验收使用其独立固定组合，不混入本阶段 Drive 工作树。

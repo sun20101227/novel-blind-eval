@@ -142,3 +142,29 @@ python -B -m unittest test_arena_governance test_arena_remote_guard test_arena_r
 python -B -m unittest test_arena_user_journeys -v
 node --test tests/long-context-score-dashboard.test.cjs
 ```
+
+## 80fb083 进度候选及 385ab77 库存界面增量
+
+本次仅复核新增范围，不重复作者无关全套，也不引入尚未固定的人工 AI 多计划工作树。
+
+| 组件 | 精确提交 |
+|---|---|
+| resource | `58734c174b098d826ae5b87689d7abd073e192c9` |
+| writing | `8ea834a81ba912ad5f81dd89810a66aca2f64510` |
+| arena 进度候选 | `80fb083f55fac0f13fec824464dd388d7670cf86` |
+| arena 库存增量（父为上述进度候选） | `385ab77b96e65e41a956185dca8d944277ad47ca` |
+
+进度组合树为 `19d10b9a1bb9eb486498328423c620583a1f47c3`，库存增量组合树为 `15c0a30909efb9572bac4e5c4440e6634d92c10a`。分别导出到 ignored `outputs/arena-combination-80fb083` 与 `outputs/arena-combination-385ab77`，仅协调文档冲突保留双方行。600/601 个导出文件逐字节与 git archive 校验，每棵树的 `fixture-manifest.json` 记录全部 SHA256。没有业务代码、测试或 callback 临时适配，未改他人 worktree。
+
+独立结果：
+
+- 80fb083：`tools/review_arena_progress.py` **3/3、零跳过，5.641 秒**。覆盖真实 `llm.chat` 的队列容量 Busy 后续跑、全站额度/暂停及恢复（两章最终恰好两条全站收费记录，一个 run），慢 fake Drive 提交期间管理员只读已确认章节和进度、普通读者拒绝，局部 unknown 确认不能绕过全站 unknown。队列容量测试向队列注入 64 个等待占位，实际 slot/scope/预算函数保持生产实现；其本地保守预留不当作实际收费，测试预留足够的本地调用上限。
+- 80fb083：既有独立 `tools/review_arena_governance.py` **2/2，3.410 秒**。真正持有模型槽位并让任务排队，暂停后零发送、无 unknown 残留及容量释放，正常请求对照成功；生产 reader/check/reserve 回调各转发一次，不补调用。
+- 385ab77：同脚本 `--inventory` **1/1，2.910 秒**。实际 HTTP 的读者拒绝、普通管理员只读、主管理员写与 CSRF；真实 `llm.chat`、仅最终传输模拟，准备 ready/uncertain 后改计划模型，原 task、case 双模型快照、局部及全站完整账本均不变，未补新库存或发送新调用；响应不含私密正文、提示、上游错误或密钥。
+- 修改页面原样测试：80fb083 三个页面文件 **13/13**，385ab77 库存页 **5/5**，均零跳过。
+
+日志为 `outputs/arena-progress-80fb083-independent.log`、`arena-governance-80fb083-independent.log`、`arena-inventory-385ab77-independent.log`、`arena-progress-80fb083-page.log`、`arena-inventory-385ab77-page.log`。
+
+本轮边界：没有浏览器视觉验收，6ffef3d 的历史桌面/手机证据不能直接继承为这两个新 SHA 的浏览器通过结果。只验证临时库、fake Drive 和合成最终传输，不证明真实供应商、生产 Drive 或生产吞吐。Drive 新实现 `71fde45` 为独立交付，**未混入以上固定组合**。全仓既有六项失败/错误未在本轮重跑或关闭，不能据本轮局部结果宣布整体可发布。
+
+多计划 unknown 取消按最新契约保留原未知记录、原任务与账号占用，不采用早期“局部 acknowledged 后释放账号”的提议。尚无多计划固定 SHA，本轮没有对其工作树给出通过结论。
