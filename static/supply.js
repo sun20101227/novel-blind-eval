@@ -2,6 +2,7 @@ App.mount(ctx=>{
   const { $, api, document, header, poll, pollStatus, toast, signal, on }=ctx;
   if(typeof LongTasks!=='undefined')LongTasks.setup(ctx);
   header(location.pathname);
+  if(typeof WorkspaceInventory!=='undefined')WorkspaceInventory.setup(ctx);
   if(typeof RecoveryDiagnostics!=='undefined')RecoveryDiagnostics.mount({$,api,document,poll,pollStatus,on,signal});
   const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false,jobData=[],visibleJobs=20,previewSignature=null,limitsData={};
   const states={running:'执行中',finished:'已完成',failed:'需要处理',interrupted:'已中断',paused:'已暂停',waiting:'等待处理',satisfied:'目标已检查',cancelled:'已取消'};
@@ -86,7 +87,7 @@ App.mount(ctx=>{
       busy=false;await refresh();
     }catch(err){status.textContent=err.message;}finally{busy=false;b.disabled=(d.autoRun!==undefined||d.autoSave!==undefined)&&previewSignature!==JSON.stringify(spec());}
   });
-  async function init(){if($('#studioSummary')){const r=await api('/api/admin/workspace');$('#studioSummary').innerHTML=`<div class="studio-stats"><div class="card"><span>已选模型</span><strong>${r.models}</strong></div><div class="card"><span>启用情境</span><strong>${r.premises}</strong></div><div class="card"><span>可评文章</span><strong>${r.texts}</strong></div></div>${!r.configured?'<p class="note">下一步：<a href="/settings#model">连接模型分组并设置默认用途</a></p>':''}<h2>实验进展</h2>${r.experiments.map(b=>`<p><a href="/experiments">${esc(b.name)}</a> · ${esc({development:'开发盲评',holdout:'留出验收',revealed:'已揭晓'}[b.status])}</p>`).join('')||'<p class="meta">准备好情境与方案后，可以创建第一批实验。</p>'}`;}}
+  async function init(){if($('#studioSummary')){const r=await api('/api/admin/workspace');$('#studioSummary').innerHTML=`<div class="studio-stats inventory-config"><div class="card"><span>已选模型</span><strong>${r.models}</strong></div><div class="card"><span>启用情境</span><strong>${r.premises}</strong></div></div>${!r.configured?'<p class="note">下一步：<a href="/settings#model">连接模型分组并设置默认用途</a></p>':''}<h2>实验进展</h2>${r.experiments.map(b=>`<p><a href="/experiments">${esc(b.name)}</a> · ${esc({development:'开发盲评',holdout:'留出验收',revealed:'已揭晓'}[b.status])}</p>`).join('')||'<p class="meta">准备好情境与方案后，可以创建第一批实验。</p>'}`;}}
   const report=e=>{if(!signal.aborted&&e.name!=='AbortError')$('#studioStatus').textContent=e.message;};
   const tasksPoll=poll(loadTasks,{paused:()=>dialog.open||busy,onState:s=>pollStatus(sync,s)});
   const refresh=()=>tasksPoll.refresh();

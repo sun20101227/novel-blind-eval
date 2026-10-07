@@ -1,10 +1,13 @@
 import copy
 import json
+import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import test_long_context_tasks as fixture
 from novel_blind_eval import auth, blind_protocol as blind, db, llm
+from novel_blind_eval import models, config, generation_control as control
 from novel_blind_eval import long_context_arena as arena, long_context_tasks as tasks
 from novel_blind_eval import long_context_supply as supply, long_context_review as review
 
@@ -140,3 +143,90 @@ class SupplyTest(unittest.TestCase):
             self.assertEqual([c.execute('SELECT COUNT(*) FROM long_context_steps WHERE run_id=?', (r,)).fetchone()[0] for r in item['run_ids']], [1, 1])
             self.assertFalse(c.execute('SELECT 1 FROM long_context_publications').fetchone())
         self.assertEqual(self.state(item['review_id'])['status'], 'needs_review')
+
+    def test_parent_plan_hooks_cover_memory_reservation_and_slot_pause(self):
+        body = self.payload(); body.update(strategy='model_summary', context_limit=1200)
+        item = self.create(body)
+        entered, sent, reservations = threading.Event(), [], []
+        def guard(c, rid, *, sending=True):
+            self.assertEqual(rid, item['review_id'])
+            if sending and db.get_meta(c, 'mock_plan_paused') == '1':
+                raise control.Paused('所属计划暂停')
+        def reserve(c, rid, tokens):
+            guard(c, rid)
+            reservations.append((rid, tokens))
+        adapter = SimpleNamespace(check_request=guard, reserve_check=reserve)
+        original = control.guard
+        def observed(**kw):
+            entered.set()
+            return original(**kw)
+        with patch.object(supply, 'evolution_adapter', return_value=adapter), patch.object(config, 'LLM_CONCURRENCY', 1), patch.object(llm, '_legacy_chat', side_effect=lambda *a, **kw: sent.append(True)):
+            with models.slot():
+                with patch.object(control, 'guard', side_effect=observed):
+                    thread = threading.Thread(target=tasks.tick); thread.start()
+                    self.assertTrue(entered.wait(3))
+                    # Wait until the memory reservation is durable, before releasing the slot.
+                    import time
+                    deadline=time.monotonic()+3
+                    while not reservations and time.monotonic()<deadline: time.sleep(.01)
+                    with db.connect() as c:
+                        db.set_meta(c, 'mock_plan_paused', '1')
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive())
+        self.assertFalse(sent)
+        self.assertEqual(len(reservations), 1)
+        with db.read() as c:
+            call = c.execute('SELECT id,turn,status,reserved_tokens FROM long_context_calls').fetchone()
+            self.assertIsNotNone(call['id'])
+            self.assertEqual(call['turn'], -2)
+            self.assertEqual(call['status'], 'not_sent')
+            self.assertEqual(call['reserved_tokens'], reservations[0][1])
+
+    def test_frozen_history_fingerprint_and_size_validation(self):
+        body = self.payload(); body.update(history_mode='fixed_history', reference_chapters=['守门人接过信封。'])
+        item = self.create(body)
+        self.assertTrue(item['history_fingerprint'])
+        with db.connect() as c:
+            req = json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (item['run_ids'][0],)).fetchone()[0])
+            req['reference_chapters'] = ['不同的共同历史。']
+            c.execute('UPDATE long_context_runs SET request=? WHERE id=?', (json.dumps(req), item['run_ids'][0]))
+            with self.assertRaisesRegex(auth.AuthError, '指纹'):
+                supply.check_request(c, item['run_ids'][0])
+        for refs in ('not array', [], ['字'*5001]):
+            bad = dict(body, request_key='bad-ref', reference_chapters=refs)
+            with self.assertRaises(ValueError):
+                self.create(bad)
+
+    def test_whole_book_provenance_blocks_other_fragments_and_revalidates_evidence(self):
+        source, other = self.payload()['source'], '清晨园丁找到了一把钥匙。'
+        with db.connect() as c:
+            pid = c.execute('INSERT INTO premises(text,source) VALUES(?,?)', ('来源', 'trusted-book#1')).lastrowid
+            vid = c.execute("INSERT INTO variants(name,kind,status) VALUES('真人来源','human','approved')").lastrowid
+            tid = c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content) VALUES(?,?,?,?)', (pid, vid, source, source + other)).lastrowid
+        body = self.payload(); body.update(split='evaluation', source_evidence={'text_id': tid})
+        item = self.create(body)
+        with db.read() as c:
+            req = json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (item['run_ids'][0],)).fetchone()[0])
+            self.assertEqual(req['source_evidence']['book_keys'], ['trusted-book'])
+            self.assertEqual(req['source_evidence']['source_hash'], blind.digest(source + other))
+        with self.assertRaisesRegex(auth.AuthError, '评测'):
+            self.create(dict(body, request_key='other-fragment', source=other, split='training'))
+        self.finish(item)
+        for _ in range(3):
+            self.ballot()
+        self.assertTrue(self.state(item['review_id'])['ready_for_decision'])
+        with db.connect() as c:
+            c.execute('UPDATE texts SET full_content=full_content||? WHERE id=?', ('整书已改变', tid))
+        self.assertFalse(self.state(item['review_id'])['source_qualified_in_snapshot'])
+        self.assertFalse(self.state(item['review_id'])['ready_for_decision'])
+
+    def test_previously_trained_book_cannot_become_fresh_evaluation(self):
+        source = self.payload()['source']
+        with db.connect() as c:
+            pid = c.execute("INSERT INTO premises(text,source) VALUES('题材','previous-training#1')").lastrowid
+            vid = c.execute("INSERT INTO variants(name,kind,status) VALUES('真人','human','approved')").lastrowid
+            tid = c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content) VALUES(?,?,?,?)', (pid, vid, source, source + '另一段完全不同的故事素材。')).lastrowid
+        body = dict(self.payload(), source_evidence={'text_id': tid})
+        self.create(body)
+        with self.assertRaisesRegex(auth.AuthError, '训练与评测'):
+            self.create(dict(body, request_key='later-evaluation', split='evaluation', source='另一段完全不同的故事素材。'))

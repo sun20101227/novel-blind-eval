@@ -68,3 +68,26 @@ test('both pages share one lifecycle and ordinary plans retain an explicit add e
   const script=fs.readFileSync(path.join(__dirname,'../static/long-tasks.js'),'utf8');
   assert.doesNotMatch(script,/App\.mount\(/);
 });
+test('task rows expose actionable state, explicit retry acknowledgement and administrator reading',async()=>{
+  const f=fixture(), row={id:'task-1',name:'测试',enabled:true,status:'needs_review',spec:values,error_code:'uncertain',progress:{run_id:1,completed_turns:1,turns:3},execution:{state:'failed',phase:'chapter',current_chapter:2,reason:'结果未知',action:'核对后重试',can_retry:true,requires_acknowledgement:true}};
+  const item=f.view.present(row), html=f.render.rowHTML(item);
+  assert.match(html,/失败待处理/);assert.match(html,/续写第 2 章/);assert.match(html,/uncertain/);
+  assert.match(html,/data-task-retry="task-1"/);assert.match(html,/\/long-context\?task=task-1#task-content/);
+  assert.equal(item.requiresAcknowledgement,true);
+  let body;await f.adapter.retry(async(p,o)=>{body=o.body;},row,false);
+  assert.equal(body.acknowledge_uncertain,false);
+  await f.adapter.retry(async(p,o)=>{body=o.body;},row,true);
+  assert.equal(body.acknowledge_uncertain,true);
+});
+test('model memory and automatic reader review survive editing with bounded policy',async()=>{
+  const f=fixture();
+  const spec={...values,strategy:'model_summary',memory_profile_id:'memory-model',memory_output_tokens:500,review_policy:{enabled:true,strategy:'full',scope:'both',minimum_readers:4,max_pending:2}};
+  const fields=await f.adapter.fields({name:'模型记忆',spec},async()=>({profiles:[{id:'memory-model',name:'摘要模型'}]}));
+  const edited=Object.fromEntries(fields.map(x=>[x.key,x.value]));
+  const body=f.view.payload(edited,{spec},true);
+  assert.equal(body.spec.memory_profile_id,'memory-model');
+  assert.equal(body.spec.memory_output_tokens,500);
+  assert.equal(JSON.stringify(body.spec.review_policy),JSON.stringify(spec.review_policy));
+  assert.throws(()=>f.view.payload({...edited,review_strategy:'model_summary'},null,true),/策略/);
+  assert.equal(f.view.payload({...edited,review_enabled:'no'},null,true).spec.review_policy,null);
+});

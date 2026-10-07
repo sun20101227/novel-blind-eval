@@ -30,11 +30,13 @@ def publish(c, comparison_id):
     runs = [(r['id'], json.loads(r['request']), r['source_digest']) for r in c.execute('SELECT id,request,source_digest FROM long_context_runs ORDER BY id')]
     runs = [r for r in runs if r[1].get('comparison_id') == comparison_id]
     require(comparison_id and len(runs) >= 2, '比较实验不存在')
-    identity = lambda r: json.dumps([r[2], *[r[1].get(k) for k in ('model_snapshot', 'seed', 'task', 'turns', 'output_tokens', 'max_calls', 'max_tokens', 'split')]], sort_keys=True)
+    identity = lambda r: json.dumps([r[2], *[r[1].get(k) for k in ('model_snapshot', 'seed', 'task', 'turns', 'output_tokens', 'max_calls', 'max_tokens', 'split', 'history_mode', 'reference_chapters', 'memory_model_snapshot', 'memory_output_tokens')]], sort_keys=True)
     require(len({identity(r) for r in runs}) == 1 and all(r[1].get('split') in ('training', 'evaluation') for r in runs), '只有同源、同模型、同预算、同用途的比较可以送评')
     from . import long_context_supply as supply
     for rid, req, _ in runs:
         supply.source_gate(c, req['source'], req['split'], req.get('source_evidence', {}))
+        for text in req.get('reference_chapters', []):
+            supply.source_gate(c, text, req['split'], {})
         if req.get('review_id'):
             supply.check_request(c, rid)
             manifest = c.execute('SELECT manifest,baseline_run,candidate_run FROM long_context_reviews WHERE id=? AND comparison_id=?', (req['review_id'], comparison_id)).fetchone()
@@ -54,7 +56,9 @@ def _public(c, issue):
         run_id = issue['run_' + side]
         req = json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (run_id,)).fetchone()[0])
         supply.source_gate(c, req['source'], req['split'], req.get('source_evidence', {}))
-        supply.check_request(c, run_id)
+        for text in req.get('reference_chapters', []):
+            supply.source_gate(c, text, req['split'], {})
+        supply.check_request(c, run_id, sending=False)
         if issue['turn'] == -1:
             chapters = c.execute("SELECT turn,response FROM long_context_steps WHERE run_id=? AND status='succeeded' ORDER BY turn", (run_id,)).fetchall()
             require(len(chapters) == req['turns'], '整体对照尚未完成', 409)

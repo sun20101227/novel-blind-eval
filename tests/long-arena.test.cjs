@@ -43,3 +43,14 @@ test('incomplete scores are rejected locally and failed submit retains the issue
   assert.equal(fx.$('#reviewSubmit').disabled,false);
   assert.equal(form.hidden,false);
 });
+test('overall ballot labels and completion describe the complete story',async()=>{
+  const fx=setup(async path=>path.endsWith('/next')?{...pair,scope:'overall',chapter:0}:{counted:true});
+  await flush();
+  assert.equal(fx.$('#chapterTitle').textContent,'整体故事对照');
+  assert.match(fx.$('#reviewPair').innerHTML,/整体故事剧情评分/);
+  assert.doesNotMatch(fx.$('#reviewPair').innerHTML,/本章/);
+  const form=fx.$('#reviewForm');form.fields={};
+  for(const side of ['a','b'])for(const dim of dimensions)form.fields[`${side}_${dim}`]='4';
+  await form.events.submit({preventDefault(){},currentTarget:form});
+  assert.equal(fx.$('#reviewStatus').textContent,'整体评分已保存，可以继续下一组。');
+});

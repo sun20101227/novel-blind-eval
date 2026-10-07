@@ -451,6 +451,8 @@ def init():
         c.executescript(EVOLUTION_PLAN_SCHEMA)
         from .long_context_supply import SCHEMA as LONG_CONTEXT_SUPPLY_SCHEMA
         c.executescript(LONG_CONTEXT_SUPPLY_SCHEMA)
+        from .long_context_memory import SCHEMA as LONG_MEMORY_SCHEMA
+        c.executescript(LONG_MEMORY_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
         c.executescript(DOWNLOAD_SCHEMA)
         from .self_evolution import SCHEMA as SELF_EVOLUTION_SCHEMA
@@ -459,6 +461,10 @@ def init():
         c.executescript(BLIND_SCHEMA)
         from .human_ai_tasks import SCHEMA as HUMAN_AI_TASK_SCHEMA
         c.executescript(HUMAN_AI_TASK_SCHEMA)
+        from .human_ai_inventory import SCHEMA as HUMAN_INVENTORY_SCHEMA
+        c.executescript(HUMAN_INVENTORY_SCHEMA)
+        from .human_ai_plans import migrate as migrate_human_plans
+        migrate_human_plans(c)
         from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
         c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:
