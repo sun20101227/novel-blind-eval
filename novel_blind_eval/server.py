@@ -1234,6 +1234,12 @@ class Handler(BaseHTTPRequestHandler):
         b = self.body() if method in ("POST", "PUT") else {}
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if len(parts) > 1 and parts[1] in ('tasks', 'task-limits'):
+                from . import long_context_tasks
+                try:
+                    return long_context_tasks.handle(c, method, parts[1:], b)
+                except long_context_tasks.Error as exc:
+                    raise ApiError(exc.status, str(exc)) from None
             if len(parts) == 4 and parts[1] == 'comparisons' and parts[3] == 'publish' and method == 'POST':
                 from . import long_context_review
                 return long_context_review.publish(c, parts[2])
@@ -1260,6 +1266,7 @@ class Handler(BaseHTTPRequestHandler):
                     return long_context_arena.dashboard(c, run_id)
             if len(parts) == 4 and parts[1] == 'runs' and method == 'POST':
                 run_id = int(parts[2])
+                need(not c.execute('SELECT 1 FROM long_context_task_runs WHERE run_id=?', (run_id,)).fetchone(), '此运行由具名自动任务管理，请在自动任务上启停或重试', 409)
                 if parts[3] == 'pause':
                     return long_context_arena.pause(c, run_id)
                 if parts[3] in ('retry', 'resume'):
@@ -1837,6 +1844,8 @@ def serve():
     automation.start_worker()
     from . import evolution_worker
     evolution_worker.start()
+    from . import long_context_tasks
+    long_context_tasks.start()
     from . import downloads
     downloads.start_worker()
     from .runtime import Monitor

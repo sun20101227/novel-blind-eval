@@ -217,7 +217,47 @@ def create_comparison(c, data):
     return {'comparison_id': comparison_id, 'runs': runs}
 
 
-def _run(run_id):
+def model_call(run_id, turn, req, prompt, ep):
+    output_tokens = req.get('output_tokens', 5000)
+    reserve = len(prompt.encode('utf-8')) + output_tokens
+    generation_control.guard()
+    with db.write(), db.connect() as c:
+        if c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND turn=? AND status IN ('sending','uncertain')", (run_id, turn)).fetchone():
+            raise ValueError('上次调用结果未确认，须确认可能重复计费后恢复')
+        saved = c.execute("SELECT * FROM long_context_calls WHERE run_id=? AND turn=? AND status='succeeded' ORDER BY id DESC LIMIT 1", (run_id, turn)).fetchone()
+        if not saved:
+            from .long_context_tasks import reserve_check
+            reserve_check(c, run_id, reserve)
+            calls, tokens = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE run_id=?', (run_id,)).fetchone()
+            if calls >= req.get('max_calls', req['turns'] * 2) or tokens + reserve > req.get('max_tokens', 500000):
+                raise ValueError('实验调用或 token 预算不足，未发起模型调用')
+            call_id = c.execute("INSERT INTO long_context_calls(run_id,turn,status,reserved_tokens,prompt,created_at) VALUES(?,?,'sending',?,?,?)", (run_id, turn, reserve, prompt, db.now())).lastrowid
+    if saved:
+        result, meta, elapsed_ms = saved['response'], json.loads(saved['model_meta']), saved['elapsed_ms']
+    else:
+        started = time.monotonic()
+        llm._usage.last_result = {}
+        try:
+            raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
+        except Exception as exc:
+            with db.write(), db.connect() as c:
+                state = ('not_sent' if isinstance(exc, (generation_control.Paused, runtime.Busy)) else
+                         'rejected' if getattr(exc, 'uncertain', True) is False else 'uncertain')
+                c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
+            raise
+        result = textutil.clean(raw)
+        elapsed_ms = (time.monotonic() - started) * 1000
+        meta = getattr(llm._usage, 'last_result', {}) or {}
+        valid = bool(result) and len(result) <= req['output_limit']
+        with db.write(), db.connect() as c:
+            c.execute('UPDATE long_context_calls SET status=?,response=?,model_meta=?,elapsed_ms=? WHERE id=?',
+                      ('succeeded' if valid else 'rejected', result[:24000], json.dumps(meta, ensure_ascii=False), elapsed_ms, call_id))
+        if not valid:
+            raise ValueError('模型返回正文为空或超过评测上限')
+    return result, meta, elapsed_ms
+
+
+def _run(run_id, step_limit=None):
     with db.write(), db.connect() as c:
         row = c.execute('SELECT * FROM long_context_runs WHERE id=?', (run_id,)).fetchone()
         if not row:
@@ -231,6 +271,7 @@ def _run(run_id):
     history = req['source']
     try:
         ep = dict(blind_protocol.resolve(req['model_snapshot']))
+        advanced = 0
         for turn in range(req['turns']):
             with db.connect() as c:
                 done = c.execute("SELECT response FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (run_id, turn)).fetchone()
@@ -244,39 +285,7 @@ def _run(run_id):
                 return get(run_id)
             context = _compress(history, req['strategy'], req['context_limit'], req['task'])
             prompt = f"【上下文快照】\n{context}\n\n【任务】\n{req['task']}\n这是第 {turn + 1}/{req['turns']} 轮，只输出正文。"
-            output_tokens = req.get('output_tokens', 5000)
-            reserve = len(prompt.encode('utf-8')) + output_tokens
-            generation_control.guard()
-            with db.write(), db.connect() as c:
-                if c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND turn=? AND status IN ('sending','uncertain')", (run_id, turn)).fetchone():
-                    raise ValueError('上次调用结果未确认，须确认可能重复计费后恢复')
-                saved = c.execute("SELECT * FROM long_context_calls WHERE run_id=? AND turn=? AND status='succeeded' ORDER BY id DESC LIMIT 1", (run_id, turn)).fetchone()
-                if not saved:
-                    calls, tokens = c.execute('SELECT COUNT(*),COALESCE(SUM(reserved_tokens),0) FROM long_context_calls WHERE run_id=?', (run_id,)).fetchone()
-                    if calls >= req.get('max_calls', req['turns'] * 2) or tokens + reserve > req.get('max_tokens', 500000):
-                        raise ValueError('实验调用或 token 预算不足，未发起模型调用')
-                    call_id = c.execute("INSERT INTO long_context_calls(run_id,turn,status,reserved_tokens,prompt,created_at) VALUES(?,?,'sending',?,?,?)", (run_id, turn, reserve, prompt, db.now())).lastrowid
-            if saved:
-                result, meta, elapsed_ms = saved['response'], json.loads(saved['model_meta']), saved['elapsed_ms']
-            else:
-                started = time.monotonic()
-                llm._usage.last_result = {}
-                try:
-                    raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
-                except Exception as exc:
-                    with db.write(), db.connect() as c:
-                        state = 'rejected' if getattr(exc, 'uncertain', True) is False else 'uncertain'
-                        c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
-                    raise
-                result = textutil.clean(raw)
-                elapsed_ms = (time.monotonic() - started) * 1000
-                meta = getattr(llm._usage, 'last_result', {}) or {}
-                valid = bool(result) and len(result) <= req['output_limit']
-                with db.write(), db.connect() as c:
-                    c.execute('UPDATE long_context_calls SET status=?,response=?,model_meta=?,elapsed_ms=? WHERE id=?',
-                              ('succeeded' if valid else 'rejected', result[:24000], json.dumps(meta, ensure_ascii=False), elapsed_ms, call_id))
-                if not valid:
-                    raise ValueError('模型返回正文为空或超过评测上限')
+            result, meta, elapsed_ms = model_call(run_id, turn, req, prompt, ep)
             usage = meta.get('usage') or meta
             metrics = _score(req['source'], result, history, history, context, elapsed_ms, usage)
             metrics.update(chapter=turn + 1, strategy_version=req.get('strategy_version', 'legacy-v1'), seed=req.get('seed'),
@@ -288,6 +297,11 @@ def _run(run_id):
                 c.execute("INSERT INTO long_context_steps(run_id,turn,strategy,context_snapshot,compressed_context,prompt,response,result,status,model_meta,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                           (run_id, turn, req['strategy'], history, context, prompt, result, json.dumps(metrics, ensure_ascii=False), 'succeeded', json.dumps(meta, ensure_ascii=False), db.now()))
             history += '\n\n' + result
+            advanced += 1
+            if step_limit and advanced >= step_limit and turn + 1 < req['turns']:
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE long_context_runs SET status='queued',updated_at=? WHERE id=?", (db.now(), run_id))
+                return get(run_id)
         with db.write(), db.connect() as c:
             c.execute("UPDATE long_context_runs SET status='finished',updated_at=? WHERE id=?", (db.now(), run_id))
     except Exception as exc:
@@ -295,17 +309,18 @@ def _run(run_id):
                   'budget_exhausted' if isinstance(exc, ValueError) and '预算' in str(exc) else
                   'uncertain_call' if '未确认' in str(exc) else 'model_or_storage_failure')
         with db.write(), db.connect() as c:
-            c.execute("UPDATE long_context_runs SET status='failed',error=?,updated_at=? WHERE id=?", (reason, db.now(), run_id))
+            c.execute("UPDATE long_context_runs SET status=?,error=?,updated_at=? WHERE id=?", ('paused' if isinstance(exc, generation_control.Paused) else 'failed', reason, db.now(), run_id))
         raise
     return get(run_id)
 
 
-def run(run_id):
+def run(run_id, step_limit=None):
     with blind_protocol.exclusive('long-context:' + str(run_id)):
         previous = dict(generation_control.local.__dict__)
         generation_control.context()
+        generation_control.local.long_task_run = int(run_id)
         try:
-            return _run(int(run_id))
+            return _run(int(run_id), step_limit=step_limit)
         finally:
             generation_control.local.__dict__.clear()
             generation_control.local.__dict__.update(previous)

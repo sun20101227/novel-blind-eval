@@ -59,6 +59,10 @@ def guard(*, confirmed=False):
     if evolution_request:
         from .evolution_runtime import check_request
         check_request(*evolution_request)
+    long_task_run = getattr(local, 'long_task_run', None)
+    if long_task_run:
+        from .long_context_tasks import check_request
+        check_request(long_task_run)
     if getattr(local, "job_id", None):
         with (db.read() if confirmed else db.connect()) as c:
             check(c)
