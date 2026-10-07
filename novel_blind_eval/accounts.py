@@ -137,6 +137,10 @@ def initialize(source):
                 if table == 'users':
                     participant(c, row)
                 upsert(c, table, row)
+        primary = db.get_meta(source, 'primary_admin_identity')
+        if primary is not None:
+            db.set_meta(c, 'primary_admin_identity', primary)
+        auth.ensure_primary_admin(c)
         auth.ensure_identity_schema(c)
         c.executemany('INSERT INTO auth_limits VALUES(?,?)',
                       [tuple(r) for r in source.execute('SELECT key,stamp FROM auth_limits')
@@ -161,6 +165,7 @@ def project(target):
         if db.get_meta(c, 'source_database') != db.get_meta(target, 'database_id'):
             raise auth.AuthError('云盘与账户库不属于同一个站点，已暂停业务同步；请连接原云盘', 503)
         data = snapshot(c)
+        primary = db.get_meta(c, 'primary_admin_identity')
     current = rows_by_key('users', snapshot(target)['users'])
     wanted = rows_by_key('users', data['users'])
     if any(key not in wanted or row['participant_id'] != wanted[key]['participant_id']
@@ -171,6 +176,10 @@ def project(target):
             participant(target, row)
             if current.get((row['id'],)) != row:
                 upsert(target, 'users', row)
+        # The host owns this identity after migration; old/tampered business
+        # backups must never reassign the primary account.
+        if primary is not None and db.get_meta(target, 'primary_admin_identity') != primary:
+            db.set_meta(target, 'primary_admin_identity', primary)
         # Sessions, rate limits and one-time codes are host-only after migration.
         # A login must not create a Drive write on the next read-only request.
         # Remove legacy credentials so restoring/re-importing a Drive backup

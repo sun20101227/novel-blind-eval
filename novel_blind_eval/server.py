@@ -253,17 +253,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.token_admin() or bool(self._user and self._user["role"] == "admin")
 
     def can_manage_roles(self, c):
-        """Only the exact, enabled ``admin`` account session may change roles."""
+        """Only the pinned bootstrap account's active session may change roles."""
         if getattr(self, '_user_api', False) or self.token_admin() or not self._user:
             return False
         if isinstance(self._user, dict) and self._user.get('maintenance'):
             return False
-        current = c.execute("SELECT id,username,role,disabled,must_change_password FROM users WHERE id=?",
+        current = c.execute("SELECT id,participant_id,username,role,disabled,must_change_password FROM users WHERE id=?",
                             (self._user['id'],)).fetchone()
         active_session = c.execute("SELECT 1 FROM sessions WHERE token_hash=? AND user_id=? AND expires>?",
                                    (auth.digest(self.read_session_token()), self._user['id'], time.time())).fetchone()
-        return bool(active_session and current and current['username'] == 'admin' and current['role'] == 'admin'
-                    and not current['disabled'] and not current['must_change_password'])
+        return bool(active_session and current and auth.is_primary_admin(c, current)
+                    and not current['must_change_password'])
 
     def is_super_admin(self, c):
         # Business reads in Drive mode contain no active sessions: the host
@@ -331,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                         need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()), '邀请口令不正确', 403)
                 if action == 'me' and method == 'GET':
                     user = self._user or maintenance.session(token, identity=c)
-                    info = maintenance.public(user) if user and not self._user else auth.user_info(user) if user else None
+                    info = maintenance.public(user) if user and not self._user else auth.user_info(user, c) if user else None
                     out = dict(user=info, csrf=user['csrf'] if user else '',
                                storage_ready=cloud.store.ready())
                 else:
@@ -606,7 +606,7 @@ class Handler(BaseHTTPRequestHandler):
                             need(isinstance(provided, str) and hmac.compare_digest(provided.encode(), invitation.encode()),
                                  "邀请口令不正确", 403)
                     if method == "GET" and action == "me":
-                        out = {"user": auth.user_info(self._user) if self._user else None,
+                        out = {"user": auth.user_info(self._user, c) if self._user else None,
                                "csrf": self._user["csrf"] if self._user else ""}
                     else:
                         need(method == "POST", "没有这个接口", 404)
@@ -837,7 +837,7 @@ class Handler(BaseHTTPRequestHandler):
         # Keep the legacy response key for older reading pages, but there is
         # only one display identity: the authenticated account username.
         return dict(nickname=self._user['username'], username=self._user['username'], judged=n,
-                    needs_username=auth.user_info(self._user)['needs_username'])
+                    needs_username=auth.user_info(self._user, c)['needs_username'])
 
     def api_set_me(self, c, parts, q):
         self.participant(c)
@@ -1379,13 +1379,12 @@ class Handler(BaseHTTPRequestHandler):
             except DriveError as e:
                 raise ApiError(400, str(e)) from e
         if parts == ["users"] and method == "GET":
-            rows = db.rows(c.execute("SELECT id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
+            rows = db.rows(c.execute("SELECT id,participant_id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
             for row in rows:
-                row['is_primary_admin'] = (row['username'] == 'admin' and row['role'] == 'admin' and not row['disabled'])
+                row['is_primary_admin'] = auth.is_primary_admin(c, row)
+                row.pop('participant_id')
             return {"users": rows, "can_manage_roles": self.can_manage_roles(c),
-                    "is_primary_admin": bool(self._user and self._user['username'] == 'admin'
-                                              and self._user['role'] == 'admin'
-                                              and not self._user['disabled'])}
+                    "is_primary_admin": auth.is_primary_admin(c, self._user)}
         if len(parts) == 2 and parts[0] == "users" and method == "PUT":
             uid = to_int(parts[1])
             need(set(b) in ({'disabled'}, {'role'}), "账户字段不正确")
@@ -1394,7 +1393,7 @@ class Handler(BaseHTTPRequestHandler):
             if 'role' in b:
                 need(self.can_manage_roles(c), "只有主管理员登录会话可以修改角色", 403)
                 need(b['role'] in ('admin', 'reader'), "角色不正确")
-                need(target['username'] != 'admin', "主管理员账号不能修改")
+                need(not auth.is_primary_account(c, target), "主管理员账号不能修改")
                 if target['role'] == b['role']:
                     return {"ok": True, "changed": False}
                 if target['role'] == 'admin' and b['role'] != 'admin':
@@ -1408,8 +1407,7 @@ class Handler(BaseHTTPRequestHandler):
                     # Re-read under the transaction so a revoked session cannot
                     # race authorization into a committed role change.
                     actor = c.execute("SELECT * FROM users WHERE id=?", (self._user['id'],)).fetchone()
-                    need(actor and actor['username'] == 'admin' and actor['role'] == 'admin'
-                         and not actor['disabled'] and not actor['must_change_password'],
+                    need(actor and auth.is_primary_admin(c, actor) and not actor['must_change_password'],
                          "主管理员会话已失效", 403)
                     current = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
                     need(current and current['role'] == target['role'], "账户状态已变化，请刷新后重试", 409)
@@ -1420,7 +1418,7 @@ class Handler(BaseHTTPRequestHandler):
                                current['role'], b['role'], 'sessions_revoked=1', db.now()))
                 return {"ok": True, "changed": True, "revoked_sessions": True}
             need(isinstance(b['disabled'], bool), "状态不正确")
-            need(target['username'] != 'admin', "主管理员账号不能停用")
+            need(not auth.is_primary_account(c, target), "主管理员账号不能停用")
             need(target['role'] != 'admin', "不能停用管理员")
             with db.tx(c):
                 c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b['disabled']), uid))
