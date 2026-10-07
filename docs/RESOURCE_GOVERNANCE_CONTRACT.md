@@ -56,6 +56,25 @@ with generation_control.request_scope(
 
 模型队列互动:后台为 3:1 的工作保持轮转，同类 FIFO，等待上限 64。取消尚未执行的后台 Future 会释放原租约，不占用后续正常任务容量。运行中的请求仍可保存结果。
 
-阶段性隔离验证：治理/旧自动化停止边界/时段及救援 33/33；协议与 HTTP 边界 12/12（其中 2 项 HTTP 与前组重叠，不相加宣称独立项数）；嵌套范围新增专项通过；Node 治理及相邻设置 8/8。模型和 Drive 均为模拟，真实 loopback 仅验证本机接口。日志在本工作区 ignored `outputs/global-governance-*.log`。最终全量与 arena 独立审查仍待后续记录，尚不作为下一次正式发布验收结论。
+阶段性隔离验证：治理/旧自动化停止边界/时段及救援 33/33；协议与 HTTP 边界 12/12（其中 2 项 HTTP 与前组重叠，不相加宣称独立项数）；嵌套范围新增专项通过；Node 治理及相邻设置 8/8。模型和 Drive 均为模拟，真实 loopback 仅验证本机接口。日志在本工作区 ignored `outputs/global-governance-*.log`。最终全量结果见下文，不能以专项通过代替全量验收。
 
 集成注意：新增表为 additive migration。旧代码不会执行全站预算；如下一版要求回滚也保持新治理契约，总控须在发布能力/回滚门禁中登记最低兼容代码，不能把“旧代码能打开库”等同于治理仍然有效。单个主业务进程为调度所有者；不宣称支持多部署共写同一 Drive 数据库。
+
+## 2026-10-07 收尾验收与待办
+
+固定候选 `58734c1`（运行时代码 `419e24c`）：Python 全量 621 项，614 通过、5 失败、1 错误、1 跳过，耗时 747.567 秒；Node 全量 93/93 通过。Python 命令为 `python -B -m unittest discover -s tests`，环境 `STORAGE_BACKEND=local`、`PYTHONPATH=tests`。完整日志为工作区 `outputs/global-governance-full.log` 和 `outputs/global-governance-node.log`。
+
+尚未通过的用例：
+
+- `test_model_groups.Groups.test_waiting_call_and_retry_revalidate_removed_group`：模拟槽位不接受新增 `priority` 参数，产生 TypeError。
+- `test_auto_generation.Supply.test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart`：重试后完成数仍为 0。
+- `test_auto_generation.Supply.test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate`：调用状态为 uncertain，预期 rejected。
+- `test_auto_generation.Supply.test_uncertain_result_requires_explicit_retry`：明确重试后完成数仍为 0。
+- `test_evolution_revocation.EvolutionRevocationSafety.test_rollback_while_waiting_for_model_slot_stops_at_transport_boundary`：调用状态为 uncertain，预期 failed。
+- `test_server_safety.SafetyTest.test_cloud_model_test_accepts_settings_and_legacy_urls`：模拟云盘版本为 7，预期 3。
+
+这些问题尚未修复，不能将本分支标为可合并或发布验收通过；后续需区分真实恢复状态回归与新增持久账本导致的测试契约变化，不能通过放宽未知结果保护取得通过。
+
+arena 固定 `84bfca4` 的独立结果仍为 3/4，详见 `LONG_SUPPLY_INDEPENDENT_REVIEW.md`。实现方已通知其未固定工作树修复后 4/4；这不是本方最终复验结论。取得新固定 SHA 后，原样复验按书隔离、scope 不静默回退、稳定步骤 ID 计数，以及 Drive 资格复查与恢复的死锁和重复调用边界。
+
+Drive 临时故障自动重试和恢复状态机尚未实施，不包含在本次功能交付中。复用结果的计费元信息、历史未知调用的独立查询也仍待后续。当前提交只交付现有治理与审查工作，不修改版本号、标签或 Release；正式合并与发版由总控负责。
