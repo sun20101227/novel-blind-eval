@@ -8,7 +8,9 @@
 - 随后补齐双向整书隔离与公共接口错误类型，重跑 `test_long_context_supply test_long_context_tasks test_long_context_memory` 29/29；强化 DB 锁外取消断言后 `test_arena_remote_guard` 2/2。以上数字有重叠，不相加作为全量数。
 - 页面：`node --test tests/automatic-tasks.test.cjs tests/long-arena.test.cjs tests/human-ai-inventory.test.cjs tests/human-ai-arena.test.cjs tests/long-context-score-dashboard.test.cjs`，23/23。
 - 资源负责人原样 `tools/review_long_supply.py`：工作树 4/4。固定提交仍需负责人独立复核；不把工作树结果冒充固定提交验收。
-- Python 编译、修改的 JS 语法检查与 `git diff --check` 通过。
+- Python 编译、修改的独立 JS 文件语法检查与 `git diff --check` 通过；这批检查没有提取 HTML 内联脚本。
+
+后续用户操作验收发现 679e954 的长篇管理页内联脚本有模板字符串语法错误，必须包含后续一行修复和页面执行测试才能交付 UI。完整记录与保留缺口见 [ARENA_USER_ACCEPTANCE.md](ARENA_USER_ACCEPTANCE.md)，不能把上述静态文案测试解释为页面已可执行。
 
 Python 环境：`STORAGE_BACKEND=local`、`PYTHONPATH=tests`、`PYTHONUTF8=1`，使用 `python -B -m unittest`。Drive 用例显式切换到模拟 Drive；所有模型均为合成返回，无真实付费调用、真实小说质量结论、生产压力或服务器部署验证。
 
