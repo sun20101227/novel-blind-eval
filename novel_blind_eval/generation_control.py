@@ -93,7 +93,7 @@ def check(c, *, quota=True):
         schedules.check_window(c, wid, quota=quota)
 
 
-def guard(*, confirmed=False):
+def guard(*, confirmed=False, reserved=False):
     from .runtime import paused
     if paused():
         raise Paused('管理员已暂停后台任务；已保存步骤可恢复')
@@ -123,7 +123,9 @@ def guard(*, confirmed=False):
         check_request(automation_request)
     if getattr(local, "job_id", None):
         with (db.read() if confirmed else db.connect()) as c:
-            check(c)
+            # Admission already charged this call. Still recheck cancellation,
+            # schedule/revision and eligibility at the actual send boundary.
+            check(c, quota=not reserved)
 
 
 def request_hash(ep, messages, max_tokens, temperature, stream):
@@ -226,8 +228,10 @@ def step(v, stage, call, validate=lambda x: x):
             value = validate(raw)
         except (ValueError, TypeError, KeyError):
             if rid:
+                from . import model_governance
                 with db.write(), db.connect() as c:
                     c.execute("UPDATE model_calls SET status='rejected' WHERE run_id=? AND stage=? AND status='succeeded'", (rid, stage))
+                    model_governance.reject_result(c, model_scope(''))
             raise
     finally:
         local.stage = old_stage

@@ -219,8 +219,12 @@ class Supply(unittest.TestCase):
                 self.assertEqual(job['status'],'failed' if failed else 'finished')
                 self.assertNotIn(jid,llm._active_jobs)
                 self.assertEqual(self.store.active_tasks,1)
-                with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+                memory, version = self.store.memory, self.remote.version
+                with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束|云盘正在完成已有任务'):
                     self.attach()
+                self.assertIs(self.store.memory, memory)
+                self.assertEqual(self.remote.version, version)
+                self.assertTrue(self.store.ready())
                 finished=waiter.submit(self.wait,jid)
                 self.assertTrue(observed.wait(2))
                 self.assertFalse(finished.done())
@@ -290,7 +294,51 @@ class Supply(unittest.TestCase):
             jid=schedules.run_window(wid)[0];self.wait(jid)
         with patch.object(transport,'complete',side_effect=self.reply) as calls:
             self.assertEqual(schedules.run_window(wid),[]);calls.assert_not_called()
+            if hasattr(control, 'request_scope'):
+                from novel_blind_eval import model_governance as governance, server
+                from test_auth import Client
+                with db.read() as c:
+                    before = [tuple(r) for r in c.execute('SELECT * FROM site_model_calls')]
+                    used = governance.totals(c, db.now()[:10])
+                    unknown = c.execute("SELECT id FROM site_model_calls WHERE status='uncertain'").fetchone()[0]
+                # Local confirmation must not clear the independent global gate.
+                resumed = control.retry(jid)
+                self.assertEqual(self.wait(resumed)['done'], 0)
+                calls.assert_not_called()
+                self.attach()
+                with db.read() as c:
+                    self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM site_model_calls')], before)
+                    self.assertEqual(governance.totals(c, db.now()[:10]), used)
+                    self.assertEqual(c.execute('SELECT calls FROM schedule_runs WHERE id=?', (wid,)).fetchone()[0], 1)
+                http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+                thread = threading.Thread(target=http.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    client = Client(f'http://127.0.0.1:{http.server_port}')
+                    code, data = client.login('admin', config.ADMIN_TOKEN)
+                    self.assertEqual(code, 200, data)
+                    path = '/api/admin/model-governance/' + unknown + '/acknowledge'
+                    self.assertEqual(client.call('POST', path, {})[0], 400)
+                    self.assertEqual(client.call('POST', path, {'acknowledge_uncertain': True}, {'X-CSRF-Token': ''})[0], 403)
+                    code, data = client.call('POST', path, {'acknowledge_uncertain': True})
+                    self.assertEqual(code, 200, data)
+                    calls.assert_not_called()
+                    with db.read() as c:
+                        row = c.execute('SELECT status,acknowledged_by FROM site_model_calls WHERE id=?', (unknown,)).fetchone()
+                        self.assertEqual(row['status'], 'acknowledged')
+                        self.assertTrue(row['acknowledged_by'])
+                        self.assertEqual(governance.totals(c, db.now()[:10]), used)
+                finally:
+                    http.shutdown(); thread.join(3); http.server_close()
+                jid = resumed
             resumed=control.retry(jid);self.assertEqual(self.wait(resumed)['done'],1)
+            self.assertEqual(calls.call_count, 3)
+            if hasattr(control, 'request_scope'):
+                with db.read() as c:
+                    self.assertEqual(governance.totals(c, db.now()[:10])['calls'], 4)
+                    self.assertEqual(c.execute('SELECT calls FROM schedule_runs WHERE id=?', (wid,)).fetchone()[0], 4)
+                    self.assertEqual(c.execute('SELECT COUNT(*) FROM generation_steps').fetchone()[0], 3)
+                    self.assertEqual(c.execute('SELECT status FROM site_model_calls WHERE id=?', (unknown,)).fetchone()[0], 'acknowledged')
 
     def test_boundary_completes_current_checkpoint_then_pauses(self):
         wid=self.window()
