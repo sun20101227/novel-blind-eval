@@ -50,7 +50,7 @@ def status(c):
     for row in runs:
         state = json.loads(row.pop('checkpoint') or '{}')
         row.update(continuous=bool(state.get('loop')), failure=state.get('failure'), next_attempt=state.get('next_attempt'),
-                   assessment=state.get('assessment'), offline_run_id=state.get('offline_run_id'))
+                   assessment=state.get('assessment'), offline_run_id=state.get('offline_run_id'), plan_id=state.get('plan_id'))
     return dict(settings=settings(c), runs=runs, production_auto_apply=False,
                 evidence_note='模型成对量表只是质量代理信号；生产启用仍需主管理员明确批准与发布。')
 

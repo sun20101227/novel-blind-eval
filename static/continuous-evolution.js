@@ -16,7 +16,7 @@ globalThis.EvolutionLoop = {
         }
         $('#loopState').textContent=state.settings.enabled?'持续研究已启用；等待新反馈或按预算处理队列。':'持续研究已暂停。';
         const byId=new Map(candidates.candidates.map(c=>[c.id,c]));
-        $('#loopRuns').innerHTML=state.runs.map(r=>{
+        $('#loopRuns').innerHTML=state.runs.filter(r=>!r.plan_id).map(r=>{
           const c=byId.get(r.candidate_id)||{};
           return `<article class="evo-row"><b>${esc(c.name)} · ${esc(r.status)}</b><p class="meta">调用 ${r.calls} 次 · 已知 token ${r.tokens} · ${esc(r.error||'')}</p><p>${esc(r.assessment?JSON.stringify(r.assessment.strata):'尚未完成成对比较')}</p><p class="meta">分层差值为模型量表代理信号，不代表真人质量提升。</p><div class="evo-actions">${r.status==='failed'?`<button data-evolution-action="retry" data-id="${r.id}">核对后继续</button>`:''}${r.assessment?.eligible&&c.status==='draft'?`<button data-evolution-action="approve" data-id="${r.candidate_id}">批准候选</button>`:''}${c.status==='approved'?`<button data-evolution-action="publish" data-id="${r.candidate_id}">启用为正式写法</button>`:''}<button data-evolution-action="inspect" data-id="${r.id}">查看正文与评测</button></div></article>`;
         }).join('')||'<p>尚无连续研究运行。</p>';
