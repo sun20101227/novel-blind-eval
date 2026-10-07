@@ -46,6 +46,9 @@ def handle(handler, method, path):
     if method == "POST" and path == "/api/admin/system/reconnect":
         cloud.store.attach(drive.Client())
         return {"ok": True}
+    if method == 'POST' and path == '/api/admin/system/recovery/cancel':
+        need(isinstance(b, dict) and not b, '暂停自动恢复无需额外字段')
+        return dict(ok=True, recovery=cloud.store.recovery.cancel())
     if path not in ("/api/admin/system/files", "/api/admin/system/restore", "/api/admin/system/credentials"):
         cloud.store.require()
     if method == "PUT" and path == "/api/admin/system/settings":

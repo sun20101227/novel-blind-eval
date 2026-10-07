@@ -169,6 +169,9 @@ function renderStorage(s){
   $("#connectionBadge").dataset.ready=String(s.ready && s.backend!=="local");
   $("#storageStatus").textContent = s.backend === "local" ? "当前为本地演示 / 兼容模式。正式部署请启用 Drive 模式。" :
     `${s.ready ? "已与云盘同步 · 每次修改立即保存" : "已暂停："+(s.error || "正在维护")}\n${((s.bytes||0)/1024/1024).toFixed(2)} MiB${s.saved_at ? " · 最近确认保存 "+new Date(s.saved_at).toLocaleString() : ""}${s.backup_error ? "\n"+s.backup_error : ""}`;
+  const r=s.recovery, labels={idle:'尚未启动',waiting:'等待自动恢复',probing:'正在核对云盘',ready:'连接正常',paused:'自动恢复已暂停',exhausted:'自动恢复次数已用完，请手动重连',needs_authorization:'需要重新授权',needs_action:'需要在网页处理'};
+  $('#storageRecovery').textContent=r?`${labels[r.state]||'等待核对'}${r.busy?' · 正在等待已有任务结束':''}${r.attempts?` · 已探测 ${r.attempts}/${r.maximum} 次`:''}${r.next_retry_at?` · 下次检查 ${new Date(r.next_retry_at*1000).toLocaleString()}`:''}${r.last_error?'\n'+r.last_error:''}`:'';
+  $('#cancelStorageRecovery').hidden=!r||!['waiting','probing'].includes(r.state);
 }
 
 async function load(){
@@ -231,6 +234,10 @@ document.addEventListener("click",async e=>{
       const r=await adminApi("/api/admin/system/oauth/start",{method:"POST",body:{client_id:$("#googleClientId").value,client_secret:$("#googleClientSecret").value}});
       $("#googleClientSecret").value="";location.assign(r.url);
     }else if(b.id==="reconnect"){await adminApi("/api/admin/system/reconnect",{method:"POST"});await load();}
+    else if(b.id==='cancelStorageRecovery'){
+      const r=await adminApi('/api/admin/system/recovery/cancel',{method:'POST',body:{}});
+      if(current){current.storage.recovery=r.recovery;renderStorage(current.storage);}
+    }
     else if(b.id==="saveSettings"){
       const body=Object.fromEntries(fields.map(([k,,type])=>[k,type==="number" ? Number($("#setting_"+k).value) : $("#setting_"+k).value.trim()]));
       body.ARENA_REVEAL=$("#setting_ARENA_REVEAL").value === "1";

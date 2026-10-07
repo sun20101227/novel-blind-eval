@@ -177,7 +177,8 @@ class BoundedHTTPServer(HTTPServer):
         if method == b'GET' and path == '/api/health':
             return 'health'
         if (method == b'GET' and path == '/api/admin/system') or path in {
-                '/api/admin/system/reconnect', '/api/admin/system/oauth/start', '/api/admin/system/oauth/callback'}:
+                '/api/admin/system/reconnect', '/api/admin/system/recovery/cancel',
+                '/api/admin/system/oauth/start', '/api/admin/system/oauth/callback'}:
             return 'control'
         if method in (b'POST', b'PUT') and path in {
                 '/api/admin/system/restore', '/api/admin/system/books', '/api/admin/system/import',

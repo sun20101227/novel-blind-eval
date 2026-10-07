@@ -698,6 +698,7 @@ class Handler(BaseHTTPRequestHandler):
             auth = drive.oauth.finish((query.get("state") or [""])[0], (query.get("code") or [""])[0], browser,
                                       error=(query.get("error") or [""])[0])
             stage = "busy"
+            cloud.store.recovery.cancel()
             with cloud.store.lock:
                 if cloud.store.active_tasks or (cloud.store.memory is not None and not cloud.store.error and
                         cloud.store.memory.execute("SELECT 1 FROM jobs WHERE status='running' LIMIT 1").fetchone()):
@@ -1877,6 +1878,8 @@ def serve():
     long_context_tasks.start()
     from . import downloads
     downloads.start_worker()
+    from . import storage_recovery
+    storage_recovery.start()
     from .runtime import Monitor
     monitor = Monitor(httpd)
     try:
@@ -1885,6 +1888,7 @@ def serve():
     except KeyboardInterrupt:
         pass
     finally:
+        storage_recovery.stop()
         monitor.close()
         httpd.server_close()
         logs.event('runtime.exit')

@@ -21,6 +21,7 @@ TTL = 3600
 SYSTEM_ACTIONS = {
     ('GET', '/api/admin/system'), ('POST', '/api/admin/system/oauth/start'),
     ('POST', '/api/admin/system/reconnect'), ('GET', '/api/admin/system/files'),
+    ('POST', '/api/admin/system/recovery/cancel'),
     ('POST', '/api/admin/system/restore'), ('POST', '/api/admin/system/update/check'),
     ('POST', '/api/admin/system/update/install'), ('POST', '/api/admin/system/update/rollback'),
 }

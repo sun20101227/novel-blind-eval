@@ -2,12 +2,15 @@
 import base64
 import hashlib
 import json
+import math
+import random
 import secrets
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from email.utils import parsedate_to_datetime
 
 from . import credentials
 
@@ -17,14 +20,32 @@ MAX_FILE = 128 * 1024 * 1024
 
 
 class DriveError(Exception):
-    pass
+    def __init__(self, message, *, category='unknown', retryable=False, status=None, retry_after=None, uncertain=False):
+        super().__init__(message)
+        self.category, self.retryable, self.status = category, retryable, status
+        self.retry_after, self.uncertain = retry_after, uncertain
 
 
 class Conflict(DriveError):
-    pass
+    def __init__(self, message):
+        super().__init__(message, category='conflict', status=412)
 
 
-def http_error(status, body):
+class Cancelled(DriveError):
+    def __init__(self):
+        super().__init__('云盘重试已取消', category='cancelled')
+
+
+def retry_after(headers):
+    value = next((str(v) for k, v in (headers or {}).items() if k.lower() == 'retry-after'), '')
+    try:
+        seconds = float(value) if value.strip().isdigit() else parsedate_to_datetime(value).timestamp() - time.time()
+        return max(0, seconds) if math.isfinite(seconds) else None
+    except (ValueError, TypeError, OverflowError):
+        return None
+
+
+def http_error(status, body, headers=None):
     """Translate only known Google error codes; never expose raw provider text."""
     reasons = set()
     try:
@@ -41,45 +62,64 @@ def http_error(status, body):
     if status == 412:
         return Conflict("云盘数据已被其他实例修改，请重新连接；不要同时运行两台服务器")
     if reasons & {"accessNotConfigured", "SERVICE_DISABLED", "API_DISABLED"}:
-        return DriveError("此 OAuth 客户端所属的 Google Cloud 项目未启用 Google Drive API，或 API 已被停用。请在同一项目启用 Google Drive API，等几分钟后点击「重新连接云盘」；不必重复授权。")
+        return DriveError("此 OAuth 客户端所属的 Google Cloud 项目未启用 Google Drive API，或 API 已被停用。请在同一项目启用 Google Drive API，等几分钟后点击「重新连接云盘」；不必重复授权。", category='configuration', status=status)
     if reasons & {"invalid_client", "unauthorized_client", "deleted_client"}:
-        return DriveError("Google OAuth 客户端配置无效。请核对同一个 Web 应用的 Client ID 和 Client Secret，保存新凭据后重新授权。")
+        return DriveError("Google OAuth 客户端配置无效。请核对同一个 Web 应用的 Client ID 和 Client Secret，保存新凭据后重新授权。", category='configuration', status=status)
     if "redirect_uri_mismatch" in reasons:
-        return DriveError("Google OAuth 回调地址不匹配。请在 Google 控制台登记系统设置显示的完整回调地址，然后重新授权。")
+        return DriveError("Google OAuth 回调地址不匹配。请在 Google 控制台登记系统设置显示的完整回调地址，然后重新授权。", category='configuration', status=status)
     if "invalid_grant" in reasons:
-        return DriveError("Google 授权码或刷新令牌已失效，请重新授权；测试状态的 OAuth 应用可能在 7 天后失去离线授权。")
+        return DriveError("Google 授权码或刷新令牌已失效，请重新授权；测试状态的 OAuth 应用可能在 7 天后失去离线授权。", category='authorization', status=status)
     if reasons & {"insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT", "appNotAuthorizedToFile", "insufficientFilePermissions"}:
-        return DriveError("Google 未授予所需的云盘文件权限。请使用拥有工作目录的账号重新授权，并勾选允许管理此应用创建的文件。")
+        return DriveError("Google 未授予所需的云盘文件权限。请使用拥有工作目录的账号重新授权，并勾选允许管理此应用创建的文件。", category='permission', status=status)
     if "storageQuotaExceeded" in reasons:
-        return DriveError("个人 Google Drive 存储空间不足。请释放云盘空间后点击「重新连接云盘」。")
-    if status == 429 or reasons & {"rateLimitExceeded", "userRateLimitExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "QUOTA_EXCEEDED"}:
-        return DriveError("Google Drive API 请求额度已达上限，请稍后重新连接，或在 Google Cloud 控制台检查配额。")
+        return DriveError("个人 Google Drive 存储空间不足。请释放云盘空间后点击「重新连接云盘」。", category='quota', status=status)
+    if reasons & {'dailyLimitExceeded', 'QUOTA_EXCEEDED'}:
+        return DriveError('Google Drive API 每日请求额度已达上限，请检查配额后在网页重连。', category='quota', status=status)
+    if status == 429 or reasons & {"rateLimitExceeded", "userRateLimitExceeded", "RATE_LIMIT_EXCEEDED"}:
+        return DriveError("Google Drive API 请求额度暂时受限，将按服务端等待时间重试。", category='rate_limit', retryable=True, status=status, retry_after=retry_after(headers))
     if status == 401:
-        return DriveError("Google 拒绝了访问凭据（HTTP 401），请在网页重新授权。")
+        return DriveError("Google 拒绝了访问凭据（HTTP 401），请在网页重新授权。", category='authorization', status=status)
     if status == 403:
-        return DriveError("Google 拒绝了云盘访问（HTTP 403）。请检查 OAuth 客户端所在项目是否启用 Drive API，以及账号和文件权限。")
+        return DriveError("Google 拒绝了云盘访问（HTTP 403）。请检查 OAuth 客户端所在项目是否启用 Drive API，以及账号和文件权限。", category='permission', status=status)
     if status == 404:
-        return DriveError("云盘文件不存在或当前 Google 账号无权访问")
-    return DriveError(f"Google 服务返回 HTTP {status}，本次操作未确认成功；请稍后重试。")
+        return DriveError("云盘文件不存在或当前 Google 账号无权访问", category='not_found', status=status)
+    return DriveError(f"Google 服务返回 HTTP {status}，本次操作未确认成功；请稍后重试。", category='temporary' if 500 <= status <= 599 else 'unknown', retryable=500 <= status <= 599, status=status, retry_after=retry_after(headers))
 
 
-def request(url, *, method="GET", data=None, headers=None, limit=MAX_FILE):
+def request(url, *, method="GET", data=None, headers=None, limit=MAX_FILE, attempts=1, cancel=None):
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            body = r.read(limit + 1)
-            if len(body) > limit:
-                raise DriveError("云盘文件超过当前内存存储上限（128 MiB）")
-            return body, dict(r.headers)
-    except urllib.error.HTTPError as e:
-        with e:
-            try:
-                body = e.read(16 * 1024)
-            except OSError:
-                body = b""
-        raise http_error(e.code, body) from None
-    except (OSError, TimeoutError):
-        raise DriveError("无法连接 Google，稍后在网页重试") from None
+    # A lost write response must be reconciled, never blindly sent again.
+    attempts = max(1, min(3, attempts)) if method in ('GET', 'HEAD') else 1
+    for attempt in range(attempts):
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read(limit + 1)
+                if len(body) > limit:
+                    raise DriveError("云盘文件超过当前内存存储上限（128 MiB）", category='capacity')
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled()
+                return body, dict(r.headers)
+        except urllib.error.HTTPError as e:
+            with e:
+                try:
+                    body = e.read(16 * 1024)
+                except OSError:
+                    body = b""
+            error = http_error(e.code, body, e.headers)
+            error.uncertain = method not in ('GET', 'HEAD') and 500 <= e.code <= 599
+        except (OSError, TimeoutError):
+            error = DriveError("无法连接 Google，稍后在网页重试", category='network', retryable=True, uncertain=method not in ('GET', 'HEAD'))
+        delay = max(random.uniform(.25, .5) * 2 ** attempt, error.retry_after or 0)
+        # Long Retry-After waits belong to the nonblocking recovery coordinator.
+        if not error.retryable or attempt + 1 == attempts or delay > 2:
+            raise error from None
+        if cancel is not None:
+            if cancel.wait(delay):
+                raise Cancelled()
+        else:
+            time.sleep(delay)
 
 
 def token_exchange(values):
@@ -148,8 +188,9 @@ oauth = OAuth()
 
 
 class Client:
-    def __init__(self, auth=None):
+    def __init__(self, auth=None, *, cancel=None, create_workspace=True):
         self.auth = auth or credentials.read()
+        self.cancel, self.create_workspace = cancel, create_workspace
         self.access = ""
         self.expires = 0
         self.lock = threading.RLock()
@@ -158,20 +199,35 @@ class Client:
         self.file_id = ""
         self.etag = ""
 
-    def call(self, path, *, method="GET", data=None, headers=None):
+    def authorize(self, rejected=None):
         with self.lock:
-            if time.monotonic() >= self.expires:
+            if self.cancel is not None and self.cancel.is_set():
+                raise Cancelled()
+            if time.monotonic() >= self.expires or rejected is not None and rejected == self.access:
                 if not all(self.auth.get(key) for key in ("google_client_id", "google_client_secret", "google_refresh_token")):
-                    raise DriveError("尚未保存完整的 Google 授权凭据，请先点击「授权 / 重新授权 Google」完成授权。")
+                    raise DriveError("尚未保存完整的 Google 授权凭据，请先点击「授权 / 重新授权 Google」完成授权。", category='authorization')
                 result = token_exchange(dict(client_id=self.auth.get("google_client_id", ""),
                                              client_secret=self.auth.get("google_client_secret", ""),
                                              refresh_token=self.auth.get("google_refresh_token", ""), grant_type="refresh_token"))
                 self.access = result["access_token"]
                 self.expires = time.monotonic() + max(1, int(result.get("expires_in", 3600)) - 60)
-            hdr = {"Authorization": "Bearer " + self.access, **(headers or {})}
+            return self.access
+
+    def call(self, path, *, method="GET", data=None, headers=None):
         # A slow raw-book transfer must not monopolize the OAuth token lock
         # and prevent an unrelated database checkpoint from reaching Drive.
-        return request(path if path.startswith("https://") else API + path, method=method, data=data, headers=hdr)
+        for attempt in range(2):
+            access = self.authorize()
+            hdr = {"Authorization": "Bearer " + access, **(headers or {})}
+            try:
+                return request(path if path.startswith("https://") else API + path, method=method, data=data, headers=hdr,
+                               attempts=3, cancel=self.cancel)
+            except DriveError as exc:
+                if attempt or exc.status != 401 or exc.category != 'authorization':
+                    raise
+                # A definite authentication rejection did not apply the write.
+                # Refresh once, and reuse another request's concurrent refresh.
+                self.authorize(rejected=access)
 
     def json(self, path, *, method="GET", body=None):
         raw, _ = self.call(path, method=method, data=json.dumps(body).encode() if body is not None else None,
@@ -198,6 +254,8 @@ class Client:
                             "appProperties has { key='renwei' and value='workspace-v1' })")
         if len(folders) > 1:
             raise DriveError("发现多个应用数据目录，请先在云盘保留唯一的工作目录")
+        if not folders and not self.create_workspace:
+            raise DriveError('尚未核对到云盘工作目录，请在网页确认后重新连接', category='not_found')
         folder = folders[0] if folders else self.json("/files", method="POST", body=dict(
             name="novel-blind-eval", mimeType="application/vnd.google-apps.folder", appProperties={"novel-blind-eval": "workspace-v1"}))
         self.folder = folder["id"]
