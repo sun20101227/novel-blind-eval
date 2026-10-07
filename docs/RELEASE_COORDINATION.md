@@ -67,6 +67,20 @@
 | codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
 
 
+| codex/integration-security-audit | 02bdd51：离线 self_evolution 三表与生产 evolution schema 隔离，旧库完整性校验及原子重命名迁移；4520c68：可选旧研究路由兼容补丁，供集成人员选择；详见 docs/INTEGRATION_SCHEMA_AUDIT.md。按最新分工仅在功能分支登记 | 迁移 6/6、离线/生产安全 4/4、HTTP/Drive 合约 3/3；扩展 25 项 24 通过（长上下文缺 compression_ratio）；账户安全 61 项 60 通过（人工 AI 错误文案断言不匹配）；编译及 diff-check 通过。未改版本元数据/Release/标签，未推 main | Codex |
+
+| codex/integration-security-audit | 安全收尾：bce8013 稳定主管理员身份（集成已采用为 2fd530e）；815e238 严格设置类型与关闭邀请后的共享阅读修复；9c83622 隔离测试站点 HTTP 配额且保留真实限流。详见 docs/INTEGRATION_SECURITY_AUDIT.md；按收尾分工仅提交功能分支 | 分支混合 HTTP/Drive/账号/任务回归 96/96、管理员 41/41、Node 74/74；固定候选 2fd530e 原始仍缺 815e238，候选加该补丁的相关 HTTP 5/5；未冻结最终候选，未声称全量集成通过；语法和 diff-check 通过；未改版本/标签/Release/main | Codex |
+
+| codex/integration-security-audit | 29fd821 最终候选只读复核：815e238→fe853c0、9c83622→14ea698 补丁内容完全一致；用途隔离及权限已复核，本范围无未修复代码级发布阻断；详细证据与范围见 docs/INTEGRATION_SECURITY_AUDIT.md | 固定候选混合 137 项：136 通过、1 次 WinError 10053 连接中止；故障救援单独复跑 5/5，用途隔离/长篇权限与恢复 11/11；不将混合运行称为全通过，最终全量门禁及后续写作差异待总控；仅文档、未改集成目录/版本/标签/Release/main | Codex |
+
+| codex/integration-security-audit | 49dbdaa 新增三项发布阻断复现与交接：跨模块留出进入长篇训练反馈、回滚后排队演进仍调用、普通管理员通过通用状态接口重新启用回滚写法；仅新增独立只读审查脚本与精确 HTTP/SQL 前置文档，修复归写作负责人 | 原有演进定向 16/16；新增隔离脚本在 49dbdaa 上稳定复现 3 个失败（分别泄漏留出文本、新增 4 次模型调用、HTTP 200 后可再次生成）；修复前不予发布；未写集成目录/版本/main | Codex |
+
+| codex/integration-security-audit | b766cdc 原样固定提交安全复验：原三项演进阻断全部关闭，新增两项未回滚正常功能对照；脚本 b6c4990，详细证据见 docs/CONTINUOUS_EVOLUTION_SECURITY_REVIEW.md；未合入或重复应用依赖父提交 | 独立三项复现＋两项正常对照 5/5；相关演进/反馈/撤销/预算回归 23/23；回滚后 0 新调用、重启用 HTTP 403、留出不进入提议，正常写法 HTTP 200 且生成和排队演进成功；仅审查脚本/文档，未改集成目录/版本/main | Codex |
+
+| codex/automatic-tasks-acceptance | 自动任务精简独立验收：两任务共享预算、未知调用隔离、暂停发送边界；新具名任务及库存可移植验收脚本；仅测试/文档，f15e063 ci-storage-fixtures 继续待合入 | 旧自动化新增3项2过1失败：等待模型名额期间暂停仍发1次；复用高风险6/6；实现方提交前隔离快照长篇4/4、库存2/2，非最终提交通过；待writing修停止边界及固定候选复验，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md；未改业务/版本/main | Codex |
+
+| codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
