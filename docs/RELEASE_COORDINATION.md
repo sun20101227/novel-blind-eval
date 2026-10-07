@@ -57,6 +57,8 @@
 
 | codex/integration-security-audit | 02bdd51：离线 self_evolution 三表与生产 evolution schema 隔离，旧库完整性校验及原子重命名迁移；4520c68：可选旧研究路由兼容补丁，供集成人员选择；详见 docs/INTEGRATION_SCHEMA_AUDIT.md。按最新分工仅在功能分支登记 | 迁移 6/6、离线/生产安全 4/4、HTTP/Drive 合约 3/3；扩展 25 项 24 通过（长上下文缺 compression_ratio）；账户安全 61 项 60 通过（人工 AI 错误文案断言不匹配）；编译及 diff-check 通过。未改版本元数据/Release/标签，未推 main | Codex |
 
+| codex/integration-security-audit | 安全收尾：bce8013 稳定主管理员身份（集成已采用为 2fd530e）；815e238 严格设置类型与关闭邀请后的共享阅读修复；9c83622 隔离测试站点 HTTP 配额且保留真实限流。详见 docs/INTEGRATION_SECURITY_AUDIT.md；按收尾分工仅提交功能分支 | 分支混合 HTTP/Drive/账号/任务回归 96/96、管理员 41/41、Node 74/74；固定候选 2fd530e 原始仍缺 815e238，候选加该补丁的相关 HTTP 5/5；未冻结最终候选，未声称全量集成通过；语法和 diff-check 通过；未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
