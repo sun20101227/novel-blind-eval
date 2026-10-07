@@ -18,6 +18,10 @@ class Busy(Exception):
     pass
 
 
+class Paused(ValueError):
+    uncertain = False
+
+
 class Pool:
     def __init__(self, workers, waiting, name):
         self.workers, self.waiting = workers, waiting
@@ -45,7 +49,10 @@ class Pool:
                     self.active -= 1
                 lease.close()
         try:
-            return self.executor.submit(invoke)
+            future = self.executor.submit(invoke)
+            # A cancelled queued future never enters invoke()/finally.
+            future.add_done_callback(lambda result: lease.close() if result.cancelled() else None)
+            return future
         except BaseException:
             lease.close()
             raise

@@ -17,6 +17,8 @@ from novel_blind_eval import cloud_books, config, db, drive, llm, model_diagnost
 
 class ModelTests(unittest.TestCase):
     def setUp(self):
+        from model_budget_fixture import isolate_model_budget
+        isolate_model_budget(self)
         self.requests = []
         requests = self.requests
         class Stub(BaseHTTPRequestHandler):

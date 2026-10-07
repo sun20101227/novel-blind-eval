@@ -1204,6 +1204,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, c, method, parts, q):
         from . import management
+        if parts and parts[0] == 'model-governance':
+            from . import model_governance as governance
+            if method == 'GET' and len(parts) == 1:
+                return {**governance.status(c), 'can_manage': self.is_super_admin(c)}
+            try:
+                with db.tx(c):
+                    need(self.is_super_admin(c), '全站资源治理需要主管理员会话', 403)
+                    if method == 'PUT' and len(parts) == 1:
+                        return governance.configure(c, self.body())
+                    if method == 'POST' and len(parts) == 3 and parts[2] == 'acknowledge':
+                        return governance.acknowledge(c, parts[1], self._user['id'], self.body().get('acknowledge_uncertain'))
+                    raise ApiError(404, '没有这个资源治理接口')
+            except ValueError as exc:
+                raise ApiError(400, str(exc)) from None
         if parts and parts[0] == 'evolution':
             from . import evolution
             body = self.body() if method in ('POST', 'PUT', 'DELETE') else {}

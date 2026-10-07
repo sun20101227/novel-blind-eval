@@ -30,6 +30,25 @@ def call(port, path='/api/health', data=None, token=None):
 
 
 class AdmissionTest(unittest.TestCase):
+    def test_cancelled_queued_future_releases_its_lease(self):
+        pool = runtime.Pool(1, 1, 'cancelled-lease')
+        self.addCleanup(pool.close)
+        release, entered = threading.Event(), threading.Event()
+        def running():
+            entered.set()
+            release.wait(3)
+        first = pool.run(pool.reserve(), running)
+        try:
+            self.assertTrue(entered.wait(2))
+            second = pool.run(pool.reserve(), lambda: self.fail('cancelled work ran'))
+            self.assertTrue(second.cancel())
+            self.assertEqual(pool.snapshot()['queued'], 0)
+            healthy = pool.run(pool.reserve(), lambda: 'healthy')
+        finally:
+            release.set()
+        first.result(2)
+        self.assertEqual(healthy.result(2), 'healthy')
+        self.assertEqual(pool.snapshot()['active'] + pool.snapshot()['queued'], 0)
     def test_overload_survives_validation_wrapper_for_http_503(self):
         with patch.object(management, '_handle', side_effect=runtime.Busy('full')):
             with self.assertRaises(runtime.Busy):
@@ -163,6 +182,13 @@ class RescueTest(unittest.TestCase):
 
     def action(self, **data):
         return call(self.port, '/action', data, self.service.token)
+
+    def test_rescue_status_and_pause_do_not_wait_for_business_locks_or_workers(self):
+        from novel_blind_eval import models
+        with cloud.store.lock, models._slots, patch.object(runtime, 'background', side_effect=AssertionError('business pool consulted')):
+            self.assertEqual(call(self.port, '/status', token=self.service.token)[0], 200)
+            self.assertEqual(self.action(action='pause')[0], 202)
+            self.assertTrue(self.service.status()['paused'])
 
     def test_authentication_fixed_actions_pause_and_dead_child_status(self):
         process = self.child()

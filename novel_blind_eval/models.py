@@ -35,6 +35,8 @@ _discovering, _discover_lock = set(), threading.Lock()
 _slots = threading.Condition()
 _inflight = 0
 _waiting = deque()
+_priority_turn = 0
+_priority_cycle = ('interactive', 'interactive', 'interactive', 'background')
 _routing = threading.local()
 _discovery_pool = Pool(2, 4, 'model-discovery')
 
@@ -44,10 +46,12 @@ def encode(value):
 
 
 @contextmanager
-def slot():
-    global _inflight
+def slot(*, priority='background', check=None):
+    global _inflight, _priority_turn
     from . import generation_control as control
-    ticket = object()
+    if priority not in ('interactive', 'background'):
+        raise ValueError('模型队列优先级不正确')
+    ticket = (object(), priority)
     with _slots:
         if len(_waiting) >= 64:
             raise Busy('模型等待队列已满，请稍后重试')
@@ -58,9 +62,18 @@ def slot():
             # Never hold the queue lock across database checks. Cancellation,
             # expired windows and shutdown can release waiters immediately.
             control.guard(confirmed=True)
+            if check:
+                check()
             with _slots:
-                if _waiting[0] is ticket and _inflight < max(1, min(10, config.LLM_CONCURRENCY)):
-                    _waiting.popleft()
+                selected, turn = None, _priority_turn
+                for offset in range(len(_priority_cycle)):
+                    turn = (_priority_turn + offset) % len(_priority_cycle)
+                    selected = next((t for t in _waiting if t[1] == _priority_cycle[turn]), None)
+                    if selected is not None:
+                        break
+                if selected is ticket and _inflight < max(1, min(10, config.LLM_CONCURRENCY)):
+                    _waiting.remove(ticket)
+                    _priority_turn = (turn + 1) % len(_priority_cycle)
                     _inflight += 1
                     acquired = True
                     _slots.notify_all()

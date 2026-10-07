@@ -5,9 +5,10 @@ const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Toke
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
 const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal);
+const governanceEditor = new ModelGovernanceEditor($('#modelGovernance'), api, on, signal);
 const panelLoads=new Map();
 function loadPanel(name,force=false){
-  const loaders={model:()=>modelEditor.load(false),mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
+  const loaders={model:async()=>{await modelEditor.load(false);await governanceEditor.load();},mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
   if(!loaders[name])return Promise.resolve();
   if(force)panelLoads.delete(name);
   if(!panelLoads.has(name)){const task=loaders[name]().catch(e=>{panelLoads.delete(name);throw e;});panelLoads.set(name,task);}

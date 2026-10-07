@@ -34,6 +34,8 @@ class NetworkSafety(unittest.TestCase):
         self.assertEqual(self.requests, [])
 
     def setUp(self):
+        from model_budget_fixture import isolate_model_budget
+        isolate_model_budget(self)
         self.mode, self.code, self.requests, self.stolen = 'redirect', 302, [], []
         owner = self
         class Target(BaseHTTPRequestHandler):

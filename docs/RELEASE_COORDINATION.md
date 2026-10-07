@@ -85,6 +85,8 @@
 
 | codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 基于 b1c489c 并同步 92c88d0 的下一批横向治理：统一模型调用/token 持久预留、步骤/账号范围与未知结果保护、3:1 有界队列、取消 Future 释放容量、主管理员网页预算与确认；公共契约 docs/RESOURCE_GOVERNANCE_CONTRACT.md；不属于 2.6.8 | 阶段治理/自动化/时段/救援 33/33，协议及 HTTP 12/12（有重叠），嵌套范围专项通过，Node 8/8；全量及 arena 独立验收待后续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
