@@ -1245,10 +1245,10 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ['human-ai', 'inventory']:
             from . import human_ai_inventory
             if method == 'GET':
-                return human_ai_inventory.status(c)
+                return dict(human_ai_inventory.status(c), can_edit=self.is_super_admin(c))
             if method == 'PUT':
                 need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
-                return human_ai_inventory.save(c, b)
+                return dict(human_ai_inventory.save(c, b), can_edit=True)
         if len(parts) == 4 and parts[:2] == ['human-ai', 'tasks'] and parts[3] == 'retry' and method == 'POST':
             need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
             need(set(b) <= {'acknowledge_uncertain'} and b.get('acknowledge_uncertain') is True, '请明确确认可能重复计费')
