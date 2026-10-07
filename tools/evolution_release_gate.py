@@ -46,6 +46,30 @@ def _run_test(label: str, pattern: str) -> None:
         raise SystemExit(result.returncode)
 
 
+def _run_calibration_cli() -> None:
+    print("[gate] deterministic calibration CLI")
+    result = subprocess.run([sys.executable, "-B", "tools/calibrate_long_context.py", "--seed", "20261007"],
+                            cwd=ROOT, text=True, capture_output=True)
+    if result.returncode:
+        print(result.stdout, end="")
+        print(result.stderr, end="", file=sys.stderr)
+        raise SystemExit(result.returncode)
+    import json
+    try:
+        payload = json.loads(result.stdout)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("calibration CLI did not return JSON") from exc
+    if payload.get("reproducible") is not True:
+        raise RuntimeError("calibration result is not reproducible")
+    rows = payload.get("strategies", [])
+    if {row.get("strategy") for row in rows} != {"tail", "rolling_summary", "hierarchical"}:
+        raise RuntimeError("calibration strategy matrix is incomplete")
+    for row in rows:
+        if row.get("retry_count") != 1 or row.get("recovered_runs") != 1 or row.get("recovery_rate") != 1.0:
+            raise RuntimeError(f"retry recovery gate failed for {row.get('strategy')}")
+        print(f"[gate][retry-alert] {row['strategy']}: recovered retry verified")
+
+
 def _changed_files() -> set[str]:
     """Include committed branch changes and a developer's dirty worktree."""
     names: set[str] = set()
@@ -119,6 +143,7 @@ def main() -> int:
     print(f"Evolution release gates in {ROOT}")
     _policy_gate()
     _secret_scan()
+    _run_calibration_cli()
     for label, pattern in TEST_GATES:
         _run_test(label, pattern)
     print("[gate] all model-evolution release gates passed")
