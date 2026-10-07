@@ -78,4 +78,4 @@
 .download-task-heading{display:flex;gap:12px;align-items:baseline;justify-content:space-between}.download-task-heading strong{min-width:0}.download-task .mini-badge{flex:none}
 .download-task[data-state="failed"],.download-task[data-state="interrupted"]{border-left:3px solid #b17440}.download-task[data-state="saved"]{border-left:3px solid #56806a}
 .download-url{color:var(--muted);font-size:11px;font-family:var(--mono)}.download-preview{margin-top:26px}.download-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:460px;overflow:auto}
-@media(max-width:600px){.download-flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.download-task{padding:15px}.download-actions button{flex:1;min-height:42px}.download-task-heading{align-items:flex-start}}
+@media(max-width:600px){.download-flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.download-task{padding:15px}.download-actions button{flex:1 1 120px;min-width:0;max-width:100%;min-height:44px}.download-task-heading{align-items:flex-start}}
