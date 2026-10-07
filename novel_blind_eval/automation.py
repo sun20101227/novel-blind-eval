@@ -279,6 +279,18 @@ def _check(c, item):
     return current
 
 
+def check_request(item):
+    """Recheck durable task state while queued and immediately before sending."""
+    from .generation_control import Paused
+    with db.read() as c:
+        try:
+            _check(c, item)
+        except ValueError as exc:
+            # The guard has not sent anything; do not turn a pause into an
+            # ambiguous upstream result that requires a paid-retry warning.
+            raise Paused(str(exc)) from None
+
+
 def call(item, stage, messages, validator=lambda value: value, temperature=None):
     from .generation_control import guard
     guard()
@@ -311,7 +323,11 @@ def call(item, stage, messages, validator=lambda value: value, temperature=None)
             c.execute('UPDATE automation_inputs SET message=?,updated_at=? WHERE id=?', ('正在处理：' + stage, db.now(), sid))
     if raw is None:
         llm._usage.calls = llm._usage.tokens = 0
+        from .generation_control import local
+        previous_request = getattr(local, 'automation_request', None)
+        local.automation_request = item
         try:
+            guard()
             raw = llm.chat(messages, ep=ep, temperature=item['profile']['temperature'] if temperature is None else temperature,
                            stream=item['profile']['stream'], attempts=1, max_tokens=min(16000, 2 * item['profile']['max_chars'] + 1000))
         except Exception as exc:
@@ -324,6 +340,11 @@ def call(item, stage, messages, validator=lambda value: value, temperature=None)
             if unknown:
                 raise Uncertain('模型结果未确认，需明确确认可能重复计费后续跑', 409) from None
             raise
+        finally:
+            if previous_request is None:
+                del local.automation_request
+            else:
+                local.automation_request = previous_request
         # Preserve paid output even when the user paused while the request ran.
         # Publication still requires _check below; an ambiguous save is reconciled on reconnect.
         with db.write(), db.connect() as c:

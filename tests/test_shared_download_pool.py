@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 import test_user_uploads
 from collector import service
-from novel_blind_eval import blind_protocol, cloud_books, config, db, downloads, drive, llm, server
+from novel_blind_eval import blind_protocol, cloud_books, config, db, downloads, drive, llm, server, human_ai_tasks
 
 TEXT = ('第1章 雨夜\n' + '她推开旧院的门，窗前亮着一盏灯。' * 80).encode()
 TOKEN = 'collector-synthetic-token-123456'
@@ -46,6 +46,9 @@ class SharedPool(unittest.TestCase):
                 return '人物雨夜返家，发现院中灯光，决定敲门。'
             return '夜色沉在屋檐下。他放下行囊，抬手叩响木门。' * 62
         with patch.object(llm, 'chat', side_effect=reply) as model:
+            code, result = self.fx.alice.call('POST', '/api/human-ai', {'request_key': key}, self.fx.access)
+            self.assertEqual(code, 202, result)
+            human_ai_tasks.process(result['task']['id'])
             code, result = self.fx.alice.call('POST', '/api/human-ai', {'request_key': key}, self.fx.access)
         self.assertEqual(code, 200, result)
         self.assertEqual(model.call_count, 2)
@@ -170,7 +173,7 @@ class SharedPool(unittest.TestCase):
                 self.assertTrue(cloud_books.shared_allowed(self.fx.f.remote.files[item['id']]))
                 self.battle('source-' + source)
                 with db.read() as c:
-                    self.assertEqual(c.execute('SELECT source_file_id FROM blind_cases WHERE request_key=?', ('source-' + source,)).fetchone()[0], item['id'])
+                    self.assertEqual(c.execute('SELECT bc.source_file_id FROM blind_cases bc JOIN human_ai_tasks t ON t.case_id=bc.id JOIN human_ai_requests r ON r.task_id=t.id WHERE r.request_key=?', ('source-' + source,)).fetchone()[0], item['id'])
         code, catalog = self.fx.guest.call('GET', '/api/user/books', headers=self.fx.header)
         self.assertEqual(code, 200); self.assertEqual(len(catalog['books']), len(sources)); self.fx.assert_public_book(catalog)
         self.assertEqual(self.fx.guest.call('DELETE', '/api/user/books', {}, self.fx.header)[0], 403)
@@ -188,7 +191,13 @@ class SharedPool(unittest.TestCase):
                 self.assertEqual(code, 404, result)
         with patch.object(llm, 'chat') as model:
             code, result = self.fx.alice.call('POST', '/api/human-ai', {'request_key': 'heldout'}, self.fx.access)
-            self.assertEqual(code, 409, result); model.assert_not_called()
+            self.assertEqual(code, 202, result)
+            task = result['task']['id']
+            human_ai_tasks.process(task)
+            state = self.fx.alice.call('GET', '/api/human-ai/tasks/' + task, headers=self.fx.access)
+            self.assertEqual(state[1]['task']['status'], 'failed', state)
+            model.assert_not_called()
+            self.assertEqual(self.fx.alice.call('POST', '/api/human-ai/tasks/' + task + '/cancel', {}, self.fx.access)[0], 200)
         for name, raw, props in [('private.txt', TEXT, {'visibility': 'private'}),
                                  ('ai.txt', TEXT, {'source_kind': 'ai'}), ('wrong.bin', TEXT, {}),
                                  ('nul.txt', b'\0' * 1000, {}), ('html.txt', b'<html>' + b'x' * 1000, {})]:
@@ -198,7 +207,7 @@ class SharedPool(unittest.TestCase):
         good = cloud_books.upload('正常书.txt', TEXT + '尾声'.encode(), uploader=cloud_books.actor(source='system'))
         self.battle('good-source')
         with db.read() as c:
-            self.assertEqual(c.execute("SELECT source_file_id FROM blind_cases WHERE request_key='good-source'").fetchone()[0], good['id'])
+            self.assertEqual(c.execute("SELECT bc.source_file_id FROM blind_cases bc JOIN human_ai_tasks t ON t.case_id=bc.id JOIN human_ai_requests r ON r.task_id=t.id WHERE r.request_key='good-source'").fetchone()[0], good['id'])
             self.assertTrue(c.execute("SELECT 1 FROM book_usage WHERE book='正常书'").fetchone())
 
     def test_drive_query_never_filters_public_provenance(self):

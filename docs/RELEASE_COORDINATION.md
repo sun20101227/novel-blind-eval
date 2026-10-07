@@ -15,6 +15,11 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/human-ai-ready-pool | 人工 AI 每账号预热一份、领取后补充；空库存 202 持久任务、本人状态/取消/恢复及主管理员未知计费确认；页面轮询与迟到响应保护；旧请求兼容、预算、公共源/留出资格和隔离保持；见 HUMAN_AI_PREPARATION.md | Python 人工 AI/任务/公共池/HTTP 专项首轮 34/34；最终任务专项 14/14（新增 3 项，合计覆盖 37 项）；Node 人工 AI 10/10；diff-check 通过。合成正文、模拟模型/Drive，无真实模型调用；不重复全量测试；未改版本/标签/Release/main | Codex |
+| codex/named-automatic-tasks | 329c214 后续阻塞修复：旧自动化等待模型槽位时暂停仍发送；在队列等待及发送前复查持久任务身份/全局启停，恢复线程上下文；已发且确认的结果保留并复用，预算账本不清零。具名任务 API 不变 | 原始独立验收 1f84a25 3/3 + 自动化 19/19 = 22/22；原始具名长篇独立脚本 4/4；编译与 diff-check 通过。legacy/OpenAI、单任务/全局暂停零发送且健康任务继续；模拟模型/Drive，未改版本/标签/Release/main | Codex |
+| codex/named-automatic-tasks | 具名长篇自动任务持久 CRUD、独立启停/时段/模型/来源/预算/进度；手填/合格公共书库/模型自动题材；真实后台按章公平推进、共享预算、重启检查点复用、未知结果需确认；兼容旧数据库与短文计划，候选真人复评 stash 保留。前端契约见 docs/NAMED_AUTOMATIC_TASKS.md | Python 定向 64/64；整书留出及发送前复核补充后具名任务 14/14；编译及 diff-check 通过。模拟模型/Drive，无真实付费调用或生产吞吐验证；未改版本/标签/Release，未推 main | Codex |
+| codex/automatic-task-ui | 多自动任务前端：普通供稿显式新增入口；生成任务/长篇页面共用具名长篇列表、新增、编辑、启停与三种题材来源、独立模型/计划/预算，错误转义、轮询编辑保护及创建幂等。依赖 writing 的 codex/named-automatic-tasks API，未另建后端；README 与操作说明同步，未改 arena.html，复制/删除暂缓 | Node 专项 9/9、JS 语法和 diff-check 通过；与 writing 开发工作区进行真实本地 HTTP 契约联调：前端生成三种来源请求，多任务创建/编辑/启停/幂等/读者拒绝通过，禁止模型调用。待固定后端提交集成；最近成功字段缺失时如实显示未提供。未改版本/标签/Release/main | Codex |
+| codex/ci-storage-fixtures | 测试夹具独立修复：账号、设定卡、本地制品上传/OAuth、发布资产、统计、训练导出、更新与投票显式选择 local，结束恢复配置；仅测试文件，不改变生产默认 Drive。工作流先行提交 2d42c0c 已交总控，支持不移动既有标签的手动完整验证与发布 | 清空 STORAGE 环境后先 discovery569，确认 config=drive，再混合运行13个受影响模块及CloudTest共118项：117通过、1 Windows符号链接跳过，结束config仍drive；原基线发布资产+账号12项曾10error。workflow actionlint、8段Bash语法、8非法标签/3身份负例、既有标签归档与启动校验通过；未改版本/标签/Release，未推main | Codex |
 | codex/release-2.6.7 | 集成候选：公共人工 AI 与隐藏提炼、七策略多章比较与普通读者逐章盲评、training/evaluation 用途冻结、连续演进及三项 P0 修复、账号权限与共享书库、下载恢复与番茄仅元数据发现；修复早拒绝请求晚到正文导致 Win10053。详情见 INTEGRATION_ACCEPTANCE.md | 代码已冻结，最终 Python/Node/门禁/归档与启动校验运行中；各分支和旧 SHA 专项不替代本候选全量。无真实付费模型质量或生产吞吐结论；未改版本/标签/Release，未推 main | Codex 集成 |
 | codex/evolution-safety-fixes | 49dbdaa 后续三 P0：全局留出与长篇 training 来源交叉排除、提议发送前重查；回滚核验覆盖模型并发槽位等待；通用状态/编辑/复制及生成方案不可重新启用已回滚写法；公共盲测 target 优先归因。仅 cherry-pick 安全提交，不重复合依赖基线 d9c9498（49dbdaa + 29fd821）；不含未完成候选真人复测关联 | 原样运行安全负责人 2bbbbf1 脚本 3/3：HTTP 403、回滚后模型调用 0、留出训练记录/提议泄漏 0；定向回归与精确命令见 docs/CONTINUOUS_EVOLUTION_SECURITY_FIX.md；无真实模型/Drive；未改版本/标签/Release，未推 main | Codex |
 | codex/continuous-evolution | 默认关闭的有界连续候选调度、持久调用预算与断点复用；接入冻结 training 长篇逐章读者反馈，evaluation 与旧无 split 只留独立证据；显式映射标准/公共人工 AI 开发反馈；classic 配置实际执行、分层模型比较、复用主管理员正式发布与回滚停用。依赖账号 schema 02bdd51（已在分支），长篇来源契约 989f4c1/662dac3（由集成合入）；不修改其 schema 或通用路由 | Python 定向 101/101：连续 11、反馈契约 3、正式发布 2、HTTP 权限 9、迁移 6、自动导入 17、自动生成 23、Drive 30；Node 76/76；语法与 diff-check 通过。慢模拟模型期间 3 客户端/24 HTTP 请求 p95 27.07ms。无真实模型调用；完整门禁、打包和合并后全量交集成验证；候选真人长篇复测仍待建立关联。未改版本/标签/Release，未推 main | Codex |
@@ -66,6 +71,20 @@
 | codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
 | claude/reader-annotations | 擂台与单篇打分的划线批注改为小说阅读式交互：选中文字只出小工具条（像 AI / 像人写的 / 写批注），正文高亮与段末计数，可收起的右侧批注栏（宽屏推开正文、窄屏底部弹出）可改类型/标签/评语或删除；新增 `GET /api/annotations`，仅在本人投票揭晓后（单篇按揭晓批次）返回其他读者的有效、非实验批注，不含读者身份；长篇盲评未改，待确认数据用途 | Node 83 通过；test_api 18 通过（新增揭晓前后权限、快票/实验/本人过滤、未登录 401）；本地演示服务器桌面与 375px 手机人工验收 | Claude |
 
+
+| codex/integration-security-audit | 02bdd51：离线 self_evolution 三表与生产 evolution schema 隔离，旧库完整性校验及原子重命名迁移；4520c68：可选旧研究路由兼容补丁，供集成人员选择；详见 docs/INTEGRATION_SCHEMA_AUDIT.md。按最新分工仅在功能分支登记 | 迁移 6/6、离线/生产安全 4/4、HTTP/Drive 合约 3/3；扩展 25 项 24 通过（长上下文缺 compression_ratio）；账户安全 61 项 60 通过（人工 AI 错误文案断言不匹配）；编译及 diff-check 通过。未改版本元数据/Release/标签，未推 main | Codex |
+
+| codex/integration-security-audit | 安全收尾：bce8013 稳定主管理员身份（集成已采用为 2fd530e）；815e238 严格设置类型与关闭邀请后的共享阅读修复；9c83622 隔离测试站点 HTTP 配额且保留真实限流。详见 docs/INTEGRATION_SECURITY_AUDIT.md；按收尾分工仅提交功能分支 | 分支混合 HTTP/Drive/账号/任务回归 96/96、管理员 41/41、Node 74/74；固定候选 2fd530e 原始仍缺 815e238，候选加该补丁的相关 HTTP 5/5；未冻结最终候选，未声称全量集成通过；语法和 diff-check 通过；未改版本/标签/Release/main | Codex |
+
+| codex/integration-security-audit | 29fd821 最终候选只读复核：815e238→fe853c0、9c83622→14ea698 补丁内容完全一致；用途隔离及权限已复核，本范围无未修复代码级发布阻断；详细证据与范围见 docs/INTEGRATION_SECURITY_AUDIT.md | 固定候选混合 137 项：136 通过、1 次 WinError 10053 连接中止；故障救援单独复跑 5/5，用途隔离/长篇权限与恢复 11/11；不将混合运行称为全通过，最终全量门禁及后续写作差异待总控；仅文档、未改集成目录/版本/标签/Release/main | Codex |
+
+| codex/integration-security-audit | 49dbdaa 新增三项发布阻断复现与交接：跨模块留出进入长篇训练反馈、回滚后排队演进仍调用、普通管理员通过通用状态接口重新启用回滚写法；仅新增独立只读审查脚本与精确 HTTP/SQL 前置文档，修复归写作负责人 | 原有演进定向 16/16；新增隔离脚本在 49dbdaa 上稳定复现 3 个失败（分别泄漏留出文本、新增 4 次模型调用、HTTP 200 后可再次生成）；修复前不予发布；未写集成目录/版本/main | Codex |
+
+| codex/integration-security-audit | b766cdc 原样固定提交安全复验：原三项演进阻断全部关闭，新增两项未回滚正常功能对照；脚本 b6c4990，详细证据见 docs/CONTINUOUS_EVOLUTION_SECURITY_REVIEW.md；未合入或重复应用依赖父提交 | 独立三项复现＋两项正常对照 5/5；相关演进/反馈/撤销/预算回归 23/23；回滚后 0 新调用、重启用 HTTP 403、留出不进入提议，正常写法 HTTP 200 且生成和排队演进成功；仅审查脚本/文档，未改集成目录/版本/main | Codex |
+
+| codex/automatic-tasks-acceptance | 自动任务精简独立验收：两任务共享预算、未知调用隔离、暂停发送边界；新具名任务及库存可移植验收脚本；仅测试/文档，f15e063 ci-storage-fixtures 继续待合入 | 旧自动化新增3项2过1失败：等待模型名额期间暂停仍发1次；复用高风险6/6；实现方提交前隔离快照长篇4/4、库存2/2，非最终提交通过；待writing修停止边界及固定候选复验，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md；未改业务/版本/main | Codex |
+
+| codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
 
 ## 已合并功能记录
 

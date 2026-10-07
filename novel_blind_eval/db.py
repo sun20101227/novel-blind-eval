@@ -443,6 +443,8 @@ def init():
         c.executescript(AUTOMATION_SCHEMA)
         from .long_context_arena import SCHEMA as LONG_CONTEXT_SCHEMA
         c.executescript(LONG_CONTEXT_SCHEMA)
+        from .long_context_tasks import SCHEMA as LONG_TASK_SCHEMA
+        c.executescript(LONG_TASK_SCHEMA)
         from .long_context_review import SCHEMA as LONG_CONTEXT_REVIEW_SCHEMA
         c.executescript(LONG_CONTEXT_REVIEW_SCHEMA)
         from .downloads import SCHEMA as DOWNLOAD_SCHEMA
@@ -451,6 +453,8 @@ def init():
         c.executescript(SELF_EVOLUTION_SCHEMA)
         from .blind_protocol import SCHEMA as BLIND_SCHEMA
         c.executescript(BLIND_SCHEMA)
+        from .human_ai_tasks import SCHEMA as HUMAN_AI_TASK_SCHEMA
+        c.executescript(HUMAN_AI_TASK_SCHEMA)
         from .plot_logic import SCHEMA as PLOT_LOGIC_SCHEMA
         c.executescript(PLOT_LOGIC_SCHEMA)
         for table, col, decl in MIGRATIONS:

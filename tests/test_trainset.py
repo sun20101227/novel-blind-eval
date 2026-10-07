@@ -38,7 +38,7 @@ class ExportTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         # CHAPTER_CHARS 是旧规则截答案用的（截到两倍），设小一点：旧代码在这里会“答案截了、要点没截”
-        for name, value in dict(DB_PATH=self.dir / "t.db", TRAIN_DIR=self.dir / "train", CONT_MAX_CHARS=1000, CHAPTER_CHARS=500,
+        for name, value in dict(STORAGE_BACKEND="local", DB_PATH=self.dir / "t.db", TRAIN_DIR=self.dir / "train", CONT_MAX_CHARS=1000, CHAPTER_CHARS=500,
                                 LLM_BASE_URL="http://127.0.0.1:1/v1", LLM_API_KEY="test-only", LLM_MODEL="mock").items():
             p = patch.object(config, name, value)
             p.start()

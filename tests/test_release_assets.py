@@ -48,7 +48,7 @@ class PrivateReleaseTest(unittest.TestCase):
             for name in ('a.py','b.py'):
                 (site/name).write_text('old')
                 (stage/name).write_text('new')
-            with patch.object(update,'ROOT',site), patch.object(config,'DATA_DIR',base/'data'):
+            with patch.object(update,'ROOT',site), patch.multiple(config, STORAGE_BACKEND='local', DATA_DIR=base/'data'):
                 old={'sha':'old','files':['a.py','b.py']}
                 update._write_manifest(old)
                 put=update._put
