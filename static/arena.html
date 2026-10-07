@@ -213,7 +213,7 @@ const paras = t => t.split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
 // 划线批注：两栏都可以划，批注栏在右边
 const ann = Annotations.create({
   sources: [{key: "a", el: $("#text-a")}, {key: "b", el: $("#text-b")}],
-  host: $("main").parentElement, slot: $("#stage .status"), on, signal, toast, max: 40,
+  host: $("main").parentElement, slot: $("#stage .status"), on, signal, toast, max: 40, minContent: 1000,
   tags: () => ({good: CFG.good, bad: CFG.bad}), label: sideWord,
 });
 function paint(){

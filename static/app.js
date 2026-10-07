@@ -357,7 +357,7 @@ const App = (()=>{
   async function navigate(href,{replace=false,pop=false}={}){
     const url=new URL(href,location.href);
     if(url.origin!==location.origin||!routes.has(url.pathname)){location.assign(url.href);return;}
-    if(dirty.size && !confirm('当前页面有尚未保存的设置，离开此页？'))return false;
+    if(dirty.size && !confirm('当前页面有尚未保存的内容，离开此页？'))return false;
     navigation?.abort();navigation=new AbortController();
     const navSignal=navigation.signal, turn=++sequence;
     const loading=setTimeout(()=>{if(turn===sequence)document.documentElement.classList.add('page-loading');},250);

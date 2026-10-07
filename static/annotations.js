@@ -36,26 +36,43 @@ window.Annotations = window.Annotations || (() => {
   }
 
   function create({sources, host, slot, on, signal, toast = () => {}, tags = () => ({good: [], bad: []}), label = k => k,
-                   max = 30, defaultOpen = false, wide = 1100}){
+                   max = 30, defaultOpen = false, wide = 1100, minContent = 0}){
     const multi = sources.length > 1, text = {};
     const wideMQ = matchMedia(`(min-width:${wide}px)`), coarse = matchMedia("(pointer:coarse)");
     let mine = [], groups = [], spansOther = [], revealed = false, locked = false;
-    let active = null, editing = -1, draft = null, open = false, pending = null;
+    let active = null, editing = -1, draft = null, open = false, pending = null, undo = null, undoTimer = 0;
 
     const panel = document.createElement("aside"); panel.className = "ann-panel"; panel.hidden = true; panel.setAttribute("aria-label", "批注");
     const tab = document.createElement("button"); tab.type = "button"; tab.className = "ann-tab"; tab.setAttribute("aria-expanded", "false");
     const bar = document.createElement("div"); bar.className = "ann-bar"; bar.hidden = true;
     bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "标注选中的文字");
     // 和 Claude 的选中工具条一样：图标按钮分组，悬停或聚焦立刻出提示
-    const tool = (k, icon, tip) => `<button type="button" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${svg(icon)}</button>`;
-    bar.innerHTML = tool("note", ICON.comment, "写批注") + `<span class="ann-bar-sep" aria-hidden="true"></span>` +
-      tool("ai", ICON.ai, "标为像 AI") + tool("human", ICON.human, "标为像人写的");
-    host.append(panel, tab, bar);
+    // 触屏没有悬停提示，图标旁边直接显示文字
+    const tool = (k, icon, tip, label) => `<button type="button" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${svg(icon)}<span class="ann-bar-label">${label}</span></button>`;
+    bar.innerHTML = tool("note", ICON.comment, "写批注", "写批注") + `<span class="ann-bar-sep" aria-hidden="true"></span>` +
+      tool("ai", ICON.ai, "标为像 AI", "像 AI") + tool("human", ICON.human, "标为像人写的", "像人写的");
+    // 有还没随投票提交的批注时，离开页面要先确认（接入 App 现有的“未保存内容”拦截）
+    const sentinel = document.createElement("input"); sentinel.type = "hidden"; sentinel.dataset.unsaved = "";
+    host.append(panel, tab, bar, sentinel);
+    let dirty = false;
+    function syncDirty(){
+      const d = mine.length > 0 && !locked; if(d === dirty) return; dirty = d;
+      // App 是 app.js 顶层的 const，不挂在 window 上
+      if(d) sentinel.dispatchEvent(new Event("input", {bubbles: true})); else (typeof App !== "undefined" ? App : window.App)?.saved?.(sentinel);
+    }
     // 窄屏时批注按钮放进页面的状态行（slot），不悬浮在正文上挡住别的按钮
     const placeTab = () => { const inline = !!slot && !wideMQ.matches; tab.classList.toggle("ann-tab-inline", inline); if(tab.parentElement !== (inline ? slot : host)) (inline ? slot : host).append(tab); };
     placeTab();
 
-    const dock = () => document.documentElement.classList.toggle("ann-docked", open && wideMQ.matches);
+    // 宽屏时：剩下的正文宽度够才把正文推开，不够就浮在右边，免得擂台两栏被挤成一行十几个字
+    const PANEL = 340;
+    const sideW = () => innerWidth > 1000 ? (document.documentElement.classList.contains("sidebar-collapsed") ? 64 : 232) : 0;
+    const canPush = () => wideMQ.matches && innerWidth - sideW() - PANEL >= minContent;
+    const dock = () => {
+      const push = open && canPush();
+      document.documentElement.classList.toggle("ann-docked", push);
+      panel.classList.toggle("ann-floating", open && wideMQ.matches && !push);
+    };
     signal?.addEventListener("abort", () => document.documentElement.classList.remove("ann-docked"));
     function setOpen(v){ open = v; panel.hidden = !v; tab.setAttribute("aria-expanded", String(v)); dock(); renderTab(); }
     function renderTab(){
@@ -102,7 +119,8 @@ window.Annotations = window.Annotations || (() => {
         const set = draft.kind === "ai" ? tags().bad : draft.kind === "human" ? tags().good : [];
         return `<div class="ann-card editing" data-ref="${ref}">${side ? `<div class="ann-card-head">${side}</div>` : ""}${quote}` +
           `<div class="ann-kinds" role="group" aria-label="批注类型">${KINDS.map(([k, n]) => `<button type="button" data-kind="${k}" aria-pressed="${draft.kind === k}">${n}</button>`).join("")}</div>` +
-          (set.length ? `<div class="ann-tags">${set.map(t => `<button type="button" class="chip" data-tag="${esc(t)}" aria-pressed="${draft.tags.includes(t)}">${esc(t)}</button>`).join("")}</div>` : "") +
+          (set.length ? `<div class="ann-tags">${set.map(t => { const on = draft.tags.includes(t); return `<button type="button" class="chip" data-tag="${esc(t)}" aria-pressed="${on}" ${!on && draft.tags.length >= 3 ? "disabled" : ""}>${esc(t)}</button>`; }).join("")}` +
+            `<span class="meta ann-tag-hint">${draft.tags.length >= 3 ? "最多选 3 个，取消一个才能换" : "标签可选，最多 3 个"}</span></div>` : "") +
           `<textarea rows="3" maxlength="500" placeholder="写下你的看法（可不填）" aria-label="评语">${esc(draft.comment)}</textarea>` +
           `<div class="ann-actions"><span class="meta">Ctrl+Enter 保存</span><span class="grow"></span><button type="button" class="ghost" data-act="cancel">取消</button><button type="button" class="solid" data-act="save">保存</button></div></div>`;
       }
@@ -116,6 +134,7 @@ window.Annotations = window.Annotations || (() => {
         (groups.length ? groups.map(otherCard).join("") : `<p class="meta">还没有其他读者在这里留下批注。</p>`) : "";
       panel.innerHTML = `<div class="ann-head"><h2>批注<span class="meta">${mine.length + groups.length}</span></h2>` +
         `<button type="button" class="ann-close" data-act="close" aria-label="收起批注栏">${svg(ICON.close)}</button></div><div class="ann-body">` +
+        (undo ? `<div class="ann-undo" role="status"><span>已删除一条批注</span><button type="button" class="link" data-act="undo">撤销</button></div>` : "") +
         (locked ? `<p class="meta ann-note">已随投票提交，不能再修改。</p>` : "") + (revealed ? `<h3>我的<span class="meta">${mine.length}</span></h3>` : "") +
         (mine.length ? mine.map(card).join("") : `<p class="meta ann-empty">${locked ? "这一篇你没有留下批注。" : "选中正文里的一句话，会出现一条小工具条：标“像 AI”“像人写的”，或者写批注。"}</p>`) +
         others + `</div>`;
@@ -128,7 +147,12 @@ window.Annotations = window.Annotations || (() => {
         (g.tags.size ? `<div class="ann-tagline">${[...g.tags].map(esc).join(" · ")}</div>` : "") +
         g.comments.slice(0, 5).map(c => `<p class="ann-comment">${esc(c)}</p>`).join("") + `</div>`;
     }
-    function render(){ renderText(); renderPanel(); renderTab(); }
+    function render(){ renderText(); renderPanel(); renderTab(); syncDirty(); }
+    // 批注按钮不在屏幕上（手机上滚下去了）而且批注栏收着时，用短提示告诉读者已经记上
+    function notify(msg, always = false){
+      const r = tab.getBoundingClientRect(), seen = !tab.hidden && r.width > 0 && r.bottom > 0 && r.top < innerHeight;
+      if(always || (!open && !seen)) toast(msg);
+    }
 
     function setActive(ref, {reveal = false, scrollText = false} = {}){
       active = ref; render();
@@ -167,7 +191,7 @@ window.Annotations = window.Annotations || (() => {
         while(s < e && /\s/.test(pt[s])) s++;
         while(e > s && /\s/.test(pt[e - 1])) e--;
         if(e - s < 2) return hideBar();
-        pending = {key: src.key, p: pi, s, e, quote: pt.slice(s, e)};
+        pending = {key: src.key, p: pi, s, e, quote: pt.slice(s, e), cut: pb !== pa};
         // 对齐选区第一行的开头（和 Claude 一样）；手机上系统的复制菜单在选区上方，工具条放到选区下方
         const lines = [...rg.getClientRects()].filter(x => x.width > 0), first = lines[0] || rg.getBoundingClientRect(), r = rg.getBoundingClientRect();
         const shown = !bar.hidden;
@@ -184,11 +208,25 @@ window.Annotations = window.Annotations || (() => {
     bar.addEventListener("mousedown", e => e.preventDefault());        // 点工具条不能把选区清掉
     bar.addEventListener("click", e => {
       const k = e.target.closest("[data-k]")?.dataset.k; if(!k || !pending) return;
-      if(mine.length >= max){ toast(`每篇最多 ${max} 条批注`); return; }
-      mine.push({...pending, kind: k, tags: [], comment: ""});
+      const {cut, ...h} = pending;
       getSelection().removeAllRanges(); hideBar();
+      // 同一句已经标过：不再重复加一条，改类型或定位到原来那条
+      const dup = mine.findIndex(x => x.key === h.key && x.p === h.p && x.s === h.s && x.e === h.e);
+      if(dup >= 0){
+        if(k === "note") return startEdit(dup);
+        if(mine[dup].kind === k) notify("这句已经标过了", true);
+        else { mine[dup] = {...mine[dup], kind: k, tags: []}; notify(`已改为“${NAME[k]}”`, true); }
+        return setActive("own:" + dup);
+      }
+      if(mine.length >= max){ toast(`每篇最多 ${max} 条批注`); return; }
+      mine.push({...h, kind: k, tags: [], comment: ""});
       const i = mine.length - 1;
-      if(k === "note") startEdit(i); else { active = "own:" + i; render(); tab.classList.remove("ann-pulse"); void tab.offsetWidth; tab.classList.add("ann-pulse"); }
+      if(cut) toast("一次只能标一段，已记下第一段");
+      if(k === "note") startEdit(i);
+      else {
+        active = "own:" + i; render(); tab.classList.remove("ann-pulse"); void tab.offsetWidth; tab.classList.add("ann-pulse");
+        if(!cut) notify(`已标为“${NAME[k]}”，可在批注栏修改`);
+      }
     });
     for(const src of sources){
       src.el.addEventListener("mouseup", onSelect);
@@ -210,9 +248,11 @@ window.Annotations = window.Annotations || (() => {
     on(document, "keydown", e => {
       if(e.key !== "Escape") return;
       if(!bar.hidden){ e.preventDefault(); hideBar(); getSelection().removeAllRanges(); }
-      else if(open && !wideMQ.matches && !panel.contains(e.target)){ setOpen(false); tab.focus(); }
+      else if(open && !document.documentElement.classList.contains("ann-docked") && !panel.contains(e.target)){ setOpen(false); tab.focus(); }
     });
     on(wideMQ, "change", () => { placeTab(); dock(); renderTab(); });
+    on(window, "resize", dock, {passive: true});
+    on(document, "click", e => { if(e.target.closest?.(".sidebar-toggle")) setTimeout(dock, 0); });   // 侧栏收起/展开后可用宽度变了
 
     tab.addEventListener("click", () => { setOpen(!open); if(open) panel.querySelector(".ann-close")?.focus(); });
     panel.addEventListener("input", e => { if(e.target.tagName === "TEXTAREA" && draft) draft.comment = e.target.value; });
@@ -227,13 +267,22 @@ window.Annotations = window.Annotations || (() => {
       if(b?.dataset.act === "close"){ setOpen(false); tab.focus(); return; }
       if(b?.dataset.go) return setActive(b.dataset.go, {scrollText: true});
       if(b?.dataset.act === "edit" && !locked) return startEdit(i);
-      if(b?.dataset.act === "del" && !locked){ mine.splice(i, 1); active = null; editing = -1; draft = null; render(); return; }
+      if(b?.dataset.act === "del" && !locked){
+        undo = {item: mine[i], at: i}; mine.splice(i, 1); active = null; editing = -1; draft = null;
+        clearTimeout(undoTimer); undoTimer = setTimeout(() => { undo = null; renderPanel(); }, 6000);
+        render(); panel.querySelector('[data-act="undo"]')?.focus(); return;
+      }
+      if(b?.dataset.act === "undo" && undo && !locked){
+        const at = Math.min(undo.at, mine.length); mine.splice(at, 0, undo.item); undo = null; clearTimeout(undoTimer);
+        return setActive("own:" + at);
+      }
       if(b?.dataset.act === "save") return save();
       if(b?.dataset.act === "cancel") return cancel();
       if(b?.dataset.kind && draft){ const ta = panel.querySelector("textarea"); if(ta) draft.comment = ta.value; draft.kind = b.dataset.kind; draft.tags = []; render(); return; }
       if(b?.dataset.tag && draft){
         const t = b.dataset.tag, ta = panel.querySelector("textarea"); if(ta) draft.comment = ta.value;
-        draft.tags = draft.tags.includes(t) ? draft.tags.filter(x => x !== t) : [...draft.tags, t].slice(0, 3); render(); return;
+        if(!draft.tags.includes(t) && draft.tags.length >= 3) return;
+        draft.tags = draft.tags.includes(t) ? draft.tags.filter(x => x !== t) : [...draft.tags, t]; render(); return;
       }
       if(ref && editing < 0 && !b) setActive(ref, {scrollText: true});
     });
@@ -243,12 +292,13 @@ window.Annotations = window.Annotations || (() => {
       load(contents){
         Object.keys(text).forEach(k => delete text[k]); Object.assign(text, contents);
         mine = []; groups = []; spansOther = []; revealed = false; locked = false; active = null; editing = -1; draft = null;
-        hideBar(); setOpen(defaultOpen && wideMQ.matches); render();
+        undo = null; clearTimeout(undoTimer);
+        hideBar(); setOpen(defaultOpen && canPush()); render();
       },
       clear(){ this.load({}); setOpen(false); },
       items(){ return mine.map(({key, quote, kind, tags, comment}) => ({key, quote, kind, tags: [...tags], comment})); },
       flush(){ if(editing >= 0) save(); hideBar(); },
-      lock(){ this.flush(); locked = true; render(); },
+      lock(){ this.flush(); locked = true; undo = null; clearTimeout(undoTimer); render(); },
       setOthers(list){ revealed = true; groups = group(list); locateOthers(); render(); },
       refresh(){ render(); },
       busy(){ return !bar.hidden || editing >= 0; },

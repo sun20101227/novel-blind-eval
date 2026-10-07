@@ -107,7 +107,7 @@ let sending = false, loading = false;   // 正在提交 / 正在取下一篇：�
 
 // 划线批注：宽屏时批注栏默认展开在右边
 const ann = Annotations.create({
-  sources: [{key: "t", el: $("#text")}], host: $("main").parentElement, slot: $("#reader .status"), on, signal, toast, max: 30, defaultOpen: true,
+  sources: [{key: "t", el: $("#text")}], host: $("main").parentElement, slot: $("#reader .status"), on, signal, toast, max: 30, defaultOpen: true, minContent: 640,
   tags: () => ({good: CFG.good, bad: CFG.bad}),
 });
 function renderTray(){

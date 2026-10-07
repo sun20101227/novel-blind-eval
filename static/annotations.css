@@ -6,6 +6,13 @@
 .ann-mark.ann-other{background:transparent;box-shadow:none;text-decoration:underline dashed;text-underline-offset:.3em;text-decoration-thickness:1.5px}
 .ann-mark.ann-other.ann-ai{text-decoration-color:var(--bad)}.ann-mark.ann-other.ann-human{text-decoration-color:var(--good)}.ann-mark.ann-other.ann-note{text-decoration-color:var(--note)}
 .ann-mark.ann-active{outline:2px solid var(--ink);outline-offset:1px}
+/* 悬停加深一点，提示可以点开 */
+@media(hover:hover){
+  .ann-mark.ann-ai:not(.ann-other):hover{background:color-mix(in srgb,var(--bad) 32%,transparent)}
+  .ann-mark.ann-human:not(.ann-other):hover{background:color-mix(in srgb,var(--good) 30%,transparent)}
+  .ann-mark.ann-note:not(.ann-other):hover{background:color-mix(in srgb,var(--note) 30%,transparent)}
+  .ann-mark.ann-other:hover{text-decoration-thickness:2.5px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+}
 .ann-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.5em;height:1.5em;margin-left:.4em;padding:0 .35em;border:1px solid var(--rule);border-radius:999px;background:var(--paper);color:var(--muted);font:500 .7rem/1 var(--sans);text-indent:0;vertical-align:.2em;cursor:pointer;user-select:none;-webkit-user-select:none}
 .ann-count:hover{border-color:var(--muted);color:var(--ink)}
 
@@ -17,6 +24,12 @@
 .ann-bar button svg{width:18px;height:18px}
 .ann-bar button:hover,.ann-bar button:focus-visible{background:color-mix(in srgb,var(--ink) 9%,transparent)}
 .ann-bar button[data-k="ai"]:hover{color:var(--bad)}.ann-bar button[data-k="human"]:hover{color:var(--good)}
+.ann-bar-label{display:none}
+@media(pointer:coarse){
+  .ann-bar button{width:auto;padding:0 10px;grid-auto-flow:column;gap:5px;font-size:13px}
+  .ann-bar-label{display:inline}
+  .ann-bar button::after{display:none}
+}
 .ann-bar-sep{width:1px;height:18px;margin:0 3px;background:var(--rule)}
 .ann-bar button::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--paper);font-size:12px;line-height:1.5;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 80ms}
 .ann-bar button:hover::after,.ann-bar button:focus-visible::after{opacity:1}
@@ -30,6 +43,9 @@
 @keyframes ann-pulse{50%{transform:scale(1.35)}}
 
 .ann-panel{position:fixed;z-index:16;top:0;right:0;bottom:0;width:340px;display:flex;flex-direction:column;background:var(--sidebar);border-left:1px solid var(--rule)}
+.ann-panel.ann-floating{box-shadow:-14px 0 36px #00000022}
+.ann-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 4px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--paper);font-size:13px}
+.ann-undo .link{color:var(--paper);text-decoration:underline;font-size:13px}
 .ann-head{display:flex;align-items:center;justify-content:space-between;padding:18px 16px 10px 20px}
 .ann-head h2{margin:0;font-size:16px;display:flex;gap:8px;align-items:baseline}
 .ann-close{border:0;background:transparent;color:var(--muted);padding:6px;border-radius:6px;display:grid;place-items:center}
@@ -57,6 +73,8 @@
 .ann-kinds button{border:1px solid var(--rule);background:transparent;border-radius:6px;padding:4px 0;font-size:12px}
 .ann-kinds button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
 .ann-tags{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.ann-tag-hint{flex-basis:100%;font-size:11px}
+.ann-tags .chip:disabled{opacity:.4;cursor:not-allowed}
 .ann-tags .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
 .ann-card textarea{width:100%;font-size:13px;min-height:4.5em}
 
