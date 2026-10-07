@@ -55,6 +55,8 @@
 | codex/long-context-arena | 长篇生成擂台研究版：固定模型快照、三种有界上下文压缩策略、多轮续写、逐轮上下文/提示/结果快照，失败后从已保存轮次恢复；与公开擂台分离 | 长上下文专项 2 通过；Node 全量待总控合并后验证；diff-check 通过；未改版本/Release/main | Codex |
 
 
+| codex/integration-security-audit | 02bdd51：离线 self_evolution 三表与生产 evolution schema 隔离，旧库完整性校验及原子重命名迁移；4520c68：可选旧研究路由兼容补丁，供集成人员选择；详见 docs/INTEGRATION_SCHEMA_AUDIT.md。按最新分工仅在功能分支登记 | 迁移 6/6、离线/生产安全 4/4、HTTP/Drive 合约 3/3；扩展 25 项 24 通过（长上下文缺 compression_ratio）；账户安全 61 项 60 通过（人工 AI 错误文案断言不匹配）；编译及 diff-check 通过。未改版本元数据/Release/标签，未推 main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
