@@ -7,7 +7,10 @@ window.Annotations = window.Annotations || (() => {
   const paras = t => String(t || "").split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, ch => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[ch]));
   const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${d}</svg>`;
-  const ICON = {note: '<path d="M5 5h14v10H9l-4 4z"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>'};
+  const ICON = {note: '<path d="M5 5h14v10H9l-4 4z"/>', close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    comment: '<path d="M5 5h14v10H9l-4 4z"/><path d="M12 7.5v5M9.5 10h5"/>',
+    ai: '<path d="m12 4 1.6 3.9L17.5 9.5l-3.9 1.6L12 15l-1.6-3.9L6.5 9.5l3.9-1.6Z"/><path d="M18 15.5v4M16 17.5h4"/>',
+    human: '<path d="M19.5 4.5c-6 .7-10.6 4.8-12.7 11L5 20l4.5-1.8c6.2-2.1 10.3-6.7 11-12.7z"/><path d="M8.5 15.5 14 10"/>'};
   const offsetIn = (p, node, off) => { const r = document.createRange(); r.setStart(p, 0); r.setEnd(node, off); return r.toString().length; };
 
   // 其他读者的批注：同一段文字、同一类型合并成一张卡片
@@ -43,8 +46,10 @@ window.Annotations = window.Annotations || (() => {
     const tab = document.createElement("button"); tab.type = "button"; tab.className = "ann-tab"; tab.setAttribute("aria-expanded", "false");
     const bar = document.createElement("div"); bar.className = "ann-bar"; bar.hidden = true;
     bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "标注选中的文字");
-    bar.innerHTML = `<button type="button" data-k="ai">像 AI</button><button type="button" data-k="human">像人写的</button>` +
-      `<button type="button" data-k="note">${svg(ICON.note)}写批注</button>`;
+    // 和 Claude 的选中工具条一样：图标按钮分组，悬停或聚焦立刻出提示
+    const tool = (k, icon, tip) => `<button type="button" data-k="${k}" data-tip="${tip}" aria-label="${tip}">${svg(icon)}</button>`;
+    bar.innerHTML = tool("note", ICON.comment, "写批注") + `<span class="ann-bar-sep" aria-hidden="true"></span>` +
+      tool("ai", ICON.ai, "标为像 AI") + tool("human", ICON.human, "标为像人写的");
     host.append(panel, tab, bar);
     // 窄屏时批注按钮放进页面的状态行（slot），不悬浮在正文上挡住别的按钮
     const placeTab = () => { const inline = !!slot && !wideMQ.matches; tab.classList.toggle("ann-tab-inline", inline); if(tab.parentElement !== (inline ? slot : host)) (inline ? slot : host).append(tab); };
@@ -163,15 +168,17 @@ window.Annotations = window.Annotations || (() => {
         while(e > s && /\s/.test(pt[e - 1])) e--;
         if(e - s < 2) return hideBar();
         pending = {key: src.key, p: pi, s, e, quote: pt.slice(s, e)};
-        const r = rg.getBoundingClientRect();
+        // 对齐选区第一行的开头（和 Claude 一样）；手机上系统的复制菜单在选区上方，工具条放到选区下方
+        const lines = [...rg.getClientRects()].filter(x => x.width > 0), first = lines[0] || rg.getBoundingClientRect(), r = rg.getBoundingClientRect();
+        const shown = !bar.hidden;
         bar.hidden = false;
         const h = bar.offsetHeight, w = bar.offsetWidth;
-        // 手机上系统的复制菜单在选区上方，小工具条放到下方，免得叠在一起
-        let top = coarse.matches ? r.bottom + 10 : r.top - h - 8;
+        let top = coarse.matches ? r.bottom + 10 : first.top - h - 8;
         if(top < 8) top = r.bottom + 8;
-        if(top + h > innerHeight - 8) top = Math.max(8, r.top - h - 8);
+        if(top + h > innerHeight - 8) top = Math.max(8, first.top - h - 8);
         bar.style.top = top + "px";
-        bar.style.left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8) + "px";
+        bar.style.left = Math.min(Math.max(8, first.left - 4), innerWidth - w - 8) + "px";
+        if(!shown){ bar.classList.remove("ann-bar-in"); void bar.offsetWidth; bar.classList.add("ann-bar-in"); }
       }, 10);
     }
     bar.addEventListener("mousedown", e => e.preventDefault());        // 点工具条不能把选区清掉
