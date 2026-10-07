@@ -87,6 +87,8 @@
 
 | codex/automatic-tasks-acceptance | 固定 22f161da374bb6b63809b20ce4d5d77b72353707 人工 AI 库存独立验收：账号隔离及脱敏、跨账号并发预算与重启、ready 后留出阻断、主管理员会话/CSRF/明确确认未知调用；本范围可合并，无新增实质阻塞，详见 docs/AUTOMATIC_TASK_ACCEPTANCE.md | 独立 4/4（7.434 秒），临时库及模拟 Drive/模型；未重复作者全套，不替代最终发布验收；旧 automation 停止边界另待修复，f15e063 ci-storage-fixtures 继续待合入；仅测试/文档，未改版本/标签/Release/main | Codex |
 
+| codex/global-resource-governance | 收尾交接：419e24c 统一模型调用/token 持久预算、公平队列、取消与未知结果保护、网页预算管理；612d1db 长篇独立验收。同步 origin/main；未实施 Drive 自动恢复；完整待办见 docs/RESOURCE_GOVERNANCE_CONTRACT.md；当前不可标为可合并 | 固定 58734c1：Python 全量 621 项，614 通过、5 失败、1 错误、1 跳过（重试/调用状态、槽位测试兼容、Drive 保存次数）；Node 93/93。arena 84bfca4 独立 3/4，实现方未固定树 4/4 仅交接，待新 SHA 复验。未改版本/标签/Release；main 仅追加本协调行 | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
