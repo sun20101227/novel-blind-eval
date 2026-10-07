@@ -15,6 +15,7 @@ def book(n):
 
 class BibleTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(config, "STORAGE_BACKEND", "local"))
         self.asked = []
 
         def fake_chat(messages, **kw):

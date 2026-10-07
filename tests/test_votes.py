@@ -52,7 +52,7 @@ class VoteBindingTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for name, value in dict(DB_PATH=Path(tmp.name) / "votes.db", PRIVATE=False, ACCESS_TOKEN="", ARENA_REVEAL=True,
+        for name, value in dict(STORAGE_BACKEND="local", DB_PATH=Path(tmp.name) / "votes.db", PRIVATE=False, ACCESS_TOKEN="", ARENA_REVEAL=True,
                                 REVEAL_AFTER=3, REVEAL_DETAIL="kind", ARENA_MIN_SECONDS=20, RATE_LIMIT_PER_MIN=100000).items():
             p = patch.object(config, name, value)
             p.start()

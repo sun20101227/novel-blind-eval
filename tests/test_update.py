@@ -115,7 +115,7 @@ class Base(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.root, data = self.tmp / "site", self.tmp / "data"
         self.root.mkdir()
-        for name, value in dict(DATA_DIR=data, DB_PATH=data / "novel-blind-eval.db", BACKUP_DIR=data / "backups", GITHUB_TOKEN="",
+        for name, value in dict(STORAGE_BACKEND="local", DATA_DIR=data, DB_PATH=data / "novel-blind-eval.db", BACKUP_DIR=data / "backups", GITHUB_TOKEN="",
                                 UPDATE_REPO="o/r", UPDATE_BRANCH="main", UPDATE_GIT_URL="").items():
             p = patch.object(config, name, value)
             p.start()

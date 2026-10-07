@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from novel_blind_eval import config
 from novel_blind_eval.drive_backup import ArtifactStore, DriveClient, DriveError, checksum
 
 
@@ -43,6 +44,7 @@ class MemoryDrive:
 
 class UploadTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(config, "STORAGE_BACKEND", "local"))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
