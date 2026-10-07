@@ -223,29 +223,34 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
             if ep.get('group_id'):
                 ep = models.resolve({'model_snapshot': {k:v for k,v in ep.items() if k != 'key'}})
             cid = None
-            def send():
+            wire_started = False
+            def before_send():
                 nonlocal cid
+                control.guard(confirmed=True)
+                if not legacy:
+                    cid = control.begin(digest)
+                # Admission may wait for Drive. A rejection here is provably
+                # before transport; it must not become an unknown paid result.
+                control.guard(confirmed=True, reserved=bool(cid))
+            def send():
+                nonlocal wire_started
+                wire_started = True
                 if legacy:
                     _usage.last_result = {}
                     text = _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, 1, stream)
                     meta = getattr(_usage, 'last_result', {})
                     return model_transport.Result(text, meta.get('model', ep['model']), meta.get('usage', {}), meta.get('finish_reason', 'stop'))
-                cid = control.begin(digest)
-                # The Drive checkpoint may have waited; check eligibility again
-                # after it is confirmed, immediately before the network boundary.
-                control.guard(confirmed=True)
-                governance.check_pause()
                 _usage.calls = getattr(_usage, "calls", 0) + 1
                 return model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
             try:
-                result, replay = governance.execute(scope, fingerprint, tokens, send, lambda: control.guard(confirmed=True))
+                result, replay = governance.execute(scope, fingerprint, tokens, send, before_send)
                 control.finish(cid, result)
                 if not legacy and not replay:
                     _usage.tokens = getattr(_usage, "tokens", 0) + int((result.usage or {}).get("total_tokens") or 0)
                 _usage.last_result = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id)
                 return result.text
             except (model_transport.ModelError, LLMError) as exc:
-                uncertain = getattr(exc, 'uncertain', False)
+                uncertain = wire_started and getattr(exc, 'uncertain', False)
                 control.finish(cid, uncertain=uncertain, error=exc)
                 if uncertain or not getattr(exc, 'retryable', False) or attempt+1 >= min(3, attempts):
                     error = LLMError(str(exc))
@@ -254,7 +259,7 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
                     raise error from None
             except Exception as exc:
                 if cid:
-                    control.finish(cid, uncertain=getattr(exc, 'uncertain', True), error=exc)
+                    control.finish(cid, uncertain=wire_started and getattr(exc, 'uncertain', True), error=exc)
                 raise
         time.sleep(min(2**attempt, 8))
     raise LLMError("模型调用失败")

@@ -9,7 +9,7 @@ function fixture(){
   vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../static/continuous-evolution.js'),'utf8'),ctx);
   const api=async(path,options)=>{
     calls.push({path,options});
-    if(path.endsWith('/continuous'))return {settings:{enabled:false,base_variant_id:1,holdout_dataset_id:2,daily_calls:10},runs:[{id:3,candidate_id:4,status:'succeeded',calls:4,tokens:50,assessment:{eligible:true,strata:{short:.2}}}]};
+    if(path.endsWith('/continuous'))return {settings:{enabled:false,base_variant_id:1,holdout_dataset_id:2,daily_calls:10},runs:[{id:3,candidate_id:4,status:'succeeded',calls:4,tokens:50,assessment:{eligible:true,strata:{short:.2}}},{id:8,candidate_id:9,plan_id:'managed-plan',status:'succeeded',calls:4,tokens:50,assessment:{eligible:true,strata:{short:.2}}}]};
     if(path.endsWith('/candidates'))return {candidates:[{id:4,name:'<candidate>',status:'approved'}]};
     if(path.endsWith('/releases'))return {releases:[]};
     if(path.endsWith('/overview'))return {variants:[{id:1,kind:'prompt',status:'approved',name:'base'}]};
@@ -22,6 +22,7 @@ function fixture(){
 test('continuous controls preserve edited settings and escape model names',async()=>{
   const f=fixture();await f.ready();
   assert.match(f.$('#loopRuns').innerHTML,/&lt;candidate&gt;/);
+  assert.doesNotMatch(f.$('#loopRuns').innerHTML,/data-id="9"|data-id="8"/);
   f.$('#loopDaily').value=7;await f.pollers[0]();assert.equal(f.$('#loopDaily').value,7);
   await f.$('#loopSave').onclick();
   const saved=f.calls.find(c=>c.options?.method==='PUT');

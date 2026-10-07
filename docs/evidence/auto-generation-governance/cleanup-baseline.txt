@@ -1,0 +1,41 @@
+test_failed_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_failed_waits_for_drive_and_pool_cleanup_before_reconnect) ... model.finish error=5f0f90505860
+generation_article error=289bcd7ef42e
+FAIL
+test_finished_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_finished_waits_for_drive_and_pool_cleanup_before_reconnect) ... FAIL
+
+======================================================================
+FAIL: test_failed_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_failed_waits_for_drive_and_pool_cleanup_before_reconnect)
+----------------------------------------------------------------------
+novel_blind_eval.cloud.Unavailable: 云盘正在完成已有任务，请稍后重连；忙锁不是离线
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 243, in test_failed_waits_for_drive_and_pool_cleanup_before_reconnect
+    self.cleanup_boundary(failed=True)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 222, in cleanup_boundary
+    with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "后台请求尚未结束" does not match "云盘正在完成已有任务，请稍后重连；忙锁不是离线"
+
+======================================================================
+FAIL: test_finished_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_finished_waits_for_drive_and_pool_cleanup_before_reconnect)
+----------------------------------------------------------------------
+novel_blind_eval.cloud.Unavailable: 云盘正在完成已有任务，请稍后重连；忙锁不是离线
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 240, in test_finished_waits_for_drive_and_pool_cleanup_before_reconnect
+    self.cleanup_boundary(failed=False)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-fixed-7457c08\tests\test_auto_generation.py", line 222, in cleanup_boundary
+    with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "后台请求尚未结束" does not match "云盘正在完成已有任务，请稍后重连；忙锁不是离线"
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.507s
+
+FAILED (failures=2)

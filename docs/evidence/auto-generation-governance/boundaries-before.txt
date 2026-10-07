@@ -1,0 +1,61 @@
+test_confirmed_response_without_usage_preserves_reserved_budget (test_auto_generation_governance.AutoGenerationGovernance.test_confirmed_response_without_usage_preserves_reserved_budget) ... model.finish error=5951248a5e30
+generation_article error=7cae952d9b6b
+FAIL
+test_global_cap_resumes_same_checkpoints_and_keeps_local_counts (test_auto_generation_governance.AutoGenerationGovernance.test_global_cap_resumes_same_checkpoints_and_keeps_local_counts) ... generation_article error=55169fad8ecb
+generation.paused
+model.finish error=1f7a50a01a40
+generation_article error=d2b9992e9116
+generation.paused
+FAIL
+test_known_invalid_output_does_not_replay_from_global_success_cache (test_auto_generation_governance.AutoGenerationGovernance.test_known_invalid_output_does_not_replay_from_global_success_cache) ... generation_article error=7d756318a420
+FAIL
+test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs (test_auto_generation_governance.AutoGenerationGovernance.test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs) ... model.finish error=26b8cd62c661
+generation_article error=e8ef76370e82
+FAIL
+
+======================================================================
+FAIL: test_confirmed_response_without_usage_preserves_reserved_budget (test_auto_generation_governance.AutoGenerationGovernance.test_confirmed_response_without_usage_preserves_reserved_budget)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-repair-7457c08\tests\test_auto_generation_governance.py", line 55, in test_confirmed_response_without_usage_preserves_reserved_budget
+    self.assertEqual(self.wait(llm.start_job(self.vid, [self.pid]))['done'], 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_global_cap_resumes_same_checkpoints_and_keeps_local_counts (test_auto_generation_governance.AutoGenerationGovernance.test_global_cap_resumes_same_checkpoints_and_keeps_local_counts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-repair-7457c08\tests\test_auto_generation_governance.py", line 41, in test_global_cap_resumes_same_checkpoints_and_keeps_local_counts
+    self.assertEqual(self.wait(control.retry(jid))['done'], 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+======================================================================
+FAIL: test_known_invalid_output_does_not_replay_from_global_success_cache (test_auto_generation_governance.AutoGenerationGovernance.test_known_invalid_output_does_not_replay_from_global_success_cache)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-repair-7457c08\tests\test_auto_generation_governance.py", line 77, in test_known_invalid_output_does_not_replay_from_global_success_cache
+    self.assertEqual(c.execute('SELECT status FROM site_model_calls').fetchone()[0], 'rejected')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'succeeded' != 'rejected'
+- succeeded
++ rejected
+
+
+======================================================================
+FAIL: test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs (test_auto_generation_governance.AutoGenerationGovernance.test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\168d\novel xunlian\outputs\auto-generation-repair-7457c08\tests\test_auto_generation_governance.py", line 109, in test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs
+    self.assertEqual(c.execute('SELECT status FROM site_model_calls').fetchone()[0], 'not_sent')
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'uncertain' != 'not_sent'
+- uncertain
++ not_sent
+
+
+----------------------------------------------------------------------
+Ran 4 tests in 5.271s
+
+FAILED (failures=4)

@@ -71,6 +71,12 @@ class ContinuousEvolution(unittest.TestCase):
             worker.start()
             self.wait_count(1)
             first, state = self.last()
+            with db.connect() as c:
+                self.assertIsNone(worker.status(c)['runs'][0]['plan_id'])
+                managed = dict(state, plan_id='independent-plan')
+                c.execute('UPDATE evolution_runs SET checkpoint=? WHERE id=?', (json.dumps(managed), first['id']))
+                self.assertEqual(worker.status(c)['runs'][0]['plan_id'], 'independent-plan')
+                c.execute('UPDATE evolution_runs SET checkpoint=? WHERE id=?', (json.dumps(state), first['id']))
             self.assertFalse(state['assessment']['quality_proven'])
             self.assertTrue(state['assessment']['eligible'])
             self.assertTrue(state['offline_run_id'])

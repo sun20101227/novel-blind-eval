@@ -4,7 +4,7 @@ import json
 import secrets
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 from . import auth, config, db, experiments, generation_control, llm, models, textutil
 
@@ -196,7 +196,13 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
                   (call_id, case_id, stage, attempt, encode(snap), encode(messages), max_tokens, db.now()))
     llm._usage.last_result = {}
     try:
-        raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
+        with db.read() as c:
+            owner = c.execute('SELECT owner FROM blind_cases WHERE id=?', (case_id,)).fetchone()[0]
+        from .arena_governance import request_scope
+        scope = request_scope(subsystem='human_ai', task_id=task, operation_id=case_id + ':' + stage,
+            owner_id=owner, priority='background', check=lambda: human_ai_tasks.check(task)) if task else nullcontext()
+        with scope:
+            raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
     except Exception as exc:
         unknown = getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
         with db.write(), db.connect() as c:
@@ -247,7 +253,7 @@ def generate(case, target, max_calls=12):
         return dict(c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case['id'], encode(target))).fetchone())
 
 
-def select_case(owner, request_key, target):
+def select_case(owner, request_key, target, *, extraction_snapshot=None):
     """Called with a per-owner lease, outside the HTTP database connection."""
     with db.read() as c:
         old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
@@ -262,7 +268,7 @@ def select_case(owner, request_key, target):
                 source = dict(source_id='drive:' + item['file_id'], source_hash=item['source_hash'])
                 return unseen(c, owner, source) and not reserved(c, owner, source['source_hash'])
         external = cloud_books.random_shared_fragment(seed, eligible=eligible)
-    extraction = snapshot(models.resolve(purpose='analysis') or llm.endpoint())
+    extraction = extraction_snapshot if extraction_snapshot is not None else snapshot(models.resolve(purpose='analysis') or llm.endpoint())
     with db.write(), db.connect() as c:
         case = choose(c, owner, request_key, extraction, external=external)
         c.execute('UPDATE blind_cases SET target=? WHERE id=?', (encode(target), case['id']))

@@ -21,6 +21,8 @@ MAX_TURNS = 8
 MAX_OUTPUT_CHARS = 5000
 MAX_FULL_CONTEXT_CHARS = 60000
 STRATEGIES = ('full', 'tail', 'rolling_summary', 'hierarchical', 'character_memory', 'event_memory', 'retrieval')
+from .long_context_memory import STRATEGIES as MODEL_STRATEGIES
+ALL_STRATEGIES = STRATEGIES + MODEL_STRATEGIES
 DIMENSIONS = ('causality', 'motivation', 'foreshadowing', 'timeline')
 
 SCHEMA = """
@@ -80,7 +82,7 @@ def _request(data):
     if type(turns) is not int or not 1 <= turns <= MAX_TURNS:
         raise ValueError(f'轮数必须在 1–{MAX_TURNS} 之间')
     strategy = data.get('strategy', 'tail')
-    if strategy not in STRATEGIES:
+    if strategy not in ALL_STRATEGIES:
         raise ValueError('上下文压缩策略不支持')
     task = _bounded(str(data.get('task') or '接着前文写下一段，并保持人物、时间线和伏笔一致。'), 2000, '续写任务')
     snapshot = data.get('model_snapshot')
@@ -90,6 +92,22 @@ def _request(data):
         raise ValueError('必须提供固定的 model_snapshot')
     if set(snapshot) - {'group_id', 'profile_id', 'revision', 'endpoint_revision', 'base_url', 'protocol', 'model', 'parameters'}:
         raise ValueError('模型快照只能包含身份和参数，不能包含密钥')
+    memory_snapshot = data.get('memory_model_snapshot') or snapshot
+    if not isinstance(memory_snapshot, dict) or not memory_snapshot.get('model') or set(memory_snapshot) - {'group_id', 'profile_id', 'revision', 'endpoint_revision', 'base_url', 'protocol', 'model', 'parameters'}:
+        raise ValueError('记忆模型快照不正确或包含密钥')
+    memory_tokens = data.get('memory_output_tokens', 1000)
+    if type(memory_tokens) is not int or not 100 <= memory_tokens <= 4000:
+        raise ValueError('记忆输出上限必须是 100–4000 token')
+    history_mode = data.get('history_mode', 'independent_rollout')
+    references = data.get('reference_chapters', [])
+    if history_mode not in ('independent_rollout', 'fixed_history') or not isinstance(references, list):
+        raise ValueError('历史比较模式不正确')
+    if history_mode == 'fixed_history':
+        if len(references) != turns - 1:
+            raise ValueError('固定历史须为后续每轮提供共同参考章节')
+        references = [_bounded(x, MAX_OUTPUT_CHARS, '共同参考章节') for x in references]
+    elif references:
+        raise ValueError('独立续写模式不能传入共同参考章节')
     limits = {}
     for key, default, low, high in (('context_limit', MAX_CONTEXT_CHARS, 200, MAX_FULL_CONTEXT_CHARS if strategy == 'full' else MAX_CONTEXT_CHARS),
                                    ('output_tokens', 5000, 100, 8000), ('max_calls', turns * 2, 1, 32),
@@ -108,7 +126,10 @@ def _request(data):
     return dict(name=name, source=source, turns=turns, strategy=strategy, task=task,
                 model_snapshot=snapshot, **limits, split=split, pricing=pricing,
                 comparison_id=str(data.get('comparison_id') or '')[:80],
-                output_limit=MAX_OUTPUT_CHARS, schema_version=2, strategy_version='extractive-v2')
+                memory_model_snapshot=memory_snapshot, memory_output_tokens=memory_tokens,
+                history_mode=history_mode, reference_chapters=references,
+                output_limit=MAX_OUTPUT_CHARS, schema_version=3,
+                strategy_version='model-memory-citations-v1' if strategy in MODEL_STRATEGIES else 'extractive-v2')
 
 
 def _tail(text, limit):
@@ -194,6 +215,9 @@ def _score(source, response, prior, context, compressed, elapsed_ms, usage):
 
 def create(c, data, *, commit=True):
     req = _request(data)
+    from .long_context_tasks import safe_source
+    for material in [req['source'], *req['reference_chapters']]:
+        safe_source(c, material, req['split'])
     for row in c.execute('SELECT request FROM long_context_runs WHERE source_digest=?', (_digest(req['source']),)):
         if json.loads(row['request']).get('split', 'evaluation') != req['split']:
             raise ValueError('同源文本不能同时用于训练与留出评测')
@@ -207,9 +231,10 @@ def create(c, data, *, commit=True):
 def create_comparison(c, data):
     comparison_id = uuid.uuid4().hex
     strategies = data.get('strategies', list(STRATEGIES))
-    if not isinstance(strategies, list) or not 2 <= len(strategies) <= len(STRATEGIES) or len(set(strategies)) != len(strategies):
+    if not isinstance(strategies, list) or not 2 <= len(strategies) <= len(ALL_STRATEGIES) or len(set(strategies)) != len(strategies):
         raise ValueError('请选择至少两种不同策略')
-    payloads = [dict(data, strategy=strategy, comparison_id=comparison_id) for strategy in strategies]
+    payloads = [dict(data, strategy=strategy, comparison_id=comparison_id,
+                     context_limit=data.get('full_context_limit', MAX_FULL_CONTEXT_CHARS) if strategy == 'full' else data.get('context_limit', MAX_CONTEXT_CHARS)) for strategy in strategies]
     for payload in payloads:
         _request(payload)
     with db.tx(c):
@@ -217,11 +242,16 @@ def create_comparison(c, data):
     return {'comparison_id': comparison_id, 'runs': runs}
 
 
-def model_call(run_id, turn, req, prompt, ep):
+def model_call(run_id, turn, req, prompt, ep, *, structured=False):
+    from .long_context_tasks import mark_phase
+    mark_phase(run_id, 'memory' if structured else 'topic' if turn == -1 else 'chapter')
     output_tokens = req.get('output_tokens', 5000)
     reserve = len(prompt.encode('utf-8')) + output_tokens
     generation_control.guard()
     with db.write(), db.connect() as c:
+        from .long_context_tasks import safe_source
+        for material in [req['source'], *req.get('reference_chapters', [])]:
+            safe_source(c, material, req['split'], req.get('source_evidence'))
         if c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND turn=? AND status IN ('sending','uncertain')", (run_id, turn)).fetchone():
             raise ValueError('上次调用结果未确认，须确认可能重复计费后恢复')
         saved = c.execute("SELECT * FROM long_context_calls WHERE run_id=? AND turn=? AND status='succeeded' ORDER BY id DESC LIMIT 1", (run_id, turn)).fetchone()
@@ -238,14 +268,21 @@ def model_call(run_id, turn, req, prompt, ep):
         started = time.monotonic()
         llm._usage.last_result = {}
         try:
-            raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
+            from .long_context_tasks import check_request
+            from .arena_governance import request_scope
+            scope = request_scope(subsystem='long_context', task_id=str(run_id),
+                operation_id=f'{run_id}:{turn}:' + ('memory' if structured else 'topic' if turn == -1 else 'prose'),
+                priority='background', check=lambda: check_request(run_id))
+            with scope:
+                raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
         except Exception as exc:
             with db.write(), db.connect() as c:
                 state = ('not_sent' if isinstance(exc, (generation_control.Paused, runtime.Busy)) else
                          'rejected' if getattr(exc, 'uncertain', True) is False else 'uncertain')
                 c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
             raise
-        result = textutil.clean(raw)
+        result = raw.strip() if structured else textutil.clean(raw)
+        mark_phase(run_id, 'storage')
         elapsed_ms = (time.monotonic() - started) * 1000
         meta = getattr(llm._usage, 'last_result', {}) or {}
         valid = bool(result) and len(result) <= req['output_limit']
@@ -277,17 +314,30 @@ def _run(run_id, step_limit=None):
                 done = c.execute("SELECT response FROM long_context_steps WHERE run_id=? AND turn=? AND status='succeeded'", (run_id, turn)).fetchone()
                 state = c.execute('SELECT status FROM long_context_runs WHERE id=?', (run_id,)).fetchone()[0]
             if done:
-                history += '\n\n' + done['response']
+                if req.get('history_mode') != 'fixed_history':
+                    history += '\n\n' + done['response']
                 continue
             if state == 'pause_requested' or runtime.paused():
                 with db.write(), db.connect() as c:
                     c.execute("UPDATE long_context_runs SET status='paused',updated_at=? WHERE id=?", (db.now(), run_id))
                 return get(run_id)
-            context = _compress(history, req['strategy'], req['context_limit'], req['task'])
+            if req.get('history_mode') == 'fixed_history':
+                history = '\n\n'.join([req['source'], *req['reference_chapters'][:turn]])
+            memory_metrics = {}
+            if req['strategy'] in MODEL_STRATEGIES:
+                from . import long_context_memory
+                context, memory_metrics = long_context_memory.compress(run_id, turn, history, req)
+            else:
+                context = _compress(history, req['strategy'], req['context_limit'], req['task'])
             prompt = f"【上下文快照】\n{context}\n\n【任务】\n{req['task']}\n这是第 {turn + 1}/{req['turns']} 轮，只输出正文。"
+            if req.get('writing_revision'):
+                prompt += '\n【冻结写作要求】\n' + req['writing_revision']['prompt']
             result, meta, elapsed_ms = model_call(run_id, turn, req, prompt, ep)
             usage = meta.get('usage') or meta
             metrics = _score(req['source'], result, history, history, context, elapsed_ms, usage)
+            metrics.update(memory_metrics, history_mode=req.get('history_mode', 'independent_rollout'),
+                           context_digest=_digest(history), retained_context_digest=_digest(context),
+                           metrics_are_quality_proof=False, estimated_cost_scope='generation_only')
             metrics.update(chapter=turn + 1, strategy_version=req.get('strategy_version', 'legacy-v1'), seed=req.get('seed'),
                            model_seed_applied=False, token_usage_reported=bool(usage.get('total_tokens') or usage.get('input_tokens') or usage.get('prompt_tokens')),
                            estimated_cost=None, cost_basis='operator_price_per_million' if req.get('pricing') else 'unconfigured')
@@ -309,7 +359,7 @@ def _run(run_id, step_limit=None):
                   'budget_exhausted' if isinstance(exc, ValueError) and '预算' in str(exc) else
                   'uncertain_call' if '未确认' in str(exc) else 'model_or_storage_failure')
         with db.write(), db.connect() as c:
-            c.execute("UPDATE long_context_runs SET status=?,error=?,updated_at=? WHERE id=?", ('paused' if isinstance(exc, generation_control.Paused) else 'failed', reason, db.now(), run_id))
+            c.execute("UPDATE long_context_runs SET status=?,error=?,updated_at=? WHERE id=?", ('queued' if isinstance(exc, runtime.Busy) else 'paused' if isinstance(exc, generation_control.Paused) else 'failed', 'capacity_wait' if isinstance(exc, runtime.Busy) else reason, db.now(), run_id))
         raise
     return get(run_id)
 
@@ -478,7 +528,7 @@ def dashboard(c, run_id=None):
     grouped = {}
     for row in runs:
         req = _safe_result(row['request'])
-        strategy = req.get('strategy') if req.get('strategy') in STRATEGIES else 'unknown'
+        strategy = req.get('strategy') if req.get('strategy') in ALL_STRATEGIES else 'unknown'
         rows = step_by_run.get(row['id'], [])
         succeeded = [x for x in rows if x['status'] == 'succeeded']
         metrics = [_safe_result(x['result']) for x in succeeded]
@@ -515,7 +565,7 @@ def dashboard(c, run_id=None):
         group['non_repetition'].extend(int(x) for x in non_repeated)
 
     strategies = []
-    for strategy in STRATEGIES:
+    for strategy in ALL_STRATEGIES:
         group = grouped.get(strategy, {'runs': [], 'scores': [], 'continuity': [], 'non_repetition': []})
         group_runs = group['runs']
         scored = group['scores']

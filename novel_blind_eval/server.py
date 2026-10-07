@@ -23,7 +23,7 @@ from .runtime import BoundedHTTPServer, Busy
 GOOD = ["像真人写的", "想知道后面", "有画面感", "人物像活人", "对话自然", "细节真实", "读着顺", "有意思", "不做作"]
 BAD = ["AI腔", "辞藻堆砌", "套话多", "情绪说太白", "讲道理", "对话不像人话", "节奏太整齐", "空心动作",
        "啰嗦", "平淡无味", "像流水账", "太赶", "不合逻辑", "看不懂", "结尾硬拗"]
-PAGES = {"/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
+PAGES = {"/human-ai-inventory": "human-ai-inventory.html", "/long-arena": "long-arena.html", "/": "arena.html", "/read": "index.html", "/results": "results.html", "/submit": "submit.html", "/admin": "admin.html", "/about": "about.html",
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
@@ -558,12 +558,12 @@ class Handler(BaseHTTPRequestHandler):
             readonly = method == "GET" and (
                 (path in PAGES and path not in ("/account", "/login", "/settings")) or path in {
                     "/api/batches", "/api/results", "/api/results/catalog", "/api/arena",
-                    "/api/admin/jobs", "/api/admin/generation-schedules",
-                    "/api/admin/workspace", "/api/admin/overview", "/api/admin/texts",
+                    "/api/admin/human-ai/inventory", "/api/admin/jobs", "/api/admin/generation-schedules",
+                    "/api/admin/workspace", "/api/admin/workspace/inventory", "/api/admin/overview", "/api/admin/texts",
                     "/api/admin/settings", "/api/admin/settings/model-test", "/api/admin/logs",
                     "/api/admin/strategies", "/api/admin/batches", "/api/admin/model-groups",
                     "/api/admin/model-profiles", "/api/admin/model-routing",
-                } or path.startswith(('/api/human-ai/tasks/', '/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
+                } or path.startswith(('/api/human-ai/tasks/', '/api/admin/human-ai/plans', '/api/admin/evolution/', '/api/admin/self-evolution', '/api/admin/long-context', '/api/admin/plot-logic')))
             with (db.read() if readonly else db.connect()) as c:
                 token = self.read_session_token()
                 self._user = auth.session(c, token)
@@ -574,7 +574,7 @@ class Handler(BaseHTTPRequestHandler):
                     if name.endswith(".html") and name not in ("login.html", "about.html"):
                         if not self._user:
                             return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
+                        if name in ("human-ai-inventory.html", "admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
                             need(self.is_admin(), "只有管理员能打开此页面", 403)
                     if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
                         target = "/settings#" + ("updates" if name == "update.html" else "files")
@@ -822,10 +822,12 @@ class Handler(BaseHTTPRequestHandler):
         }
         if parts == ['long-context', 'next'] and method == 'POST':
             from . import long_context_review
-            return long_context_review.next_pair(c, self.participant(c))
+            pid = self.participant(c)
+            return Deferred(lambda: long_context_review.issue_next(pid), track=False)
         if parts == ['long-context', 'vote'] and method == 'POST':
             from . import long_context_review
-            return long_context_review.vote(c, self.participant(c), self.body())
+            pid, body = self.participant(c), self.body()
+            return Deferred(lambda: long_context_review.submit_vote(pid, body), track=False)
         if parts and parts[0] == "admin":
             return self.admin(c, method, parts[1:], q)
         if method == "POST" and parts == ["battle", "skip"]:
@@ -1232,7 +1234,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, RuntimeError) as e:
                 raise ApiError(409 if isinstance(e, RuntimeError) else 400, str(e)) from None
         if parts and parts[0] in management.RESOURCES:
-            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {})
+            return management.handle(c, method, parts, self.body() if method in ('POST', 'PUT', 'DELETE') else {}, reader=self._user)
         from . import model_diagnostics
         if parts == ['settings', 'model-test'] and method == 'GET':
             return model_diagnostics.get(q.get('task_id', [''])[0])
@@ -1255,6 +1257,30 @@ class Handler(BaseHTTPRequestHandler):
         if config.STORAGE_BACKEND == "drive" and parts and (parts[0] in ("ops", "update") or parts[:2] in (["settings", "drive"], ["settings", "drive-test"])):
             raise ApiError(409, "云盘模式请在系统设置中授权、导入、恢复和更新；本地训练运维仅限显式本地模式")
         b = self.body() if method in ("POST", "PUT") else {}
+        if parts == ['human-ai', 'inventory']:
+            from . import human_ai_inventory
+            if method == 'GET':
+                return dict(human_ai_inventory.status(c), can_edit=self.is_super_admin(c))
+            if method == 'PUT':
+                need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
+                return dict(human_ai_inventory.save(c, b, require_revision=True), can_edit=True)
+        if parts[:2] == ['human-ai', 'plans']:
+            from . import human_ai_plans
+            if method == 'GET' and len(parts) in (2, 3):
+                out = human_ai_plans.listing(c) if len(parts) == 2 else human_ai_plans.status(c, parts[2])
+                return dict(out, can_edit=self.is_super_admin(c))
+            need(self.is_super_admin(c), '库存计划配置需要主管理员会话', 403)
+            if method == 'POST' and len(parts) == 2:
+                return dict(human_ai_plans.create(c, b), can_edit=True)
+            if len(parts) == 3 and method in ('PUT', 'DELETE'):
+                return dict(human_ai_plans.save(c, self.body() if method == 'DELETE' else b, parts[2], require_revision=True, archive=method == 'DELETE'), can_edit=True)
+            if len(parts) == 6 and parts[3] == 'tasks' and parts[5] in ('retry', 'cancel') and method == 'POST':
+                need(isinstance(b, dict) and set(b) <= {'acknowledge_uncertain'} and type(b.get('acknowledge_uncertain', False)) is bool, '任务操作字段不正确')
+                need(c.execute('SELECT 1 FROM human_ai_plan_tasks WHERE plan_id=? AND task_id=?', (parts[2], parts[4])).fetchone(), '此任务不属于该计划', 404)
+                from . import human_ai_tasks
+                if parts[5] == 'retry':
+                    human_ai_plans.check(c, human_ai_tasks.get(c, '', parts[4], admin=True))
+                return Deferred(lambda: human_ai_tasks.control('', parts[4], parts[5], acknowledge=b.get('acknowledge_uncertain', False), admin=True), track=False)
         if len(parts) == 4 and parts[:2] == ['human-ai', 'tasks'] and parts[3] == 'retry' and method == 'POST':
             need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
             need(set(b) <= {'acknowledge_uncertain'} and b.get('acknowledge_uncertain') is True, '请明确确认可能重复计费')
@@ -1262,6 +1288,24 @@ class Handler(BaseHTTPRequestHandler):
             return Deferred(lambda: human_ai_tasks.control('', parts[2], 'retry', acknowledge=True, admin=True), track=False)
         if parts and parts[0] == 'long-context':
             from . import long_context_arena
+            if len(parts) > 1 and parts[1] == 'reviews':
+                from . import long_context_supply
+                if parts == ['long-context', 'reviews']:
+                    if method == 'POST':
+                        from . import blind_protocol
+                        payload = dict(b)
+                        payload['model_snapshot'] = blind_protocol.snapshot(llm.endpoint())
+                        return Deferred(lambda: long_context_supply.request_external(payload), track=False)
+                    if method == 'GET':
+                        return dict(reviews=[long_context_supply.evidence(c, r[0]) for r in c.execute('SELECT id FROM long_context_reviews ORDER BY created_at DESC LIMIT 100')])
+                if len(parts) == 3 and method == 'GET':
+                    return long_context_supply.evidence(c, parts[2])
+                if len(parts) == 4 and method == 'POST':
+                    need(isinstance(b, dict) and not set(b) - {'acknowledge_uncertain'}, '复评操作字段不正确')
+                    if b.get('acknowledge_uncertain'):
+                        need(self.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
+                    return long_context_supply.action(c, parts[2], parts[3], b.get('acknowledge_uncertain') is True)
+                raise ApiError(404, '复评接口不存在')
             if len(parts) > 1 and parts[1] in ('tasks', 'task-limits'):
                 from . import long_context_tasks
                 try:
@@ -1278,6 +1322,9 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'score' and method == 'POST':
                 return long_context_arena.score(c, int(parts[2]), int(parts[4]), b,
                                                 scorer=self._user['username'] if self._user else 'admin-token')
+            if len(parts) == 6 and parts[1] == 'runs' and parts[3] == 'steps' and parts[5] == 'memory' and method == 'GET':
+                from . import long_context_memory
+                return long_context_memory.evidence(c, int(parts[2]), int(parts[4]))
             if parts == ['long-context'] and method == 'GET':
                 return long_context_arena.listing(c)
             if parts in (['long-context', 'runs'], ['long-context', 'comparisons']) and method == 'POST':
@@ -1295,6 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[1] == 'runs' and method == 'POST':
                 run_id = int(parts[2])
                 need(not c.execute('SELECT 1 FROM long_context_task_runs WHERE run_id=?', (run_id,)).fetchone(), '此运行由具名自动任务管理，请在自动任务上启停或重试', 409)
+                from . import long_context_supply
+                need(not long_context_supply.owner(c, run_id), '此运行由复评管理，请在复评上启停或重试', 409)
                 if parts[3] == 'pause':
                     return long_context_arena.pause(c, run_id)
                 if parts[3] in ('retry', 'resume'):

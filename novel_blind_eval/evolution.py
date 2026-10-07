@@ -220,7 +220,7 @@ def candidate(c, candidate_id):
 
 
 def _active_run(c):
-    return c.execute("SELECT id FROM evolution_runs WHERE status IN ('queued','running') LIMIT 1").fetchone()
+    return c.execute("SELECT id FROM evolution_runs WHERE status IN ('queued','running') AND json_extract(checkpoint,'$.plan_id') IS NULL LIMIT 1").fetchone()
 
 
 def revoked_variant(c, variant_id):
@@ -245,7 +245,7 @@ def frozen_variant(value):
     return out
 
 
-def start_evaluation(c, user, candidate_id, body, *, commit=True):
+def start_evaluation(c, user, candidate_id, body, *, commit=True, research_baseline=None, plan_cycle_id=None):
     cand = c.execute("SELECT * FROM evolution_candidates WHERE id=?", (candidate_id,)).fetchone()
     if not cand:
         raise ValueError("候选不存在")
@@ -254,7 +254,7 @@ def start_evaluation(c, user, candidate_id, body, *, commit=True):
     ds = c.execute("SELECT * FROM evolution_datasets WHERE id=?", (cand["dataset_id"],)).fetchone()
     if not ds or ds["status"] != "approved":
         raise ValueError("评测集尚未批准")
-    if _active_run(c):
+    if not plan_cycle_id and _active_run(c):
         raise RuntimeError("已有提示词演进任务正在运行")
     try:
         max_cases = int(body.get("max_cases") or MAX_CASES)
@@ -274,6 +274,8 @@ def start_evaluation(c, user, candidate_id, body, *, commit=True):
     parent = db.row(c.execute("SELECT * FROM variants WHERE id=? AND status='approved' AND kind='prompt'", (cand['parent_variant_id'],)).fetchone())
     if not parent:
         raise ValueError('比较需要已批准的基础写法')
+    if research_baseline is not None:
+        parent = {**parent, **research_baseline}
     strategy = _json(cand['strategy_json'], {})
     from . import models
     limits = dict(tokens=int(body.get('max_tokens', 500000)), output_tokens=int(body.get('output_tokens', 2000)),
@@ -328,6 +330,8 @@ def run_detail(c, run_id):
 
 
 def approve(c, user, candidate_id):
+    from . import evolution_reader
+    evolution_reader.require_eligible(c, candidate_id)
     cand = c.execute("SELECT * FROM evolution_candidates WHERE id=?", (candidate_id,)).fetchone()
     if not cand:
         raise ValueError("候选不存在")
@@ -354,6 +358,8 @@ def approve(c, user, candidate_id):
 
 
 def publish(c, user, candidate_id):
+    from . import evolution_reader
+    evolution_reader.require_eligible(c, candidate_id)
     cand = c.execute("SELECT * FROM evolution_candidates WHERE id=?", (candidate_id,)).fetchone()
     if not cand:
         raise ValueError("候选不存在")
@@ -425,6 +431,12 @@ def releases(c):
 
 def handle(c, method, parts, user, body, deferred):
     """Route the isolated admin API. `deferred` wraps model work outside DB locks."""
+    if parts and parts[0] in ('plans','plan-limits'):
+        from . import evolution_plans
+        return evolution_plans.handle(c, method, parts, user, body)
+    if len(parts)==3 and parts[0]=='candidates' and parts[2]=='reader-evidence' and method=='GET':
+        from . import evolution_reader
+        return evolution_reader.evidence(c, int(parts[1]))
     if parts == ['continuous']:
         from . import evolution_worker
         if method == 'GET':
@@ -448,11 +460,15 @@ def handle(c, method, parts, user, body, deferred):
     if len(parts) == 2 and parts[0] == "candidates" and method == "GET":
         return candidate(c, int(parts[1]))
     if len(parts) == 3 and parts[0] == "candidates" and parts[2] == "evaluate" and method == "POST":
+        if c.execute('SELECT 1 FROM evolution_plan_cycles WHERE candidate_id=?',(int(parts[1]),)).fetchone():
+            raise ValueError('此候选由演进计划管理，请在计划上恢复')
         run_id = start_evaluation(c, user, int(parts[1]), body)
         from . import evolution_worker
         evolution_worker._wake.set()
         return {'run_id': run_id, 'queued': True}
     if len(parts) == 3 and parts[0] == 'runs' and parts[2] == 'retry' and method == 'POST':
+        if c.execute('SELECT 1 FROM evolution_plan_cycles WHERE evaluation_run_id=?',(int(parts[1]),)).fetchone():
+            raise ValueError('此评测由演进计划管理，请在计划上恢复')
         from . import evolution_runtime, evolution_worker
         result = evolution_runtime.retry(c, int(parts[1]), confirm=body.get('confirm_retry') is True)
         evolution_worker._wake.set()

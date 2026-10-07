@@ -226,7 +226,7 @@ function humanStatus(r){
   if(r.request_key) humanRequestKey = r.request_key;
   humanTask = r.task || humanTask;
   if(!humanTask) return;
-  const state=humanTask.status==='failed'?'准备失败':humanTask.status==='uncertain'?'结果待确认，需要主管理员核对':(humanStages[humanTask.stage] || '正在准备');
+  const state=humanTask.status==='budget_wait'?'等待计划时段或预算，服务端会继续检查':humanTask.status==='failed'?'准备失败':humanTask.status==='uncertain'?'结果待确认，需要主管理员核对':(humanStages[humanTask.stage] || '正在准备');
   $('#humanTaskStatus').textContent = state + (humanTask.error ? ' · '+humanTask.error : '') + (humanTask.error_code ? '（编号 '+humanTask.error_code+'）' : '');
   $('#humanCancel').hidden = !humanTask.cancellable;
   $('#humanRetry').hidden = !humanTask.retryable;

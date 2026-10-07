@@ -4,6 +4,7 @@ import json
 import threading
 import time
 import uuid
+from contextlib import nullcontext
 
 from . import db, evolution, generation_control, llm, models, runtime, textutil
 
@@ -34,6 +35,9 @@ def check_request(rid, stage, messages):
     """Also invoked by the model slot guard, after waiting for network capacity."""
     with db.read() as c:
         latest, state = load(c, rid)
+        if state.get('plan_cycle_id'):
+            from . import evolution_plans
+            evolution_plans.check(c, state['plan_cycle_id'])
         evolution.require_live_candidate(c, latest['candidate_id'], state.get('baseline', {}).get('id'))
         if latest['status'] not in ('queued', 'running'):
             raise generation_control.Paused('评测已暂停或结束')
@@ -74,8 +78,11 @@ def call(rid, stage, messages, variant):
         limits = state['limits']
         # UTF-8 bytes conservatively bound input tokens, plus the output cap.
         reservation = len(models.encode(messages).encode('utf-8')) + limits['output_tokens']
+        if state.get('plan_cycle_id'):
+            from . import evolution_plans
+            evolution_plans.reserve_check(c, state['plan_cycle_id'], reservation)
         daily = c.execute("SELECT COUNT(*) FROM model_calls WHERE run_id LIKE 'evolution:%' AND created_at>=?", (db.now()[:10],)).fetchone()[0]
-        if daily >= limits['daily_calls']:
+        if not state.get('plan_cycle_id') and daily >= limits['daily_calls']:
             error = Budget('今日离线评测调用预算已用完')
             error.daily = True
             raise error
@@ -99,7 +106,10 @@ def call(rid, stage, messages, variant):
         previous_guard = getattr(generation_control.local, 'evolution_request', None)
         generation_control.local.evolution_request = (rid, stage, messages)
         try:
-            raw = llm.chat(messages, ep=ep, attempts=1, max_tokens=limits['output_tokens'])
+            scope = generation_control.request_scope(subsystem='evolution', task_id=state.get('plan_id') or str(row['candidate_id']),
+                operation_id=f'{rid}:{stage}', priority='background', check=lambda: check_request(rid,stage,messages)) if hasattr(generation_control,'request_scope') else nullcontext()
+            with scope:
+                raw = llm.chat(messages, ep=ep, attempts=1, max_tokens=limits['output_tokens'])
         finally:
             generation_control.local.evolution_request = previous_guard
     except Exception as exc:
@@ -152,7 +162,7 @@ def rubric(raw, flipped):
             'quality_proven': False}
 
 
-def process(rid):
+def process(rid, case_limit=None):
     """One bounded worker owns a run; HTTP only enqueues it."""
     if not _lock.acquire(blocking=False):
         return False
@@ -165,6 +175,7 @@ def process(rid):
                 c.execute("UPDATE evolution_runs SET status='failed',error='旧评测缺少固定快照，请新建评测' WHERE id=?", (rid,))
                 return False
             c.execute("UPDATE evolution_runs SET status='running',started_at=COALESCE(started_at,?) WHERE id=?", (db.now(), rid))
+        advanced = 0
         for case in state['cases']:
             with db.read() as c:
                 done = c.execute('SELECT status FROM evolution_results WHERE run_id=? AND case_id=?', (rid, case['id'])).fetchone()
@@ -183,6 +194,12 @@ def process(rid):
                 save(c, rid, checkpoint)
                 c.execute("UPDATE evolution_results SET status='succeeded',output=?,score=?,error='' WHERE run_id=? AND case_id=?",
                           (output, review['delta'], rid, case['id']))
+            advanced += 1
+            if case_limit and advanced >= case_limit:
+                with db.read() as c:
+                    remaining = c.execute("SELECT 1 FROM evolution_results WHERE run_id=? AND status!='succeeded'",(rid,)).fetchone()
+                if remaining:
+                    return True
         with db.write(), db.connect() as c:
             _, checkpoint = load(c, rid)
             groups = {}
