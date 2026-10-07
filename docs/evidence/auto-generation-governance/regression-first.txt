@@ -1,0 +1,125 @@
+test_auto_resume_respects_cancel_unknown_failure_and_changed_inputs (test_auto_generation.Supply.test_auto_resume_respects_cancel_unknown_failure_and_changed_inputs) ... generation_article error=e56281789b97
+generation.paused
+ok
+test_boundary_completes_current_checkpoint_then_pauses (test_auto_generation.Supply.test_boundary_completes_current_checkpoint_then_pauses) ... generation_article error=ba0f894e4b5b
+generation.paused
+ok
+test_cap_prevents_retry_and_zero_calls_after_target (test_auto_generation.Supply.test_cap_prevents_retry_and_zero_calls_after_target) ... model.finish error=1ec55e7e012f
+generation_article error=a5953ea654ca
+generation.paused
+ok
+test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart (test_auto_generation.Supply.test_checkpoint_retry_reuses_finished_step_and_quota_survives_restart) ... model.finish error=2ebc8e9b6389
+generation_article error=8cd161c291dd
+ok
+test_drain_after_step_resumes_in_same_window (test_auto_generation.Supply.test_drain_after_step_resumes_in_same_window) ... generation_article error=672fa9ea5730
+generation.paused
+ok
+test_duplicate_manual_and_automatic_reservations (test_auto_generation.Supply.test_duplicate_manual_and_automatic_reservations) ... ok
+test_failed_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_failed_waits_for_drive_and_pool_cleanup_before_reconnect) ... model.finish error=0e4e24535767
+generation_article error=1ca56fb6efae
+FAIL
+test_fast_job_cannot_mark_partial_window_satisfied (test_auto_generation.Supply.test_fast_job_cannot_mark_partial_window_satisfied) ... ok
+test_finished_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_finished_waits_for_drive_and_pool_cleanup_before_reconnect) ... FAIL
+test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate (test_auto_generation.Supply.test_invalid_stage_is_not_replayed_and_identical_review_steps_are_separate) ... generation_article error=1fb7480787bb
+ok
+test_restart_inside_window_and_no_missed_window_catchup (test_auto_generation.Supply.test_restart_inside_window_and_no_missed_window_catchup) ... ok
+test_saturated_background_pool_defers_automatic_resume (test_auto_generation.Supply.test_saturated_background_pool_defers_automatic_resume) ... generation_article error=7afbbdc9e3c6
+generation.paused
+ok
+test_scheduler_resumes_interrupted_job_without_manual_retry (test_auto_generation.Supply.test_scheduler_resumes_interrupted_job_without_manual_retry) ... generation_article error=3c534fef1114
+generation.paused
+ok
+test_scheduler_reuses_paid_result_before_step_checkpoint (test_auto_generation.Supply.test_scheduler_reuses_paid_result_before_step_checkpoint) ... generation_article error=618b8cdff7fd
+generation.paused
+ok
+test_short_and_archived_fail_target_but_evaluated_counts (test_auto_generation.Supply.test_short_and_archived_fail_target_but_evaluated_counts) ... ok
+test_startup_only_clears_finished_blocks_and_preserves_uncertain_calls (test_auto_generation.Supply.test_startup_only_clears_finished_blocks_and_preserves_uncertain_calls) ... ok
+test_successful_retry_unblocks_remaining_premises_in_same_window (test_auto_generation.Supply.test_successful_retry_unblocks_remaining_premises_in_same_window) ... model.finish error=84981c604cbb
+generation_article error=41870c8df742
+model.finish error=856b55651cf7
+generation_article error=e52b32022f90
+ok
+test_uncertain_result_requires_explicit_retry (test_auto_generation.Supply.test_uncertain_result_requires_explicit_retry) ... model.finish error=d88eb4b8e085
+generation_article error=58eb5d125030
+generation_article error=e99ae9dce0c6
+http.response elapsed_ms=72
+http.response elapsed_ms=44
+ok
+test_update_draining_pauses_new_requests (test_auto_generation.Supply.test_update_draining_pauses_new_requests) ... ok
+test_window_counts_each_retry_and_cancel_prevents_new_steps (test_auto_generation.Supply.test_window_counts_each_retry_and_cancel_prevents_new_steps) ... model.finish error=c4154b62bbaa
+model.finish error=b35cac1d6415
+ok
+test_cross_midnight_belongs_to_start_weekday_and_fixed_offset (test_auto_generation.Windows.test_cross_midnight_belongs_to_start_weekday_and_fixed_offset) ... ok
+test_global_request_limit_across_many_workers (test_auto_generation.Windows.test_global_request_limit_across_many_workers) ... ok
+test_recovery_defers_while_another_thread_is_admitting_a_job (test_auto_generation.Windows.test_recovery_defers_while_another_thread_is_admitting_a_job) ... ok
+test_confirmed_response_without_usage_preserves_reserved_budget (test_auto_generation_governance.AutoGenerationGovernance.test_confirmed_response_without_usage_preserves_reserved_budget) ... ok
+test_global_cap_resumes_same_checkpoints_and_keeps_local_counts (test_auto_generation_governance.AutoGenerationGovernance.test_global_cap_resumes_same_checkpoints_and_keeps_local_counts) ... generation_article error=cdc6570326f0
+generation.paused
+ok
+test_known_invalid_output_does_not_replay_from_global_success_cache (test_auto_generation_governance.AutoGenerationGovernance.test_known_invalid_output_does_not_replay_from_global_success_cache) ... generation_article error=ce7488226f5c
+ok
+test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs (test_auto_generation_governance.AutoGenerationGovernance.test_rejection_after_local_reservation_is_not_unknown_and_healthy_task_runs) ... model.finish error=512cc141a8f7
+generation_article error=2aa323e09d06
+ok
+test_failed_reservation_never_sends_and_no_local_business_copy (test_model_governance.DriveGovernanceTest.test_failed_reservation_never_sends_and_no_local_business_copy) ... drive.commit error=914583ca2923 elapsed_ms=1
+ok
+test_unconfirmed_reply_save_reconnect_cannot_rebill (test_model_governance.DriveGovernanceTest.test_unconfirmed_reply_save_reconnect_cannot_rebill) ... drive.commit error=f4570a5056a7 elapsed_ms=1
+ok
+test_primary_session_csrf_and_private_status (test_model_governance.GovernanceHTTPTest.test_primary_session_csrf_and_private_status) ... http.response elapsed_ms=6
+http.response elapsed_ms=7
+http.response elapsed_ms=6
+http.response elapsed_ms=6
+http.response elapsed_ms=6
+ok
+test_unknown_confirmation_requires_explicit_ack_and_preserves_quota (test_model_governance.GovernanceHTTPTest.test_unknown_confirmation_requires_explicit_ack_and_preserves_quota) ... http.response elapsed_ms=9
+ok
+test_cancel_during_slot_wait_runs_qualification_check_and_healthy_survives (test_model_governance.GovernanceTest.test_cancel_during_slot_wait_runs_qualification_check_and_healthy_survives) ... ok
+test_daily_rollover_keeps_old_unknown_protection (test_model_governance.GovernanceTest.test_daily_rollover_keeps_old_unknown_protection) ... ok
+test_different_subsystems_compete_for_one_atomic_cap_and_normal_work_runs (test_model_governance.GovernanceTest.test_different_subsystems_compete_for_one_atomic_cap_and_normal_work_runs) ... ok
+test_fair_queue_has_background_turn_and_fifo_within_lane (test_model_governance.GovernanceTest.test_fair_queue_has_background_turn_and_fifo_within_lane) ... ok
+test_global_pause_blocks_legacy_and_native_but_retains_completed_reply (test_model_governance.GovernanceTest.test_global_pause_blocks_legacy_and_native_but_retains_completed_reply) ... ok
+test_identity_and_request_versions_cannot_reuse_other_account_output (test_model_governance.GovernanceTest.test_identity_and_request_versions_cannot_reuse_other_account_output) ... ok
+test_legacy_attempts_use_shared_budget (test_model_governance.GovernanceTest.test_legacy_attempts_use_shared_budget) ... ok
+test_live_request_cannot_be_acknowledged_or_duplicate_sent (test_model_governance.GovernanceTest.test_live_request_cannot_be_acknowledged_or_duplicate_sent) ... ok
+test_nested_memory_scope_keeps_outer_owner_and_revocation (test_model_governance.GovernanceTest.test_nested_memory_scope_keeps_outer_owner_and_revocation) ... ok
+test_pause_after_durable_reservation_sends_nothing_and_does_not_block_healthy (test_model_governance.GovernanceTest.test_pause_after_durable_reservation_sends_nothing_and_does_not_block_healthy) ... ok
+test_restart_reuses_success_and_blocks_unknown_until_explicit_ack (test_model_governance.GovernanceTest.test_restart_reuses_success_and_blocks_unknown_until_explicit_ack) ... ok
+test_retry_consumes_same_ledger_and_unknown_never_retries (test_model_governance.GovernanceTest.test_retry_consumes_same_ledger_and_unknown_never_retries) ... ok
+test_shared_tokens_not_subsystem_allowances_and_unknown_usage_is_reserved (test_model_governance.GovernanceTest.test_shared_tokens_not_subsystem_allowances_and_unknown_usage_is_reserved) ... ok
+
+======================================================================
+FAIL: test_failed_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_failed_waits_for_drive_and_pool_cleanup_before_reconnect)
+----------------------------------------------------------------------
+novel_blind_eval.cloud.Unavailable: 云盘正在完成已有任务，请稍后重连；忙锁不是离线
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\auto-generation-governance-repair\novel xunlian\tests\test_auto_generation.py", line 243, in test_failed_waits_for_drive_and_pool_cleanup_before_reconnect
+    self.cleanup_boundary(failed=True)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\auto-generation-governance-repair\novel xunlian\tests\test_auto_generation.py", line 222, in cleanup_boundary
+    with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "后台请求尚未结束" does not match "云盘正在完成已有任务，请稍后重连；忙锁不是离线"
+
+======================================================================
+FAIL: test_finished_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_finished_waits_for_drive_and_pool_cleanup_before_reconnect)
+----------------------------------------------------------------------
+novel_blind_eval.cloud.Unavailable: 云盘正在完成已有任务，请稍后重连；忙锁不是离线
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\auto-generation-governance-repair\novel xunlian\tests\test_auto_generation.py", line 240, in test_finished_waits_for_drive_and_pool_cleanup_before_reconnect
+    self.cleanup_boundary(failed=False)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\auto-generation-governance-repair\novel xunlian\tests\test_auto_generation.py", line 222, in cleanup_boundary
+    with self.assertRaisesRegex(cloud.Unavailable,'后台请求尚未结束'):
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: "后台请求尚未结束" does not match "云盘正在完成已有任务，请稍后重连；忙锁不是离线"
+
+----------------------------------------------------------------------
+Ran 44 tests in 62.973s
+
+FAILED (failures=2)

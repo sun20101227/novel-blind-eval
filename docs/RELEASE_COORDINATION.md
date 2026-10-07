@@ -104,6 +104,8 @@
 
 | codex/global-resource-governance | bcdbfbb：关闭指定三项旧资源失败，仅将slot替身改真实队列并精确验证模型测试必要的Drive预算/结果写；8965b25：真实schema工作台独立验收。固定resource bcdbfbb + writing 8ea834a + arena 7457c08 + workspace 1b8bdd3，树d5febe7，详见 RESOURCE_BLOCKERS_REVIEW.md | 原样指定3项2失败1错误；修复后三相关模块36/36，工作台真实Drive快照/HTTP独立3/3，单页5/5，零跳过。默认计划子集/去重/状态/权限/路由与故障不伪零通过；另3项auto_generation归writing待纳入，完整浏览器和最终全量仍待总控。未改业务保护/版本/标签/Release；main仅追加本行 | Codex |
 
+| codex/auto-generation-governance-repair | 指定 resource71fde45 + writing8ea834a + arena7457c08 原样复现并关闭三项 auto_generation 阻塞；经授权最小修缺 usage 保存、最后一次预留重复拒绝、校验拒绝缓存及发送前错误误记 unknown；真实主管理员 HTTP 全站确认、原预算/结果保留。浏览器独立补丁仍为 2764c79，见 docs/AUTO_GENERATION_GOVERNANCE_REPAIR.md | 定向 47 个不同测试分批最终通过、零跳过：44项首轮42通过/2旧文案失败；固定基底同样复现后修测试兼容，两项+Drive三项5/5。原三项和正常对照通过；未跑全量、无生产模型/Drive；未改 schema/路由/前端/版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

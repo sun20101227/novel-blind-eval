@@ -121,6 +121,8 @@ def begin(scope, fingerprint, tokens):
 
 
 def actual_usage(usage):
+    if not isinstance(usage, dict):
+        return None  # Missing usage does not invalidate a confirmed model response.
     value = usage.get('total_tokens', usage.get('totalTokenCount'))
     if value is None and type(usage.get('input_tokens')) is int and type(usage.get('output_tokens')) is int:
         value = usage['input_tokens'] + usage['output_tokens']
@@ -152,6 +154,12 @@ def acknowledge(c, cid, actor, confirmed):
     c.execute("UPDATE site_model_calls SET status='acknowledged',acknowledged_by=? WHERE id=? AND status IN ('sending','uncertain')",
               (str(actor), cid))
     return dict(ok=True)
+
+
+def reject_result(c, scope):
+    """A confirmed response failed business validation; retain its paid record."""
+    c.execute("UPDATE site_model_calls SET status='rejected' WHERE operation=? AND status='succeeded'",
+              (scope_identity(scope),))
 
 
 def status(c):

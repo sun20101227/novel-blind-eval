@@ -1,0 +1,17 @@
+test_failed_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_failed_waits_for_drive_and_pool_cleanup_before_reconnect) ... model.finish error=f795aba14acf
+generation_article error=89604ea7bb5b
+ok
+test_finished_waits_for_drive_and_pool_cleanup_before_reconnect (test_auto_generation.Supply.test_finished_waits_for_drive_and_pool_cleanup_before_reconnect) ... ok
+test_automatic_reconciliation_reuses_applied_model_result_without_new_charge (test_storage_recovery.RecoveryTest.test_automatic_reconciliation_reuses_applied_model_result_without_new_charge) ... drive.commit error=7c480a7d7c4a elapsed_ms=7
+ok
+test_automatic_reconciliation_keeps_unknown_model_result_blocked (test_storage_recovery.RecoveryTest.test_automatic_reconciliation_keeps_unknown_model_result_blocked) ... drive.commit error=2df2bc80473b elapsed_ms=6
+ok
+test_offline_cancel_keeps_admin_and_maintenance_access_with_csrf (test_storage_recovery.RecoveryHttpTest.test_offline_cancel_keeps_admin_and_maintenance_access_with_csrf) ... http.response elapsed_ms=33
+http.response elapsed_ms=29
+http.response elapsed_ms=51
+ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 6.024s
+
+OK
