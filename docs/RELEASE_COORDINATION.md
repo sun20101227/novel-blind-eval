@@ -34,6 +34,8 @@
 | codex/auto-writing-observability | 任务错误详情与事件日志脱敏展示；预算/暂停/取消/恢复事件结构化记录；长文 checkpoint 仅审计模型/提示词版本与上下文长度，不返回提示词、正文或密钥 | Python jobs 4/4；恢复/诊断 12/12；Node 恢复与轮询 6/6；JS 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/observability-load-tests | 新增后台高并发写作压力回归：有界队列超载拒绝、排队取消、失败恢复、Drive/后台计数释放；新增前端多轮询器 200 次刷新压力、单飞、4999/5000ms 尾延迟和取消清理回归 | Python observability load 1/1；Node 压力/轮询 6/6；Node 语法、Python 定向测试与 diff-check 通过；仅测试改动，未修改版本元数据、Release 或标签 | Codex |
 | codex/auto-writing-observability-docs | 新增自动写作监控与容量边界文档：后台任务/队列/模型/token 上限、日志保留与脱敏、轮询尾延迟、取消/暂停/恢复和 uncertain 边界；链接恢复诊断与性能报告 | 文档变更；引用的压力回归已由 codex/observability-load-tests 验证 Python 1/1、Node 6/6；diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/auth-cross-module-security-regression | 公共云端书库改为已登录用户共享只读；普通用户目录、上传回执和章节/片段接口脱敏，管理员目录保留上传者审计信息；补充跨用户、个人密钥、分页、Drive 文件类型/篡改、导出和前端回归 | Python `test_user_uploads.py` 18/18、`test_auth_integration_regression.py` 9/9、`test_cloud.py` 30/30、`test_cloud_accounts.py` 20/20、`test_auth_cross_module_security.py` 4/4、`test_admin_account_security.py` 32/32；Node 64/64、上传页浏览器回归 320/390/768/1440px、语法检查和 diff-check 通过；模拟 Drive，未写生产数据 | Codex |
+| codex/human-ai-evolution-regression | 公共真人片段服务端盲测人工 AI 模式（隐藏来源和提炼提示、失败重试与未确认调用保护）；长上下文擂台扩展六种策略并记录压缩/记忆/检索/伏笔/矛盾/延迟/token 指标；补充验收矩阵和回归夹具 | `test_human_ai` 9/9、`test_api` 17/17、`test_cloud_accounts` 20/20、长上下文/剧情/自进化/集成专项 9/9；Node 64/64；`python -B tools/evolution_release_gate.py` 通过；`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 
 
 ## 已合并功能记录
