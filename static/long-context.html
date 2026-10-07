@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>长上下文评分仪表盘 · novel-blind-eval</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/studio.css">
 <style>
 .lc{max-width:84rem;margin:0 auto;padding:1rem 1.25rem 4rem}.lc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:1rem}.lc-card{border:1px solid var(--rule);border-radius:8px;background:var(--sheet);padding:1rem}.lc-card h2{margin:.1rem 0 .7rem;font-size:1.05rem}.lc-meta{display:flex;gap:.5rem;flex-wrap:wrap;color:var(--muted);font-size:.84rem}.lc-stat{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums}.lc-table{width:100%;border-collapse:collapse}.lc-table th,.lc-table td{padding:.45rem .35rem;border-bottom:1px solid var(--rule);text-align:left}.lc-table .num{text-align:right;font-variant-numeric:tabular-nums}.lc-actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}.lc-row{cursor:pointer}.lc-row:hover,.lc-row:focus-within{background:var(--paper)}.lc-note{border-left:3px solid var(--accent);padding:.6rem .75rem;background:var(--pick-soft)}.lc-score{display:grid;grid-template-columns:repeat(4,minmax(6rem,1fr));gap:.5rem;align-items:end}.lc-score label{display:grid;gap:.25rem;font-size:.82rem}.lc-score input{width:100%}.lc-score button{align-self:end}.lc-muted{color:var(--muted)}
 @media(max-width:700px){.lc{padding:.8rem .75rem 3rem}.lc-score{grid-template-columns:repeat(2,minmax(8rem,1fr))}.lc-table{font-size:.9rem}}
@@ -12,13 +12,17 @@
 <body><main class="lc"><h1>长上下文评分仪表盘</h1>
 <p class="meta"><a href="/admin">返回内容管理</a> · 比较七种上下文策略的剧情逻辑、前后文一致性和失败恢复。</p>
 <p class="lc-note"><b>脱敏研究视图：</b>此仪表盘显示指标和轮次编号。普通读者可前往 <a href="/long-arena">长篇分阶段盲评</a> 阅读已送评的匿名对照。出现重试时会显示恢复告警，未恢复的运行需要人工核对。</p>
-<section class="lc-card"><h2>创建同源策略比较</h2><form id="createComparison"><label>用途 <select name="split"><option value="training">开发实验（反馈可用于改进）</option><option value="evaluation">留出评测（不得用于调优）</option></select></label><label>实验名称 <input name="name" maxlength="100" value="长篇策略比较" required></label><p><label>起始前文 <textarea name="source" rows="5" maxlength="20000" required></textarea></label></p><p><label>续写任务 <input name="task" maxlength="2000" value="接着前文写下一章，保持人物、因果、伏笔和时间线一致。" required></label></p><div class="lc-score"><label>章节数<input name="turns" type="number" min="1" max="8" value="3" required></label><label>实验分配种子<input name="seed" type="number" min="0" max="2147483647" value="17" required></label><label>每章输出 token 上限<input name="output_tokens" type="number" min="100" max="8000" value="3000" required></label><label>每种策略 token 总预算<input name="max_tokens" type="number" min="100" max="2000000" value="500000" required></label></div><p>使用当前默认生成模型及其冻结参数。七种策略共享前文、任务、章节数和输出预算；完整上下文超过 8000 字时明确失败，不截断冒充完整。摘要、记忆和检索目前采用可审计的摘录规则。实验 seed 不控制模型采样，真实生成不保证确定性。</p><button class="solid">创建并后台生成七种对照</button><p id="createStatus" role="status"></p></form></section>
+<section class="lc-card" id="long-tasks" data-long-tasks></section>
+<section class="lc-card"><h2>手动创建同源策略比较</h2><form id="createComparison"><label>用途 <select name="split"><option value="training">开发实验（反馈可用于改进）</option><option value="evaluation">留出评测（不得用于调优）</option></select></label><label>实验名称 <input name="name" maxlength="100" value="长篇策略比较" required></label><p><label>起始前文 <textarea name="source" rows="5" maxlength="20000" required></textarea></label></p><p><label>续写任务 <input name="task" maxlength="2000" value="接着前文写下一章，保持人物、因果、伏笔和时间线一致。" required></label></p><div class="lc-score"><label>章节数<input name="turns" type="number" min="1" max="8" value="3" required></label><label>实验分配种子<input name="seed" type="number" min="0" max="2147483647" value="17" required></label><label>每章输出 token 上限<input name="output_tokens" type="number" min="100" max="8000" value="3000" required></label><label>每种策略 token 总预算<input name="max_tokens" type="number" min="100" max="2000000" value="500000" required></label></div><p>使用当前默认生成模型及其冻结参数。七种策略共享前文、任务、章节数和输出预算；完整上下文超过 8000 字时明确失败，不截断冒充完整。摘要、记忆和检索目前采用可审计的摘录规则。实验 seed 不控制模型采样，真实生成不保证确定性。</p><button class="solid">创建并后台生成七种对照</button><p id="createStatus" role="status"></p></form></section>
 <section class="lc-card"><div class="lc-actions"><h2>策略对比</h2><span class="grow"></span><button class="ghost" id="refresh">刷新</button></div><div id="strategies" class="lc-grid" aria-live="polite"><p class="lc-muted">正在读取……</p></div></section>
 <section class="lc-card"><h2>运行与失败恢复</h2><div id="runs" class="lc-muted">正在读取……</div></section>
 <section class="lc-card" id="detail" hidden><h2 id="detailTitle">逐轮剧情逻辑评分</h2><p class="lc-meta" id="detailMeta"></p><div id="scoreRows"></div></section>
 </main>
 <script src="/static/motion.js"></script><script src="/static/app.js"></script>
-<script>App.mount(({ $, api, header, sessionReady, toast }) => {
+<script src="/static/automatic-tasks.js"></script><script src="/static/long-tasks.js"></script>
+<script>App.mount(ctx => {
+const { $, api, header, sessionReady, toast, document }=ctx;
+LongTasks.setup(ctx);
 header('/long-context');
 const dims=[['causality','因果性'],['motivation','人物动机'],['foreshadowing','伏笔回收'],['timeline','时间线 / 设定']];
 const labels={full:'完整上下文（full）',tail:'保留末段（tail）',rolling_summary:'摘录式滚动摘要（rolling_summary）',hierarchical:'分层压缩（hierarchical）',character_memory:'人物记忆（character_memory）',event_memory:'事件记忆（event_memory）',retrieval:'相关片段检索（retrieval）'};

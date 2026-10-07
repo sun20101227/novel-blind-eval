@@ -1,4 +1,6 @@
-App.mount(({ $, api, document, header, poll, pollStatus, toast, signal, on })=>{
+App.mount(ctx=>{
+  const { $, api, document, header, poll, pollStatus, toast, signal, on }=ctx;
+  if(typeof LongTasks!=='undefined')LongTasks.setup(ctx);
   header(location.pathname);
   if(typeof RecoveryDiagnostics!=='undefined')RecoveryDiagnostics.mount({$,api,document,poll,pollStatus,on,signal});
   const main=$('[data-studio]');let catalogue=null,overview=null,batches=[],scheduleData=null,busy=false,jobData=[],visibleJobs=20,previewSignature=null,limitsData={};
@@ -64,6 +66,7 @@ App.mount(({ $, api, document, header, poll, pollStatus, toast, signal, on })=>{
   function scopeView(){const s=dialog.querySelector('#autoScope').value;dialog.querySelectorAll('[data-for-scope]').forEach(e=>e.hidden=e.dataset.forScope!==s);dialog.querySelectorAll('[data-ordinary]').forEach(e=>e.hidden=s==='batch');}
   function spec(){const value=id=>dialog.querySelector('#'+id).value, ids=attr=>[...dialog.querySelectorAll(`[data-${attr}]:checked`)].map(e=>attr==='profile'?e.value:Number(e.value));return {scope:value('autoScope'),batch_id:Number(value('autoBatch')||0),variant_ids:ids('variant'),profile_ids:ids('profile'),premise_ids:ids('premise'),samples:Number(value('autoSamples')),call_limit:Number(value('autoLimit')),start:value('autoStart'),end:value('autoEnd'),utc_offset:Math.round(Number(value('autoOffset'))*60),weekdays:ids('day')};}
   main.addEventListener('click',async e=>{
+    if(e.target.closest('[data-long-tasks]'))return;
     if(e.target.closest('[data-recovery]'))return;
     const b=e.target.closest('button');if(!b||b.disabled||busy)return;const d=b.dataset;if(!Object.keys(d).length||d.moreSteps!==undefined)return;
     b.disabled=true;busy=true;const status=dialog.open?dialog.querySelector('#autoStatus'):$('#studioStatus');status.textContent='';
