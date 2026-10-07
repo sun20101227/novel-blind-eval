@@ -413,8 +413,37 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Type', mime)
         self.send_header('Content-Length', str(len(raw)))
         self.send_header('Cache-Control', 'no-store')
+        if status >= 400:
+            self.close_connection = True
+            self.send_header('Connection', 'close')
         self.end_headers()
         self.wfile.write(raw)
+        if status >= 400:
+            self.discard_rejected_body()
+
+    def discard_rejected_body(self):
+        """Finish a sent rejection without resetting late, small request bodies."""
+        lengths = self.headers.get_all('Content-Length') or []
+        if len(lengths) != 1 or self.headers.get('Transfer-Encoding'):
+            return
+        try:
+            remaining = min(8192, int(lengths[0]) - getattr(self, '_body_bytes_read', 0))
+        except ValueError:
+            return
+        deadline = time.monotonic() + .1
+        try:
+            self.wfile.flush()
+            while remaining > 0:
+                timeout = deadline - time.monotonic()
+                if timeout <= 0:
+                    break
+                self.connection.settimeout(timeout)
+                block = self.rfile.read1(min(8192, remaining))
+                if not block:
+                    break
+                remaining -= len(block)
+        except OSError:
+            pass  # Response already sent; cleanup never invokes a download.
 
     def authorized(self):
         secret = os.environ.get('NOVEL_COLLECTOR_TOKEN', '')
@@ -427,6 +456,7 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch()
 
     def dispatch(self):
+        self._body_bytes_read = 0
         try:
             if not self.authorized():
                 raise Error(401, 'Unauthorized')
@@ -447,7 +477,9 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get('Content-Length', '0'))
                 if not 0 < length <= 8192 or self.headers.get('Transfer-Encoding'):
                     raise Error(413, 'Request too large')
-                body = json.loads(self.rfile.read(length))
+                raw = self.rfile.read(length)
+                self._body_bytes_read = len(raw)
+                body = json.loads(raw)
                 if (not isinstance(body, dict) or set(body) != {'category', 'limit'} or
                         not isinstance(body.get('category'), str) or len(body['category']) > 80 or
                         not isinstance(body.get('limit'), int) or isinstance(body['limit'], bool) or
@@ -461,7 +493,9 @@ class Handler(BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length', '0'))
             if not 0 < length <= 8192 or self.headers.get('Transfer-Encoding'):
                 raise Error(413, 'Request too large')
-            body = json.loads(self.rfile.read(length))
+            raw = self.rfile.read(length)
+            self._body_bytes_read = len(raw)
+            body = json.loads(raw)
             if not isinstance(body, dict) or set(body) != {'url'}:
                 raise Error(400, 'Expected a URL object')
             return self.reply(200, download(body['url']), 'text/plain; charset=utf-8')

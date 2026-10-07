@@ -84,6 +84,37 @@ class BridgeTest(unittest.TestCase):
         self.assertIn(self.file, self.watcher.delivered)
         self.assertNotIn(first, self.watcher.delivered)
 
+    def test_library_mode_only_sends_text_and_name_and_rejects_ai(self):
+        self.args.mode='library'; self.args.settle_seconds=0
+        sender=lambda url, token, body, key: self.sent.append((url, token, body)) or dict(id='file', existing=False)
+        watcher=bridge.Bridge(self.args, sender=sender, emit=self.output.append)
+        with patch.dict(os.environ, NOVEL_USER_API_KEY='nbe_user_fixture'):
+            watcher.scan()
+        self.assertEqual(self.sent[0][0], 'https://site.example/api/user/texts')
+        self.assertEqual(set(self.sent[0][2]), {'name', 'text'})
+        self.assertNotIn('nbe_user_fixture', ''.join(self.output))
+        self.args.source_kind='ai'
+        watcher=bridge.Bridge(self.args, sender=sender, emit=self.output.append)
+        with patch.dict(os.environ, NOVEL_USER_API_KEY='nbe_user_fixture'):
+            watcher.scan()
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn(self.file, watcher.errors)
+
+    def test_library_unknown_result_waits_for_restart_and_429_cools_whole_batch(self):
+        self.args.mode='library'; self.args.settle_seconds=0
+        with patch.dict(os.environ, NOVEL_USER_API_KEY='nbe_user_fixture'):
+            for cooldown in (None, 3600):
+                sender=unittest.mock.Mock(side_effect=bridge.upload_user_book.DeliveryError('safe error', cooldown))
+                watcher=bridge.Bridge(self.args, sender=sender, emit=self.output.append, clock=lambda:self.time)
+                self.time=0; watcher.scan(); self.time=61; watcher.scan()
+                self.assertEqual(sender.call_count,1)
+                if cooldown:
+                    (self.root/'new.txt').write_text('合成文本')
+                    watcher.scan(); self.assertEqual(sender.call_count,1)
+                    self.time=3601;watcher.scan();self.assertEqual(sender.call_count,2)
+                else:
+                    self.time=86400;watcher.scan();self.assertEqual(sender.call_count,1)
+
 
 if __name__ == '__main__':
     unittest.main()

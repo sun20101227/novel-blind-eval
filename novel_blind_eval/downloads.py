@@ -1,7 +1,7 @@
 """Administrator-only download queue. Text bytes flow collector → memory → Drive.
 
 The optional collector is a separate, trusted service; no Java or subprocesses
-run inside the web platform. Failed/interrupted tasks require explicit retry.
+run inside the web platform. Only opted-in, pre-upload transient failures retry.
 """
 import hashlib
 import json
@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS download_jobs(
  attempts INTEGER NOT NULL DEFAULT 0, rights_confirmed INTEGER NOT NULL DEFAULT 0,
  rights_confirmed_at TEXT NOT NULL DEFAULT '', checkpoint TEXT NOT NULL DEFAULT 'queued',
  resume_count INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+ source_revision INTEGER NOT NULL DEFAULT 0, auto_retry_count INTEGER NOT NULL DEFAULT 0,
+ retry_at REAL NOT NULL DEFAULT 0, last_success_at TEXT NOT NULL DEFAULT '',
  lease_until REAL NOT NULL DEFAULT 0, source_id TEXT NOT NULL DEFAULT '',
  source_item_id TEXT NOT NULL DEFAULT '', source_name TEXT NOT NULL DEFAULT '',
  error_code TEXT NOT NULL DEFAULT '',
@@ -56,7 +58,11 @@ CREATE TABLE IF NOT EXISTS download_sources(
  rights_scope TEXT NOT NULL DEFAULT '', max_batch INTEGER NOT NULL DEFAULT 20,
  interval_seconds INTEGER NOT NULL DEFAULT 3600, next_run_at REAL NOT NULL DEFAULT 0,
  last_run_at REAL NOT NULL DEFAULT 0, last_error_code TEXT NOT NULL DEFAULT '',
- last_error_at REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+ last_error_at REAL NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+ revision INTEGER NOT NULL DEFAULT 1, archived_at TEXT NOT NULL DEFAULT '',
+ last_success_at REAL NOT NULL DEFAULT 0, last_import_at TEXT NOT NULL DEFAULT '',
+ last_discovered INTEGER NOT NULL DEFAULT 0, last_queued INTEGER NOT NULL DEFAULT 0,
+ last_skipped INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ix_download_sources_due ON download_sources(enabled,next_run_at);
 """
 MAX_BATCH = 20
@@ -109,6 +115,7 @@ ERROR_CATALOG = {
 DISCOVERY_MAX_BATCH = 50
 DISCOVERY_MAX_SOURCES = 20
 DISCOVERY_MAX_RESPONSE = 512 * 1024
+AUTO_RETRY_CODES = {'collector_unavailable', 'collector_busy', 'collector_timeout'}
 
 
 def _catalog(code, status='failed'):
@@ -267,9 +274,10 @@ def discovery_status():
     """Return configured discovery adapters, never their credentials or URLs."""
     try:
         with db.read() as c:
-            rows = c.execute('SELECT id,name,adapter,enabled,config,rights_scope,max_batch,interval_seconds,next_run_at,'
-                             'last_run_at,last_error_code,last_error_at,updated_at FROM download_sources '
-                             'ORDER BY id LIMIT ?', (DISCOVERY_MAX_SOURCES,)).fetchall()
+            rows = c.execute("SELECT * FROM download_sources WHERE archived_at='' ORDER BY id LIMIT ?",
+                             (DISCOVERY_MAX_SOURCES,)).fetchall()
+            rows += c.execute("SELECT * FROM download_sources WHERE archived_at!='' ORDER BY archived_at DESC,id LIMIT 100").fetchall()
+            counts = c.execute('SELECT source_id,status,count(*) FROM download_jobs GROUP BY source_id,status').fetchall()
     except (cloud.Unavailable, drive.DriveError):
         return dict(state='storage_unavailable', sources=[])
     sources = []
@@ -278,22 +286,24 @@ def discovery_status():
         cfg = json.loads(item.pop('config') or '{}')
         item['category'] = cfg.get('category', '')
         item['update_existing'] = bool(cfg.get('update_existing', True))
-        item.pop('rights_scope', None)
+        item['auto_retry_limit'] = int(cfg.get('auto_retry_limit', 0))
         item['enabled'] = bool(item['enabled'])
         item['configured'] = bool(row['rights_scope'])
+        item['download_ready'] = row['adapter'] != 'fanqie-public-rank-v1'
+        item['job_counts'] = {state: count for sid, state, count in counts if sid == row['id']}
+        code = item['last_error_code']
+        item['last_error_summary'] = _catalog(code)[0] if code else ''
+        item['last_error_hint'] = _catalog(code)[1] if code else ''
         sources.append(item)
-    return dict(state='ready' if sources else 'unconfigured', sources=sources)
+    return dict(state='ready' if any(not s['archived_at'] for s in sources) else 'unconfigured', sources=sources)
 
 
-def configure_discovery(body):
-    require(isinstance(body, dict) and set(body) == {'sources'}, '热门来源配置字段不正确')
-    sources = body['sources']
+def _normalize_sources(sources):
     require(isinstance(sources, list) and len(sources) <= DISCOVERY_MAX_SOURCES, '来源数量超过上限')
-    normalized = []
-    seen = set()
+    normalized, seen = [], set()
     for item in sources:
         require(isinstance(item, dict) and set(item) <= {'id', 'name', 'adapter', 'enabled', 'rights_scope',
-                                                          'category', 'interval_seconds', 'max_batch', 'update_existing'}, '来源字段不正确')
+                    'category', 'interval_seconds', 'max_batch', 'update_existing', 'auto_retry_limit'}, '来源字段不正确')
         sid = str(item.get('id') or '').strip()
         require(re.fullmatch(r'[a-zA-Z0-9_-]{1,48}', sid) and sid not in seen, '来源编号无效或重复')
         seen.add(sid)
@@ -303,6 +313,7 @@ def configure_discovery(body):
         category = str(item.get('category') or '').strip()
         scope = str(item.get('rights_scope') or '').strip()
         require(1 <= len(name) <= 80 and len(category) <= 80, '来源名称或榜单分类过长')
+        require(len(scope) <= 500 and not any(ord(ch) < 32 for ch in name + category + scope), '来源文本过长或包含控制字符')
         require(not item.get('enabled') or scope, '启用热门来源前必须填写授权范围')
         interval = item.get('interval_seconds', 3600)
         limit = item.get('max_batch', DISCOVERY_MAX_BATCH)
@@ -314,24 +325,93 @@ def configure_discovery(body):
                     '番茄公开榜单类别格式如 0_2_1139，每次最多 10 本；当前仅发现，不下载')
         update_existing = item.get('update_existing', True)
         require(type(update_existing) is bool, '更新章节开关必须是布尔值')
+        retry_limit = item.get('auto_retry_limit', 0)
+        require(type(retry_limit) is int and 0 <= retry_limit <= 3, '自动重试上限应为 0–3')
+        require(adapter != 'fanqie-public-rank-v1' or retry_limit == 0, '番茄仅发现来源不支持正文重试')
         normalized.append(dict(id=sid, name=name, adapter=adapter, enabled=item.get('enabled', False),
-                               rights_scope=scope[:500], category=category, interval_seconds=interval, max_batch=limit,
-                               update_existing=update_existing))
+                               rights_scope=scope, category=category, interval_seconds=interval, max_batch=limit,
+                               update_existing=update_existing, auto_retry_limit=retry_limit))
+    return normalized
+
+
+def _source_config(row):
+    cfg = json.loads(row['config'])
+    return dict(id=row['id'], name=row['name'], adapter=row['adapter'], enabled=bool(row['enabled']),
+                rights_scope=row['rights_scope'], category=cfg.get('category', ''),
+                interval_seconds=row['interval_seconds'], max_batch=row['max_batch'],
+                update_existing=cfg.get('update_existing', True), auto_retry_limit=cfg.get('auto_retry_limit', 0))
+
+
+def _put_source(c, item):
+    cfg = json.dumps({key: item[key] for key in ('category', 'update_existing', 'auto_retry_limit')}, ensure_ascii=False)
+    c.execute('INSERT INTO download_sources(id,name,adapter,enabled,config,rights_scope,max_batch,interval_seconds,next_run_at,created_at,updated_at) '
+              'VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,adapter=excluded.adapter,'
+              'enabled=excluded.enabled,config=excluded.config,rights_scope=excluded.rights_scope,max_batch=excluded.max_batch,'
+              'interval_seconds=excluded.interval_seconds,revision=revision+1,updated_at=excluded.updated_at',
+              (item['id'], item['name'], item['adapter'], int(item['enabled']), cfg, item['rights_scope'],
+               item['max_batch'], item['interval_seconds'], time.time(), db.now(), db.now()))
+    # Editing a source invalidates any pending automatic retries for its old config.
+    c.execute('UPDATE download_jobs SET retry_at=0 WHERE source_id=?', (item['id'],))
+
+
+def _archive_source(c, sid):
+    c.execute("UPDATE download_sources SET enabled=0,archived_at=?,revision=revision+1,updated_at=? WHERE id=? AND archived_at=''",
+              (db.now(), db.now(), sid))
+    c.execute("UPDATE download_jobs SET status='cancelled',checkpoint='cancelled',retry_at=0,"
+              "message='来源已归档，停止后续采集',error_code='cancelled',error_stage='queue',updated_at=? "
+              "WHERE source_id=? AND status='queued'", (db.now(), sid))
+    c.execute('UPDATE download_jobs SET retry_at=0 WHERE source_id=?', (sid,))
+
+
+def configure_discovery(body):
+    """Legacy bulk replacement: retain omitted source identities and task history."""
+    require(isinstance(body, dict) and set(body) == {'sources'}, '热门来源配置字段不正确')
+    normalized = _normalize_sources(body['sources'])
     with db.write(), db.connect() as c:
-        now = time.time()
         active = {x['id'] for x in normalized}
-        if active:
-            c.execute('DELETE FROM download_sources WHERE id NOT IN (' + ','.join('?' * len(active)) + ')', tuple(active))
-        else:
-            c.execute('DELETE FROM download_sources')
+        for row in c.execute("SELECT id FROM download_sources WHERE archived_at='' ").fetchall():
+            if row['id'] not in active:
+                _archive_source(c, row['id'])
         for item in normalized:
-            config = json.dumps({'category': item.pop('category'), 'update_existing': item.pop('update_existing')}, ensure_ascii=False)
-            c.execute('INSERT INTO download_sources(id,name,adapter,enabled,config,rights_scope,max_batch,interval_seconds,next_run_at,created_at,updated_at) '
-                      'VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,adapter=excluded.adapter,enabled=excluded.enabled,config=excluded.config,rights_scope=excluded.rights_scope,max_batch=excluded.max_batch,interval_seconds=excluded.interval_seconds,updated_at=excluded.updated_at',
-                      (item['id'], item['name'], item['adapter'], int(item['enabled']), config, item['rights_scope'],
-                       item['max_batch'], item['interval_seconds'], now, db.now(), db.now()))
+            old = c.execute('SELECT archived_at FROM download_sources WHERE id=?', (item['id'],)).fetchone()
+            require(not old or not old['archived_at'], '已归档编号不可重用，请复制为新来源', 409)
+            _put_source(c, item)
     _wake.set()
     logs.event('download.discovery.configure')
+    return discovery_status()
+
+
+def source_action(method, sid, operation, body):
+    require(isinstance(body, dict), '来源请求必须是对象')
+    with db.write(), db.connect() as c:
+        old = c.execute('SELECT * FROM download_sources WHERE id=?', (sid,)).fetchone() if sid else None
+        if sid:
+            require(old, '来源不存在', 404)
+            if not (operation == 'archive' and old['archived_at']):
+                require(type(body.get('revision')) is int and body['revision'] == old['revision'], '来源已被修改，请刷新后重试', 409)
+                require(not old['archived_at'] or operation == 'copy', '来源已归档，请复制为新来源', 409)
+        if operation == 'archive':
+            require(set(body) == {'revision'}, '归档字段不正确')
+            _archive_source(c, sid)
+        else:
+            if operation == 'copy':
+                require(set(body) == {'id', 'name', 'revision'}, '复制字段不正确')
+                item = _normalize_sources([{**_source_config(old), 'id': body['id'], 'name': body['name'], 'enabled': False}])[0]
+            else:
+                data = {key: value for key, value in body.items() if key != 'revision'}
+                require(not sid or data.get('id', sid) == sid, '不能更改来源编号')
+                item = _normalize_sources([{**data, **({'id': sid} if sid else {})}])[0]
+            existing = c.execute('SELECT * FROM download_sources WHERE id=?', (item['id'],)).fetchone()
+            creating = not sid or operation == 'copy'
+            if creating and existing:
+                require(not existing['archived_at'] and _source_config(existing) == item, '来源编号已存在，请使用新编号', 409)
+            else:
+                if creating:
+                    require(c.execute("SELECT count(*) FROM download_sources WHERE archived_at='' ").fetchone()[0] < DISCOVERY_MAX_SOURCES,
+                            '活动来源最多 20 个，请先归档', 409)
+                _put_source(c, item)
+    _wake.set()
+    logs.event('download.source.' + (operation or ('create' if method == 'POST' else 'edit')))
     return discovery_status()
 
 
@@ -385,7 +465,7 @@ def _discover_due():
     if config.STORAGE_BACKEND != 'drive' or not enabled():
         return dict(state='disabled', discovered=0, queued=0)
     with db.read() as c:
-        row = c.execute("SELECT * FROM download_sources WHERE enabled=1 AND rights_scope!='' AND next_run_at<=? "
+        row = c.execute("SELECT * FROM download_sources WHERE enabled=1 AND archived_at='' AND rights_scope!='' AND next_run_at<=? "
                         'ORDER BY next_run_at,id LIMIT 1', (time.time(),)).fetchone()
     if not row:
         return dict(state='unconfigured', discovered=0, queued=0)
@@ -398,13 +478,12 @@ def _discover_due():
             scheduler = c.execute('SELECT enabled,paused FROM download_scheduler WHERE id=1').fetchone()
             if (runtime.paused() or not current or not current['enabled'] or db.get_meta(c, 'download_enabled') == '0' or
                     not scheduler['enabled'] or scheduler['paused'] or
-                    any(current[key] != row[key] for key in ('adapter', 'config', 'rights_scope', 'max_batch'))):
+                    current['archived_at'] or current['revision'] != row['revision']):
                 return dict(state='paused', discovered=0, queued=0)
             if row['adapter'] == 'fanqie-public-rank-v1':
                 # Metadata discovery is verified separately from TXT delivery.
                 # No verified Fanqie download backend ships in this collector.
-                c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=\'\',last_error_at=0,updated_at=? WHERE id=?',
-                          (time.time(), time.time() + int(row['interval_seconds']), db.now(), sid))
+                _discovery_success(c, row, len(books), 0)
                 return dict(state='discovery_only', source_id=sid, discovered=len(books), queued=0,
                             download_ready=False, items=[dict(url=u, title=t, item_id=i) for u, t, i in books])
             pending = int(c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0])
@@ -422,18 +501,18 @@ def _discover_due():
                         continue
                     now = db.now()
                     c.execute("UPDATE download_jobs SET status='queued',checkpoint='queued',message='来源发现更新，等待重新采集',"
-                              "rights_confirmed=1,rights_confirmed_at=?,source_id=?,source_item_id=?,source_name=?,updated_at=? "
-                              "WHERE id=? AND status='saved'", (now, row['id'], item_id, row['name'], now, old['id']))
+                              "rights_confirmed=1,rights_confirmed_at=?,source_id=?,source_item_id=?,source_name=?,source_revision=?,"
+                              "auto_retry_count=0,retry_at=0,updated_at=? "
+                              "WHERE id=? AND status='saved'", (now, row['id'], item_id, row['name'], row['revision'], now, old['id']))
                     if c.execute('SELECT changes()').fetchone()[0] == 1:
                         queued.append(old['id'])
                     continue
                 job_id = uuid.uuid4().hex
                 now = db.now()
-                c.execute("INSERT INTO download_jobs(id,url,title,status,rights_confirmed,rights_confirmed_at,source_id,source_item_id,source_name,created_at,updated_at) VALUES(?,?,?,'queued',1,?,?,?,?,?,?)",
-                          (job_id, url, title, now, row['id'], item_id, row['name'], now, now))
+                c.execute("INSERT INTO download_jobs(id,url,title,status,rights_confirmed,rights_confirmed_at,source_id,source_item_id,source_name,source_revision,created_at,updated_at) VALUES(?,?,?,'queued',1,?,?,?,?,?,?,?)",
+                          (job_id, url, title, now, row['id'], item_id, row['name'], row['revision'], now, now))
                 queued.append(job_id)
-            c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=\'\',last_error_at=0,updated_at=? WHERE id=?',
-                      (time.time(), time.time() + int(row['interval_seconds']), db.now(), sid))
+            _discovery_success(c, row, len(books), len(queued))
         for job_id in queued:
             _record(job_id, 'discovered', '已由授权热门来源发现并排队')
         logs.event('download.discovery.success', category='download')
@@ -441,10 +520,17 @@ def _discover_due():
     except Exception as exc:
         code = _failure_info(exc, 'discovery')[0]
         with db.write(), db.connect() as c:
-            c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=?,last_error_at=?,updated_at=? WHERE id=?',
-                      (time.time(), time.time() + int(row['interval_seconds']), code, time.time(), db.now(), sid))
+            c.execute('UPDATE download_sources SET last_run_at=?,next_run_at=?,last_error_code=?,last_error_at=?,updated_at=? WHERE id=? AND revision=?',
+                      (time.time(), time.time() + int(row['interval_seconds']), code, time.time(), db.now(), sid, row['revision']))
         _scheduler_failure(code)
         return dict(state='error', source_id=sid, discovered=0, queued=0, error_code=code)
+
+
+def _discovery_success(c, row, discovered, queued):
+    now = time.time()
+    c.execute("UPDATE download_sources SET last_run_at=?,next_run_at=?,last_success_at=?,last_discovered=?,"
+              "last_queued=?,last_skipped=?,last_error_code='',last_error_at=0,updated_at=? WHERE id=?",
+              (now, now + row['interval_seconds'], now, discovered, queued, discovered - queued, db.now(), row['id']))
 
 
 def schedule_status():
@@ -544,7 +630,8 @@ def _failure_info(exc, stage):
     """Only typed, application-owned categories may be persisted."""
     code = getattr(exc, 'download_code', '')
     if code not in ERROR_CATALOG:
-        code = 'drive_unavailable' if isinstance(exc, (cloud.Unavailable, drive.DriveError)) else 'collector_failure'
+        code = ('drive_unavailable' if isinstance(exc, (cloud.Unavailable, drive.DriveError)) else
+                'result_uncertain' if stage in ('upload', 'commit') else 'collector_failure')
     values = list(_error_values(code, stage))
     values[3] = uuid.uuid4().hex[:12]
     return tuple(values)
@@ -685,7 +772,7 @@ def submit(body):
 
 def listing():
     with db.read() as c:
-        items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,source_id,source_item_id,source_name,error_code,error_stage,error_retryable,last_error_at,created_at,updated_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
+        items = [dict(r) for r in c.execute('SELECT id,url,title,status,message,file_id,file_name,sha256,bytes,chapters,attempts,rights_confirmed,rights_confirmed_at,checkpoint,resume_count,source_id,source_item_id,source_name,error_code,error_stage,error_retryable,last_error_at,created_at,updated_at,auto_retry_count,retry_at,last_success_at FROM download_jobs ORDER BY created_at DESC,rowid DESC LIMIT 100')]
         counts = dict(c.execute('SELECT status,count(*) FROM download_jobs GROUP BY status'))
     return dict(items=items, counts=counts)
 
@@ -696,6 +783,8 @@ def action(sid, action):
         require(row, '下载任务不存在', 404)
         if action in ('retry', 'resume'):
             require(enabled(), '下载功能已停用，请联系管理员重新启用', 409)
+            source = c.execute('SELECT archived_at FROM download_sources WHERE id=?', (row['source_id'],)).fetchone()
+            require(not source or not source['archived_at'], '来源已归档，不能恢复其下载任务', 409)
             connection()
             if action == 'resume':
                 require(row['status'] == 'interrupted', '只有中断任务可以恢复', 409)
@@ -706,12 +795,12 @@ def action(sid, action):
             state, message = 'queued', '已恢复排队' if action == 'resume' else '已重新排队'
             checkpoint = 'queued'
         elif action == 'cancel':
-            require(row['status'] == 'queued', '只能取消尚未开始的任务', 409)
+            require(row['status'] == 'queued' or row['retry_at'] > 0, '只能取消尚未开始的任务或等待自动重试的任务', 409)
             state, message = 'cancelled', '已取消'
             checkpoint = 'cancelled'
         else:
             require(False, '没有这个操作', 404)
-        c.execute("UPDATE download_jobs SET status=?,message=?,checkpoint=?,lease_token='',lease_until=0,"
+        c.execute("UPDATE download_jobs SET status=?,message=?,checkpoint=?,lease_token='',lease_until=0,retry_at=0,auto_retry_count=0,"
                   "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,resume_count=resume_count+?,"
                   'updated_at=? WHERE id=?',
                   (state, message, checkpoint, 'cancelled' if action == 'cancel' else '',
@@ -774,7 +863,8 @@ def recover_all(body):
         capacity = max(0, MAX_PENDING - pending)
         # Only pre-upload checkpoints with recorded authorization are eligible.
         # Validated/unknown checkpoints may already have produced a remote file.
-        eligible = "status='interrupted' AND checkpoint='collecting' AND rights_confirmed=1"
+        eligible = ("status='interrupted' AND checkpoint='collecting' AND rights_confirmed=1 AND NOT EXISTS "
+                    "(SELECT 1 FROM download_sources WHERE id=download_jobs.source_id AND archived_at!='')")
         rows = c.execute('SELECT id FROM download_jobs WHERE ' + eligible + ' ORDER BY updated_at,rowid LIMIT ?',
                          (capacity,)).fetchall()
         for row in rows:
@@ -797,6 +887,8 @@ def recover_all(body):
 
 
 def _schedule_due(c, now):
+    if runtime.paused() or db.get_meta(c, 'download_enabled') == '0':
+        return False
     row = c.execute('SELECT * FROM download_scheduler WHERE id=1').fetchone()
     if not row or not row['enabled'] or row['paused']:
         return False
@@ -825,12 +917,45 @@ def _reap_expired_leases(now):
 
 
 @periodic
+def _queue_safe_retry(c, now):
+    pending = c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0]
+    if pending >= MAX_PENDING:
+        return
+    rows = c.execute("SELECT * FROM download_jobs WHERE status='failed' AND retry_at>0 AND retry_at<=? ORDER BY retry_at LIMIT 100",
+                     (now,)).fetchall()
+    for row in rows:
+        source = c.execute('SELECT * FROM download_sources WHERE id=?', (row['source_id'],)).fetchone()
+        valid = (source and not source['archived_at'] and source['enabled'] and source['rights_scope'] and
+                 source['revision'] == row['source_revision'] and row['rights_confirmed'] and
+                 row['error_stage'] == 'collector' and row['checkpoint'] == 'collecting' and row['error_code'] in AUTO_RETRY_CODES)
+        if not valid:
+            c.execute('UPDATE download_jobs SET retry_at=0 WHERE id=?', (row['id'],))
+            continue
+        c.execute("UPDATE download_jobs SET status='queued',retry_at=0,message='暂时采集错误，按配置自动重试',updated_at=? WHERE id=?",
+                  (db.now(), row['id']))
+        return  # One bounded transition; ordinary queue ordering remains unchanged.
+
+
+def _retry_time(c, row, code, stage):
+    if stage != 'collector' or code not in AUTO_RETRY_CODES or not row['rights_confirmed']:
+        return 0
+    source = c.execute('SELECT * FROM download_sources WHERE id=?', (row['source_id'],)).fetchone()
+    if (not source or source['archived_at'] or not source['enabled'] or
+            source['revision'] != row['source_revision'] or not source['rights_scope']):
+        return 0
+    limit = json.loads(source['config']).get('auto_retry_limit', 0)
+    if row['auto_retry_count'] >= limit:
+        return 0
+    return time.time() + 60 * 2 ** row['auto_retry_count']
+
+
 def tick():
     if config.STORAGE_BACKEND != 'drive' or not enabled() or not _tick_lock.acquire(blocking=False):
         return False
     task = False
     sid = None
     lease = None
+    stage = 'collector'
     try:
         cloud.store.begin_task()
         task = True
@@ -839,6 +964,7 @@ def tick():
             now = time.time()
             if not _schedule_due(c, now):
                 return False
+            _queue_safe_retry(c, now)
             row = c.execute("SELECT * FROM download_jobs WHERE status='queued' ORDER BY created_at,rowid LIMIT 1").fetchone()
             if not row:
                 interval = int(c.execute('SELECT interval_seconds FROM download_scheduler WHERE id=1').fetchone()['interval_seconds'] or 0)
@@ -859,6 +985,7 @@ def tick():
         logs.event('download.start', job_id=sid)
         _record(sid, 'running', '采集任务开始')
         raw = request('/download', dict(url=row['url']))
+        stage = 'validation'
         try:
             text = raw.decode('utf-8-sig')
         except UnicodeError:
@@ -878,15 +1005,19 @@ def tick():
         uploader = cloud_books.actor(source='discovery' if row.get('source_id') else 'download')
         uploader.update(source_id=row.get('source_id', ''), source_item_id=row.get('source_item_id', ''),
                         source_name=row.get('source_name', ''))
+        stage = 'upload'
         file = cloud_books.upload(name, raw, uploader=uploader)
+        stage = 'commit'
         with db.connect() as c:
             c.execute("UPDATE download_jobs SET status='saved',checkpoint='saved',lease_token='',lease_until=0,"
                       "error_code='',error_stage='',error_retryable=0,error_id='',last_error_at='',"
-                      "message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? "
+                      "retry_at=0,last_success_at=?,message=?,title=?,file_id=?,file_name=?,sha256=?,bytes=?,chapters=?,updated_at=? "
                       "WHERE id=? AND status='running' AND lease_token=?",
-                      ('已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid, lease))
+                      (db.now(), '已保存云盘；请预览确认后导入（下载不会调用模型）', title, file['id'], file['name'], digest, len(raw), chapters, db.now(), sid, lease))
             if c.execute('SELECT changes()').fetchone()[0] != 1:
                 fail('lease_lost', 409)
+            if row['source_id']:
+                c.execute('UPDATE download_sources SET last_import_at=? WHERE id=?', (db.now(), row['source_id']))
         logs.event('download.saved', job_id=sid)
         _record(sid, 'saved', 'TXT 已校验并保存到云盘')
         _scheduler_success()
@@ -909,15 +1040,17 @@ def tick():
         return False
     except Exception as exc:
         if sid:
-            from .server import ApiError
-            code, stage, retryable, error_id, error_at = _failure_info(exc, 'collector')
+            code, stage, retryable, error_id, error_at = _failure_info(exc, stage)
             message = _catalog(code)[0] + '；' + _catalog(code)[1]
             try:
                 with db.connect() as c:
-                    c.execute("UPDATE download_jobs SET status='failed',checkpoint='failed',lease_token='',lease_until=0,"
+                    retry_at = _retry_time(c, row, code, stage)
+                    checkpoint = 'collecting' if stage == 'collector' else ('validated' if stage in ('upload', 'commit') else 'failed')
+                    c.execute("UPDATE download_jobs SET status='failed',checkpoint=?,lease_token='',lease_until=0,"
+                              "retry_at=?,auto_retry_count=auto_retry_count+?,"
                               "error_code=?,error_stage=?,error_retryable=?,error_id=?,last_error_at=?,message=?,updated_at=? "
                               "WHERE id=? AND status='running' AND lease_token=?",
-                              (code, stage, retryable, error_id, error_at, message, db.now(), sid, lease))
+                              (checkpoint, retry_at, int(retry_at > 0), code, stage, retryable, error_id, error_at, message, db.now(), sid, lease))
             except (cloud.Unavailable, drive.DriveError):
                 pass
             logs.event('download.failed', error=exc, job_id=sid)
@@ -977,6 +1110,16 @@ def handle(handler, method, path):
         return discovery_status()
     if path == base + '/discovery' and method == 'PUT':
         return configure_discovery(handler.body())
+    source_base = base + '/discovery/sources'
+    if path == source_base and method == 'POST':
+        return source_action(method, '', '', handler.body())
+    if path.startswith(source_base + '/'):
+        parts = path[len(source_base) + 1:].split('/')
+        if len(parts) == 1 and method == 'PUT':
+            return source_action(method, parts[0], '', handler.body())
+        if len(parts) == 2 and parts[1] in ('copy', 'archive') and method == 'POST':
+            return source_action(method, parts[0], parts[1], handler.body())
+        require(False, '没有这个来源接口', 404)
     if path == base + '/discovery/run' and method == 'POST':
         return discover_due()
     if path == base + '/recover' and method == 'POST':
