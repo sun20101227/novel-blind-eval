@@ -38,6 +38,7 @@
 | codex/evolution-release-gates | 增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Node 全量和 `git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/long-context-score-dashboard | 展示三种长上下文压缩策略的剧情逻辑四维评分、前后文一致性和失败恢复对比；新增逐轮评分账本、脱敏管理员 API、管理仪表盘和操作说明 | 门禁通过；Python 长上下文专测 4 项通过；Node 全量 66 项通过；`py_compile`、`git diff --check` 通过；完整 Python 回归因环境长测中断，未作为通过依据 | Codex |
 | codex/long-context-experiment-calibration | 新增固定种子、模拟模型的三策略离线校准；验证四维评分、单次故障恢复计数、调用次数和 fingerprint 可重复，并补充非法 seed/请求边界测试 | 校准 CLI seed=17 两次 fingerprint 一致；校准与长上下文回归 7 项通过；`py_compile`、`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
+| codex/long-context-regression-gates | 将校准 CLI 接入发布前门禁；增加三种模型快照形态与三种压缩策略兼容矩阵、脱敏 retry_recovered/retry_pending 告警和门禁失败条件 | `python -B tools/evolution_release_gate.py` 通过；校准/长上下文回归 8 项、Node 面板 2 项、`py_compile`、`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
 | codex/auth-recovery-drill | 47af213：Drive 故障认证救援演练；邀请门禁与规范化并发注册、旧维护会话锁复用、密码撤销与旧备份恢复、API key/管理员令牌/自动化令牌越权、账户库丢失时安装口令救援；修复维护会话在账户连接内被误判失效 | 新增演练 5/5；维护入口回归 5/5；Python 语法、`git diff --check` 通过 | Codex |
 

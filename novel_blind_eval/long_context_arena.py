@@ -269,10 +269,14 @@ def dashboard(c, run_id=None):
         continuity = [bool(x.get('continuity_hint')) for x in metrics if 'continuity_hint' in x]
         non_repeated = [not bool(x.get('repeated_80')) for x in metrics if 'repeated_80' in x]
         recovered = row['retry_count'] > 0 and row['status'] == 'finished'
+        retry_alert = {'level': 'warning' if row['retry_count'] and not recovered else ('info' if row['retry_count'] else 'none'),
+                       'code': 'retry_recovered' if recovered else ('retry_pending' if row['retry_count'] else ''),
+                       'retry_count': row['retry_count'], 'recovered': recovered}
         summary = {
             'run_id': row['id'], 'strategy': strategy, 'status': row['status'],
             'turns': req.get('turns', 0), 'completed_turns': len(succeeded),
             'retry_count': row['retry_count'], 'recovered': recovered,
+            'retry_alert': retry_alert,
             'scored_steps': len(scored),
             'scores': [{'turn': item['turn'], 'dimensions': {key: item[key] for key in DIMENSIONS}, 'total': item['total']} for item in sorted(scored, key=lambda x: x['turn'])],
             'consistency': {'continuity_rate': _mean([int(x) for x in continuity]),
@@ -302,6 +306,8 @@ def dashboard(c, run_id=None):
             'failed_runs': sum(x['status'] == 'failed' for x in group_runs),
             'retried_runs': len(retried), 'recovered_runs': len(recovered),
             'recovery_rate': _mean([int(x['status'] == 'finished') for x in retried]),
+            'retry_alerts': {'level': 'warning' if len(retried) != len(recovered) else ('info' if retried else 'none'),
+                            'recovered': len(recovered), 'pending': len(retried) - len(recovered)},
             'completed_turns': sum(sum(step['status'] == 'succeeded' for step in step_by_run.get(x['id'], [])) for x in group_runs),
             'scored_steps': len(scored), 'logic': logic,
             'consistency': {

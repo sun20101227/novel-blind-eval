@@ -29,3 +29,5 @@ python -B tools/calibrate_long_context.py --seed 17
 ```
 
 输出包含每种策略的四维平均分、连续性、不重复率、模型调用次数、重试/恢复计数和可重复性 fingerprint。相同 seed 必须得到相同 fingerprint；seed 只能是 32 位有符号整数。校准失败或 fingerprint 改变时，先检查压缩策略和检查点恢复逻辑，再提交代码。
+
+校准矩阵同时覆盖带 OpenAI 协议地址的快照、带分组/配置档 ID 的快照和只含模型/版本的旧式快照。仪表盘会把重试状态脱敏成 `retry_recovered` 或 `retry_pending` 告警，不展示模型错误、请求正文或凭据。

@@ -21,6 +21,11 @@ DEFAULT_SEED = 20261007
 CALIBRATION_TURNS = 3
 MIN_SEED = -(2**31)
 MAX_SEED = 2**31 - 1
+MODEL_SNAPSHOTS = (
+    {'model': 'synthetic-openai', 'revision': 1, 'base_url': 'http://synthetic.invalid/v1', 'protocol': 'openai'},
+    {'model': 'synthetic-group', 'revision': 2, 'group_id': 'calibration-group', 'profile_id': 'calibration-profile', 'endpoint_revision': 4},
+    {'model': 'synthetic-legacy', 'revision': 3},
+)
 
 
 def _seed(value):
@@ -66,8 +71,16 @@ def _source(seed):
             f'样本编号 {seed}。\n\n' * 80).strip()
 
 
+def _snapshot_for(index, seed):
+    snapshot = dict(MODEL_SNAPSHOTS[index % len(MODEL_SNAPSHOTS)])
+    if index == 0:
+        snapshot['revision'] = seed
+    return snapshot
+
+
 def _stable_summary(seed, strategy, run, model):
     row = next((item for item in run.get('strategies', []) if item.get('strategy') == strategy), {})
+    run_alert = next((item.get('retry_alert', {}) for item in run.get('runs', []) if item.get('strategy') == strategy), {})
     return {
         'strategy': strategy,
         'seed': seed,
@@ -76,6 +89,7 @@ def _stable_summary(seed, strategy, run, model):
         'retry_count': row.get('retried_runs', 0),
         'recovered_runs': row.get('recovered_runs', 0),
         'recovery_rate': row.get('recovery_rate'),
+        'retry_alert': run_alert,
         'model_calls': model.calls,
         'logic': row.get('logic', {}),
         'consistency': row.get('consistency', {}),
@@ -96,9 +110,9 @@ def run_calibration(seed=DEFAULT_SEED):
         cfg.start()
         try:
             db.init()
-            for strategy in long_context_arena.STRATEGIES:
+            for index, strategy in enumerate(long_context_arena.STRATEGIES):
                 model = SyntheticModel(seed, strategy)
-                snapshot = {'model': f'synthetic-{strategy}', 'revision': seed}
+                snapshot = _snapshot_for(index, seed)
                 with patch.object(long_context_arena.models, 'resolve', return_value=snapshot), \
                      patch.object(long_context_arena.llm, 'chat', side_effect=model):
                     with db.connect() as c:
