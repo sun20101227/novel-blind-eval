@@ -30,8 +30,8 @@ def publish(c, comparison_id):
     runs = [(r['id'], json.loads(r['request']), r['source_digest']) for r in c.execute('SELECT id,request,source_digest FROM long_context_runs ORDER BY id')]
     runs = [r for r in runs if r[1].get('comparison_id') == comparison_id]
     require(comparison_id and len(runs) >= 2, '比较实验不存在')
-    identity = lambda r: json.dumps([r[2], *[r[1].get(k) for k in ('model_snapshot', 'seed', 'task', 'turns', 'output_tokens', 'max_calls', 'max_tokens')]], sort_keys=True)
-    require(len({identity(r) for r in runs}) == 1 and all(r[1].get('split') == 'evaluation' for r in runs), '只有同源、同模型、同预算的留出比较可以送评')
+    identity = lambda r: json.dumps([r[2], *[r[1].get(k) for k in ('model_snapshot', 'seed', 'task', 'turns', 'output_tokens', 'max_calls', 'max_tokens', 'split')]], sort_keys=True)
+    require(len({identity(r) for r in runs}) == 1 and all(r[1].get('split') in ('training', 'evaluation') for r in runs), '只有同源、同模型、同预算、同用途的比较可以送评')
     require(all(c.execute("SELECT 1 FROM long_context_steps WHERE run_id=? AND turn=0 AND status='succeeded'", (r[0],)).fetchone() for r in runs), '所有对照至少完成第一章后才能送评')
     with db.tx(c):
         c.execute('INSERT OR IGNORE INTO long_context_publications VALUES(?,?,?)', (comparison_id, json.dumps([r[0] for r in runs]), db.now()))

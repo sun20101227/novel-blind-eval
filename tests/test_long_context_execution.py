@@ -90,6 +90,19 @@ class LongContextExecutionTest(unittest.TestCase):
                 lc.run(rid)
         chat.assert_not_called()
 
+    def test_restart_reuses_paid_output_saved_before_chapter_checkpoint(self):
+        rid = self.create(turns=1)
+        with db.connect() as c:
+            c.execute("UPDATE long_context_runs SET status='running' WHERE id=?", (rid,))
+            c.execute("INSERT INTO long_context_calls(run_id,turn,status,reserved_tokens,prompt,response,created_at) VALUES(?,0,'succeeded',5000,'saved request','已支付并保存的正文。',?)", (rid, db.now()))
+        # A new connection represents reopening the durable database after restart.
+        with db.connect() as c:
+            lc.retry(c, rid, acknowledge_uncertain=True)
+        with patch.object(llm, 'chat') as chat:
+            result = lc.run(rid)
+        chat.assert_not_called()
+        self.assertEqual(result['steps'][0]['response'], '已支付并保存的正文。')
+
     def test_summary_retains_early_evidence_and_usage_uses_nested_transport_shape(self):
         source = '早年她留下蓝色钥匙。\n\n' + '许多年后她回家。\n\n' * 60
         summary = lc._compress(source, 'rolling_summary', 400)

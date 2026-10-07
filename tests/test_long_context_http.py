@@ -100,3 +100,25 @@ class LongContextHttpTest(unittest.TestCase):
             with patch.object(lc, 'run', side_effect=RuntimeError('model failed')):
                 lc.start(1)
             store.end_task.assert_called_once()
+
+    def test_split_is_immutable_over_http_and_cannot_cross_same_source(self):
+        group = self.comparison()
+        rid = group['runs'][0]['id']
+        status, result = self.admin.call('POST', '/api/admin/long-context/comparisons',
+                                        {'source': '雨夜的前文。', 'turns': 2, 'split': 'training'})
+        self.assertEqual(status, 400, result)
+        for method, path, body in (
+            ('PUT', f'/api/admin/long-context/runs/{rid}', {'split': 'training'}),
+            ('POST', f'/api/admin/long-context/runs/{rid}/steps/0/score', dict.fromkeys(lc.DIMENSIONS, 4) | {'split': 'training'}),
+        ):
+            self.assertIn(self.admin.call(method, path, body)[0], (400, 404))
+        publish = '/api/admin/long-context/comparisons/' + group['comparison_id'] + '/publish'
+        self.assertEqual(self.admin.call('POST', publish, {})[0], 200)
+        item = self.reader.call('POST', '/api/long-context/next', {})[1]
+        ballot = dict(id=item['id'], a=dict.fromkeys(lc.DIMENSIONS, 4), b=dict.fromkeys(lc.DIMENSIONS, 4))
+        self.assertEqual(self.reader.call('POST', '/api/long-context/vote', dict(ballot, split='training'))[0], 400)
+        self.assertEqual(self.reader.call('POST', '/api/long-context/vote', ballot)[0], 200)
+        self.assertEqual(self.admin.call('PUT', f'/api/admin/long-context/runs/{rid}', {'split': 'training'})[0], 404)
+        with db.connect() as c:
+            self.assertEqual(json.loads(c.execute('SELECT request FROM long_context_runs WHERE id=?', (rid,)).fetchone()[0])['split'], 'evaluation')
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_runs').fetchone()[0], 2)

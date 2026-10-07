@@ -290,9 +290,12 @@ def _run(run_id):
             history += '\n\n' + result
         with db.write(), db.connect() as c:
             c.execute("UPDATE long_context_runs SET status='finished',updated_at=? WHERE id=?", (db.now(), run_id))
-    except Exception:
+    except Exception as exc:
+        reason = ('context_capacity' if isinstance(exc, ValueError) and '完整上下文' in str(exc) else
+                  'budget_exhausted' if isinstance(exc, ValueError) and '预算' in str(exc) else
+                  'uncertain_call' if '未确认' in str(exc) else 'model_or_storage_failure')
         with db.write(), db.connect() as c:
-            c.execute("UPDATE long_context_runs SET status='failed',error='实验未完成；请核对容量、预算和未确认调用',updated_at=? WHERE id=?", (db.now(), run_id))
+            c.execute("UPDATE long_context_runs SET status='failed',error=?,updated_at=? WHERE id=?", (reason, db.now(), run_id))
         raise
     return get(run_id)
 
@@ -390,6 +393,8 @@ def _score_value(value, label):
 
 def score(c, run_id, turn, data, scorer='admin'):
     """Save a human logic score without returning any source or model data."""
+    if not isinstance(data, dict) or set(data) != set(DIMENSIONS):
+        raise ValueError("评分只接受四项剧情维度，用途和实验身份不可修改")
     try:
         run_id, turn = int(run_id), int(turn)
     except (TypeError, ValueError):
@@ -435,7 +440,7 @@ def dashboard(c, run_id=None):
             raise ValueError('研究任务不存在') from None
         where = ' WHERE r.id=?'
     runs = db.rows(c.execute(
-        'SELECT r.id,r.status,r.request,COALESCE(r.retry_count,0) retry_count '
+        'SELECT r.id,r.status,r.request,r.error,COALESCE(r.retry_count,0) retry_count '
         'FROM long_context_runs r' + where + ' ORDER BY r.id DESC LIMIT 100', args))
     if run_id not in (None, '') and not runs:
         raise ValueError('研究任务不存在')
@@ -472,6 +477,8 @@ def dashboard(c, run_id=None):
         reader_scores = c.execute('SELECT COUNT(*) n,AVG(total) total,AVG(causality) causality,AVG(motivation) motivation,AVG(foreshadowing) foreshadowing,AVG(timeline) timeline FROM long_context_reader_scores WHERE run_id=?', (row['id'],)).fetchone()
         summary = {
             'run_id': row['id'], 'strategy': strategy, 'status': row['status'],
+            'failure_code': row['error'] if row['error'] in ('context_capacity', 'budget_exhausted', 'uncertain_call') else 'model_or_storage_failure' if row['error'] else '',
+            'model_label': req.get('model_snapshot', {}).get('model', ''),
             'comparison_id': req.get('comparison_id', ''), 'split': req.get('split', 'evaluation'),
             'seed': req.get('seed'), 'strategy_version': req.get('strategy_version', 'legacy-v1'),
             'metrics': metrics,

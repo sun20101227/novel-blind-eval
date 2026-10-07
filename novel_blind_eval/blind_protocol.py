@@ -207,7 +207,7 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
     return value
 
 
-def generate(case, target, max_calls=12):
+def extract(case, max_calls=12):
     def prompt_text(raw):
         require(isinstance(raw, str) and 1 <= len(raw.strip()) <= 1200, '提示长度不正确')
         return raw.strip()
@@ -216,6 +216,12 @@ def generate(case, target, max_calls=12):
                   purpose='analysis', max_calls=max_calls)
     with db.write(), db.connect() as c:
         c.execute('UPDATE blind_cases SET hidden_prompt=? WHERE id=?', (hidden, case['id']))
+    return hidden
+
+
+def generate(case, target, max_calls=12):
+    hidden = extract(case, max_calls)
+    with db.write(), db.connect() as c:
         existing = c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case['id'], encode(target))).fetchone()
     if existing:
         return dict(existing)

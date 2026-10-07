@@ -1246,15 +1246,14 @@ class Handler(BaseHTTPRequestHandler):
                 return plot_logic.leaderboard(c, (q.get("candidate", [""])[0] or "").strip())
             if parts == ["plot-logic", "runs"] and method == "POST":
                 need(isinstance(b, dict), "剧情逻辑评测参数不正确")
-                forbidden = {"context", "source", "source_id", "source_hash", "hidden_prompt", "fragment"}
-                need(not forbidden & set(b), "剧情逻辑评测不接受来源文本或隐藏提示")
+                need(set(b) <= {"name", "request_key", "profile_id", "candidates"}, "剧情逻辑评测不接受来源文本或隐藏提示")
+                need(isinstance(b.get("candidates"), list) and 1 <= len(b["candidates"]) <= 30, "请选择候选")
+                need(all(isinstance(x, dict) and set(x) <= {"key", "name"} for x in b["candidates"]), "公共盲测不接受预写正文")
                 pid = self.participant(c)
                 key = str(b.get("request_key") or uuid.uuid4().hex)
                 need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
-                snapshot = b.get("model_snapshot") or blind_protocol.snapshot(llm.endpoint())
-                case = blind_protocol.choose(c, pid, key, snapshot)
-                created = plot_logic.create_public(c, dict(b, model_snapshot=snapshot), case)
-                return Deferred(lambda: plot_logic.run(created["id"]))
+                snapshot = blind_protocol.profile_snapshot(c, b['profile_id']) if b.get('profile_id') else blind_protocol.snapshot(llm.endpoint())
+                return Deferred(lambda: plot_logic.public_request(pid, key, b, snapshot))
             if len(parts) == 3 and parts[1] == "runs" and method == "GET":
                 return plot_logic.get(int(parts[2]), expose_context=False)
             if len(parts) == 6 and parts[1] == "runs" and parts[3] == "samples" and parts[5] == "score" and method == "POST":
