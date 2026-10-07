@@ -47,7 +47,7 @@ class LongContextArenaTest(unittest.TestCase):
             self.assertEqual(failed['status'], 'failed')
             self.assertEqual(len(failed['steps']), 1)
             with db.connect() as c:
-                self.assertEqual(long_context_arena.retry(c, run['id'])['status'], 'queued')
+                self.assertEqual(long_context_arena.retry(c, run['id'], acknowledge_uncertain=True)['status'], 'queued')
             done = long_context_arena.run(run['id'])
         self.assertEqual(done['status'], 'finished')
         self.assertEqual(len(done['steps']), 2)

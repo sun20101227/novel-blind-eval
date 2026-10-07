@@ -113,7 +113,7 @@ def run_calibration(seed=DEFAULT_SEED):
             for index, strategy in enumerate(long_context_arena.STRATEGIES):
                 model = SyntheticModel(seed, strategy)
                 snapshot = _snapshot_for(index, seed)
-                with patch.object(long_context_arena.models, 'resolve', return_value=snapshot), \
+                with patch.object(long_context_arena.blind_protocol, 'resolve', return_value=snapshot), \
                      patch.object(long_context_arena.llm, 'chat', side_effect=model):
                     with db.connect() as c:
                         created = long_context_arena.create(c, {
@@ -126,7 +126,7 @@ def run_calibration(seed=DEFAULT_SEED):
                     except RuntimeError:
                         pass
                     with db.connect() as c:
-                        long_context_arena.retry(c, created['id'])
+                        long_context_arena.retry(c, created['id'], acknowledge_uncertain=True)
                     long_context_arena.run(created['id'])
                     with db.connect() as c:
                         detail = long_context_arena.dashboard(c, created['id'])

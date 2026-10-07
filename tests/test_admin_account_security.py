@@ -154,14 +154,14 @@ class AccountSecurityChecks:
         self.assertEqual(self.row(self.primary_id)['role'], 'admin')
         self.assertEqual(self.row(self.primary_id)['disabled'], 0)
 
-    def test_primary_name_is_exact_and_authorization_never_trusts_request_flags(self):
+    def test_primary_identity_survives_case_change_and_never_trusts_request_flags(self):
         with self.identity() as c:
             c.execute("UPDATE users SET username='Admin' WHERE id=?", (self.primary_id,))
         before = self.state()
         self.assert_rejected(self.primary.call('PUT', self.target, {
             'role': 'admin', 'actor': 'admin', 'is_primary_admin': True, 'can_manage_roles': True}))
-        self.assert_rejected(self.role('admin'))
         self.assertEqual(self.state(), before)
+        self.assertEqual(self.role('admin')[0], 200)
         with self.identity() as c:
             c.execute("UPDATE users SET username='admin',role='reader' WHERE id=?", (self.primary_id,))
         self.assert_rejected(self.role('admin'))
@@ -258,7 +258,7 @@ class AccountSecurityChecks:
                 self.assertEqual(row.pop('must_change_password'), 0)
             self.assertEqual(after, before['users'])
 
-    def test_startup_does_not_promote_reserved_name_reader_or_case_variant(self):
+    def test_startup_does_not_promote_reader_and_keeps_original_identity_after_rename(self):
         with self.identity() as c:
             c.execute("UPDATE users SET role='reader' WHERE id=?", (self.primary_id,))
             auth.init(c)
@@ -268,7 +268,57 @@ class AccountSecurityChecks:
             c.execute("UPDATE users SET role='admin',username='Admin' WHERE id=?", (self.primary_id,))
             auth.init(c)
         self.assertEqual(self.row(self.primary_id)['username'], 'Admin')
-        self.assert_rejected(self.role('admin'))
+        self.assertEqual(self.role('admin')[0], 200)
+
+    def test_reassigned_admin_name_never_transfers_original_authority(self):
+        with self.identity() as c:
+            c.execute("UPDATE users SET username='original-owner',username_key='original-owner' WHERE id=?", (self.primary_id,))
+            c.execute("UPDATE users SET username='admin',username_key='admin' WHERE id=?", (self.operator_id,))
+            auth.init(c)
+        impostor = self.client()
+        code, info = impostor.login('admin', 'operator-password')
+        self.assertEqual(code, 200)
+        self.assertFalse(info['user']['is_primary_admin'])
+        self.assertFalse(impostor.call('GET', '/api/auth/me')[1]['user']['can_manage_roles'])
+        self.assertEqual(self.role('admin', impostor)[0], 403)
+        self.assertEqual(impostor.call('POST', '/api/admin/evolution/candidates', {})[0], 403)
+        self.assertEqual(self.role('admin')[0], 200)
+        listing = self.primary.call('GET', '/api/admin/users')[1]
+        self.assertTrue(listing['can_manage_roles'])
+        self.assertTrue(next(u for u in listing['users'] if u['id'] == self.primary_id)['is_primary_admin'])
+        self.assertFalse(next(u for u in listing['users'] if u['id'] == self.operator_id)['is_primary_admin'])
+        self.assert_rejected(self.role('reader', path='/api/admin/users/' + str(self.primary_id)))
+        self.assert_rejected(impostor.call('PUT', '/api/admin/users/' + str(self.primary_id), {'disabled': True}))
+        with self.identity() as c:
+            audit = c.execute('SELECT actor_user_id,actor_username FROM account_audit ORDER BY id DESC LIMIT 1').fetchone()
+            self.assertEqual(tuple(audit), (self.primary_id, 'original-owner'))
+
+    def test_matching_numeric_id_with_different_participant_is_not_primary(self):
+        with self.identity() as c:
+            c.execute("INSERT INTO participants(id,nickname,created_at,last_seen) VALUES('replacement-identity','replacement','now','now')")
+            c.execute("UPDATE users SET participant_id='replacement-identity' WHERE id=?", (self.primary_id,))
+        self.assertEqual(self.role('admin')[0], 403)
+        self.assertFalse(self.primary.call('GET', '/api/auth/me')[1]['user']['can_manage_roles'])
+
+    def test_legacy_primary_marker_migration_is_idempotent(self):
+        with self.identity() as c:
+            c.execute("DELETE FROM meta WHERE key='primary_admin_identity'")
+            auth.ensure_account_schema(c)
+            first = db.get_meta(c, 'primary_admin_identity')
+            participant_id = c.execute('SELECT participant_id FROM users WHERE id=?', (self.primary_id,)).fetchone()[0]
+            self.assertEqual(json.loads(first), [self.primary_id, participant_id])
+            c.execute("UPDATE users SET username='owner-renamed',username_key='owner-renamed' WHERE id=?", (self.primary_id,))
+            auth.ensure_account_schema(c)
+            self.assertEqual(db.get_meta(c, 'primary_admin_identity'), first)
+        self.assertEqual(self.role('admin')[0], 200)
+
+    def test_invalid_primary_marker_fails_closed_without_rebinding_name(self):
+        with self.identity() as c:
+            db.set_meta(c, 'primary_admin_identity', 'broken-marker')
+            auth.ensure_account_schema(c)
+            self.assertEqual(db.get_meta(c, 'primary_admin_identity'), 'broken-marker')
+        self.assertEqual(self.role('admin')[0], 403)
+        self.assertFalse(self.primary.call('GET', '/api/auth/me')[1]['user']['can_manage_roles'])
 
 
 class LocalAccountSecurity(AccountSecurityChecks, unittest.TestCase):
@@ -333,6 +383,21 @@ class CloudAccountSecurity(AccountSecurityChecks, unittest.TestCase):
             self.assertEqual(self.role('admin')[0], 503)
             self.assertEqual(self.primary.call('GET', '/api/auth/me')[0], 503)
         self.assertEqual(self.row(self.reader_id)['role'], 'reader')
+
+    def test_business_backup_cannot_replace_pinned_host_authority(self):
+        with self.identity() as c:
+            primary = db.get_meta(c, 'primary_admin_identity')
+        # Confirming a business mutation cannot import a changed authority.
+        with db.connect() as c:
+            db.set_meta(c, 'primary_admin_identity', json.dumps([self.operator_id, self.row(self.operator_id)['participant_id']]))
+        with self.identity() as c:
+            self.assertEqual(db.get_meta(c, 'primary_admin_identity'), primary)
+        backup = self.fx.remote.data
+        self.fx.store.restore(backup)
+        self.assertEqual(self.role('admin', self.operator)[0], 403)
+        self.assertEqual(self.role('admin')[0], 200)
+        with db.connect() as c:
+            self.assertEqual(db.get_meta(c, 'primary_admin_identity'), primary)
 
 
 if __name__ == '__main__':

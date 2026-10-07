@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections import defaultdict
 from pathlib import Path
 from unittest.mock import patch
 
@@ -65,9 +66,7 @@ class FakeDrive:
         return [x for x in self.files('raw') if x['appProperties'].get('sha256') == digest]
 
     def books_page(self, page='', *, owner=None, shared=False):
-        books = [x for x in self.files('raw') if (owner is None or x['appProperties'].get('uploader_id') == owner)
-                 and (not shared or (x['appProperties'].get('uploader_user_id') and
-                                     x['appProperties'].get('upload_source') in ('user_web', 'user_api')))]
+        books = [x for x in self.files('raw') if owner is None or x['appProperties'].get('uploader_id') == owner]
         start = int(page or 0)
         return dict(files=books[start:start+50], nextPageToken=str(start+50) if start+50 < len(books) else '')
 
@@ -95,6 +94,9 @@ class CloudTest(unittest.TestCase):
         self.patches = [patch.dict(config.__dict__, STORAGE_BACKEND="drive", ADMIN_TOKEN="test-token", PUBLIC_URL="http://localhost:8000",
                                     DATA_DIR=self.root / "never-created", DB_PATH=self.root / "never-created" / "database.db", PRIVATE=False),
                         patch.object(cloud, "store", self.store), patch.object(credentials, "path", return_value=self.root / "secrets" / "credentials.json"),
+                        # Each synthetic site owns a fresh HTTP quota. Preserve
+                        # the real limiter and restore the caller's map on exit.
+                        patch.object(server, "_rate", defaultdict(list)),
                         patch.object(updater, "directory", return_value=self.root / "code-updates")]
         for p in self.patches:
             p.start()

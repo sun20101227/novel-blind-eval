@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>长篇分阶段盲评</title><link rel="stylesheet" href="/static/app.css">
+<style>.long-review{max-width:80rem;margin:auto;padding:1.5rem}.review-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}.review-side{border:1px solid var(--rule);padding:1rem;background:var(--sheet)}.review-prose{white-space:pre-wrap;line-height:1.9;overflow-wrap:anywhere}.review-scores{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.review-scores label{display:grid;gap:.3rem}.review-actions{display:flex;gap:1rem;align-items:center;padding:1.5rem 0}@media(max-width:700px){.review-grid{grid-template-columns:1fr}.long-review{padding:.75rem}}</style></head>
+<body><main class="long-review"><h1>长篇分阶段盲评</h1><p>逐章阅读两条匿名故事线。请结合前文评价因果、人物动机、伏笔和时间线；每一章只提交一次。后续章节保持 A / B 故事线顺序。</p>
+<p id="reviewStatus" role="status">正在读取可评章节……</p><form id="reviewForm" hidden><h2 id="chapterTitle"></h2><div id="reviewPair" class="review-grid"></div><div class="review-actions"><button class="solid" type="submit" id="reviewSubmit">提交本章评分</button></div></form><button id="reviewNext" type="button" class="ghost">读取下一章</button>
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/long-arena.js"></script></body></html>

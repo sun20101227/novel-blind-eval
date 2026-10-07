@@ -183,6 +183,45 @@ class UserUploads(unittest.TestCase):
         self.assertEqual(self.f.remote.files, before)
         self.assertEqual(self.f.store.client.read_file(uploaded['id'], ('raw',)), self.raw)
 
+    def test_closed_invitation_allows_registered_readers_to_use_shared_library(self):
+        uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
+        admin = test_auth.Client(self.base)
+        self.assertEqual(admin.login(password='test-token')[0], 200)
+        self.assertEqual(admin.call('PUT', '/api/admin/system/settings', {'INVITE_REQUIRED': False, 'ACCESS_TOKEN': ''})[0], 200)
+        self.assertEqual(admin.call('PUT', '/api/admin/settings', {'EMAIL_VERIFICATION_REQUIRED': '0'})[0], 200)
+        reader = test_auth.Client(self.base)
+        code, result = reader.call('POST', '/api/auth/register', {
+            'username': 'open-reader', 'email': 'open@example.test', 'password': 'reader-password'})
+        self.assertEqual(code, 200, result)
+        self.assertEqual(reader.login('OPEN@EXAMPLE.TEST', 'reader-password')[0], 200)
+        for method, path, body in [('GET', '/api/me', None), ('GET', ROOT + '/books', None),
+                                    ('POST', ROOT + '/books/preview', {'file_id': uploaded['id']})]:
+            code, result = reader.call(method, path, body)
+            self.assertEqual(code, 200, result)
+            if path.startswith(ROOT):
+                self.assert_public_book(result)
+        self.assertEqual(reader.call('DELETE', ROOT + '/books', {'file_id': uploaded['id']})[0], 404)
+        self.assertEqual(reader.call('GET', '/api/admin/system/books')[0], 403)
+
+    def test_all_upload_sources_share_reads_but_only_admins_see_attribution(self):
+        sources = ('user_web', 'user_api', 'admin_web', 'download', 'legacy_unknown')
+        ids = set()
+        for source in sources:
+            properties = cloud_books.actor(self.users['bob'], source)
+            item = self.f.store.client.create(source + '.txt', self.raw, 'raw', properties=properties)
+            ids.add(item['id'])
+        code, catalog = self.call(self.alice, 'GET', '/books')
+        self.assertEqual(code, 200, catalog)
+        self.assertEqual({b['id'] for b in catalog['books']}, ids)
+        self.assert_public_book(catalog)
+        for fid in ids:
+            code, content = self.call(self.alice, 'POST', '/books/fragment', {'file_id': fid, 'chapter': 0})
+            self.assertEqual(code, 200, content)
+            self.assert_public_book(content)
+        code, audit = self.guest.call('GET', '/api/admin/system/books', headers={'X-Admin-Token': 'test-token'})
+        self.assertEqual(code, 200, audit)
+        self.assertEqual({b['uploader']['source'] for b in audit['books']}, set(sources))
+
     def test_shared_library_still_requires_login_invitation_and_csrf(self):
         uploaded = self.call(self.bob, 'POST', '/books', self.payload)[1]
         for method, path, body in [('GET', '/books', None),

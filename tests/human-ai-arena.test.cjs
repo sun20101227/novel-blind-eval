@@ -24,7 +24,7 @@ async function fixture({seen = false, done = false} = {}) {
   let generation = null, voteFailure = null, generated = 0;
   const context = { $:element, header() {}, toast:m=>messages.push(m), on() {}, setTimeout,
     esc:s=>String(s).replace(/</g,'&lt;'), matchMedia:()=>({matches:false}), getSelection:()=>({removeAllRanges(){}}),
-    window:{scrollTo(){}}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
+    crypto:require("node:crypto").webcrypto, window:{scrollTo(){}}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
     document:{querySelector:()=>null, querySelectorAll:s=>s==='[data-mode]'?modes:[], addEventListener:(k,fn)=>handlers[k]=fn},
     api:async (path, options) => {
       calls.push({path, options});
@@ -51,7 +51,7 @@ async function fixture({seen = false, done = false} = {}) {
   const click = (id, event={}) => element(id).handlers.click(event);
   return {$:element,calls,messages,click,handlers,
     mode:mode=>modes.find(b=>b.dataset.mode===mode).handlers.click(),
-    generate:()=>{element('#humanText').value=fragment;return click('#start');},
+    generate:()=>click('#start'),
     choose:()=>click('#votes',{target:{closest:()=>({dataset:{w:'a'}})}}),
     pending:fn=>generation=fn, failVote:e=>voteFailure=e,
   };
@@ -86,16 +86,20 @@ test('generation is single-flight and a second human battle can be voted after r
   assert.equal(f.$('#intro').hidden,false);
   await f.generate();f.choose();await f.click('#submit');
   assert.equal(f.calls.filter(c=>c.path==='/api/battle' && c.options).length,2);
+  const requests=f.calls.filter(c=>c.path==='/api/human-ai');
+  assert.notEqual(requests[0].options.body.request_key, requests[1].options.body.request_key);
   assert.equal(f.$('#revealBox').hidden,false);
 });
 
-test('failed generation keeps the fragment and unlocks retry and mode selection', async()=>{
+test('failed generation retains its request key and unlocks retry and mode selection', async()=>{
   const f=await fixture();f.mode('human_ai');
   f.pending(()=>Promise.reject(new Error('model offline')));
   await f.generate();
-  assert.equal(f.$('#humanText').value,fragment);
+  const first=f.calls.find(c=>c.path==='/api/human-ai').options.body;
+  assert.deepEqual(Object.keys(first),['request_key']);
+  await f.generate();
+  assert.equal(f.calls.filter(c=>c.path==='/api/human-ai')[1].options.body.request_key, first.request_key);
   assert.equal(f.$('#start').disabled,false);
-  assert.equal(f.$('#humanText').disabled,false);
   assert.ok(f.messages.includes('model offline'));
   f.mode('standard');assert.equal(f.$('#humanIntro').hidden,true);
   await f.click('#start');assert.equal(f.$('#stage').hidden,false);

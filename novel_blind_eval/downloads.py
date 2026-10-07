@@ -14,7 +14,8 @@ import urllib.request
 import uuid
 from urllib.parse import urlsplit, urlunsplit
 
-from . import cloud, cloud_books, config, db, drive, novel, logs
+from . import cloud, cloud_books, config, db, drive, novel, logs, runtime
+from .runtime import periodic
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS download_jobs(
@@ -68,11 +69,19 @@ EVENTS_TOTAL = 5000
 _worker = None
 _worker_lock = threading.Lock()
 _tick_lock = threading.Lock()
+_discovery_lock = threading.Lock()
 _wake = threading.Event()
 
 # These messages are application-owned. Provider response bodies, URLs and
 # exception text never enter the queue database or the administrator UI.
 ERROR_CATALOG = {
+    'discovery_unconfigured': ('采集器尚未配置榜单', '在采集器环境填写 COLLECTOR_DISCOVERY_URL、TOKEN 和 ALLOWED_HOSTS 后重新部署。', False),
+    'discovery_config': ('榜单接口配置无效', '核对最终 URL、独立榜单令牌、精确域名白名单和采集器代理。', False),
+    'discovery_auth': ('榜单服务拒绝授权', '核对 COLLECTOR_DISCOVERY_TOKEN 及榜单访问权限。', False),
+    'discovery_redirect': ('榜单接口发生重定向', '填写最终榜单 JSON 地址；不会向跳转地址转发令牌。', False),
+    'discovery_rate_limited': ('榜单服务限流', '增加来源发现间隔，按服务提供者要求等待。', True),
+    'discovery_protocol': ('榜单服务协议不兼容', '需要有界 JSON items 数组；网页排行榜不是 JSON 接口。', False),
+    'discovery_unavailable': ('榜单服务暂不可用', '检查采集器到榜单服务的网络、DNS 和上游状态。', True),
     'queued': ('任务已排队', '等待采集服务领取；如长时间不变，请检查调度器状态。', False),
     'running': ('任务正在采集', '等待本次采集完成；运行中的任务不会被重复领取。', False),
     'saved': ('小说已保存到云盘', '先预览并确认内容，再从云端小说库导入。', False),
@@ -229,6 +238,14 @@ def request_json(path, body):
         code = 'collector_redirect' if 300 <= exc.code < 400 else ({401: 'collector_auth', 403: 'collector_forbidden',
                  404: 'collector_protocol', 409: 'collector_busy', 429: 'collector_busy', 422: 'invalid_result'}
                  .get(exc.code, 'collector_failure'))
+        # Accept only application-owned codes, never upstream messages or URLs.
+        try:
+            detail = json.loads(exc.read(2048).decode('utf-8'))
+            candidate = detail.get('code') if isinstance(detail, dict) else None
+            if isinstance(candidate, str) and candidate.startswith('discovery_') and candidate in ERROR_CATALOG:
+                code = candidate
+        except (OSError, ValueError, UnicodeError):
+            pass
         exc.close()
         fail(code)
     except TimeoutError:
@@ -330,6 +347,35 @@ def _discover_source(row):
 
 
 def discover_due():
+    try:
+        return _discover_guarded() or dict(state='paused', discovered=0, queued=0)
+    except (cloud.Unavailable, drive.DriveError):
+        return dict(state='storage_unavailable', discovered=0, queued=0)
+
+
+@periodic
+def _discover_guarded():
+    if config.STORAGE_BACKEND != 'drive':
+        return dict(state='disabled', discovered=0, queued=0)
+    if not _discovery_lock.acquire(blocking=False):
+        return dict(state='busy', discovered=0, queued=0)
+    task = False
+    try:
+        cloud.store.begin_task()
+        task = True
+        if not enabled():
+            return dict(state='disabled', discovered=0, queued=0)
+        state = schedule_status()
+        if not state['available'] or not state['enabled'] or state['paused']:
+            return dict(state='paused', discovered=0, queued=0)
+        return _discover_due()
+    finally:
+        if task:
+            cloud.store.end_task()
+        _discovery_lock.release()
+
+
+def _discover_due():
     """Discover a bounded, authorized source once; no source means no-op."""
     if config.STORAGE_BACKEND != 'drive' or not enabled():
         return dict(state='disabled', discovered=0, queued=0)
@@ -343,6 +389,12 @@ def discover_due():
         books = _discover_source(row)
         queued = []
         with db.write(), db.connect() as c:
+            current = c.execute('SELECT * FROM download_sources WHERE id=?', (sid,)).fetchone()
+            scheduler = c.execute('SELECT enabled,paused FROM download_scheduler WHERE id=1').fetchone()
+            if (runtime.paused() or not current or not current['enabled'] or db.get_meta(c, 'download_enabled') == '0' or
+                    not scheduler['enabled'] or scheduler['paused'] or
+                    any(current[key] != row[key] for key in ('config', 'rights_scope', 'max_batch'))):
+                return dict(state='paused', discovered=0, queued=0)
             pending = int(c.execute("SELECT count(*) FROM download_jobs WHERE status IN ('queued','running')").fetchone()[0])
             room = max(0, MAX_PENDING - pending)
             cfg = json.loads(row['config'] or '{}')
@@ -352,12 +404,14 @@ def discover_due():
                     continue
                 if old:
                     old_state = c.execute('SELECT status FROM download_jobs WHERE id=?', (old['id'],)).fetchone()[0]
-                    if not bool(cfg.get('update_existing', True)) or old_state in ('queued', 'running'):
+                    # Failed/cancelled/interrupted (including uncertain Drive
+                    # writes) require explicit recovery, never a timer replay.
+                    if not bool(cfg.get('update_existing', True)) or old_state != 'saved':
                         continue
                     now = db.now()
                     c.execute("UPDATE download_jobs SET status='queued',checkpoint='queued',message='来源发现更新，等待重新采集',"
                               "rights_confirmed=1,rights_confirmed_at=?,source_id=?,source_item_id=?,source_name=?,updated_at=? "
-                              "WHERE id=? AND status NOT IN ('queued','running')", (now, row['id'], item_id, row['name'], now, old['id']))
+                              "WHERE id=? AND status='saved'", (now, row['id'], item_id, row['name'], now, old['id']))
                     if c.execute('SELECT changes()').fetchone()[0] == 1:
                         queued.append(old['id'])
                     continue
@@ -544,7 +598,14 @@ def health():
         fail('collector_protocol')
     if not (isinstance(r, dict) and r.get('engine') == 'so-novel' and r.get('protocol') == 1):
         fail('collector_protocol')
-    return {k: r.get(k) for k in ('engine', 'protocol', 'revision', 'allowed_hosts', 'ready')}
+    out = {k: r.get(k) for k in ('engine', 'protocol', 'revision', 'allowed_hosts', 'ready')}
+    info = r.get('discovery')
+    state = info.get('state') if isinstance(info, dict) else None
+    out['discovery'] = dict(state=state if state in ('configured', 'unconfigured', 'invalid', 'proxy_unavailable') else 'unsupported',
+                            configured=isinstance(info, dict) and info.get('configured') is True,
+                            ready=isinstance(info, dict) and info.get('ready') is True,
+                            upstream_verified=False)
+    return out
 
 
 def normalize_url(value):
@@ -746,9 +807,6 @@ def _reap_expired_leases(now):
     for row in rows:
         _record(row['id'], 'lease_expired', '下载租约已过期，等待管理员恢复')
         _scheduler_failure('lease_expired')
-
-
-from .runtime import periodic
 
 
 @periodic

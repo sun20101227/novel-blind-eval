@@ -2,6 +2,8 @@
 
 入口：**系统设置 → 批量下载**（`/settings#downloads`），仅管理员、仅 Drive 模式。
 
+热门来源的一次配置流程、固定上游源码证据、健康状态和抢救路径见 [热门来源配置与运维](DOWNLOAD-DISCOVERY.md)。`/discover` 需要外部授权 JSON 榜单服务；没有内置番茄热榜和番茄下载规则。
+
 这一版支持“多本链接 → 排队下载 → 校验 TXT → 保存云盘 → 预览 → 设置参数导入盲评”，也支持书单 dry-run、管理员停用/启用和进程内限速。
 不是只监听本地文件夹：下载任务在平台创建、查看、取消排队和重试。
 下载本身不调用大模型，不自动发布原文，也不自动开启提示词学习迭代。
@@ -16,11 +18,16 @@
    ```dotenv
    NOVEL_COLLECTOR_TOKEN=replace-with-at-least-24-random-ascii-characters
    COLLECTOR_ALLOWED_HOSTS=your-authorized-source.example
+   # 可选：部署者已获授权的榜单服务；不配置时不会自动发现热门书
+   COLLECTOR_DISCOVERY_URL=https://ranking.example/api/books
+   COLLECTOR_DISCOVERY_TOKEN=replace-with-at-least-24-random-ascii-characters
+   COLLECTOR_DISCOVERY_ALLOWED_HOSTS=ranking.example
    ```
 
    `COLLECTOR_ALLOWED_HOSTS` 填你已确认有权访问、且 So Novel `main.json` 支持的**精确域名**，逗号分隔。
    示例域名只是占位符，不是可用书源。不支持通配符；重定向、章节域名和封面 CDN 若不同，需逐一审核添加。
    书源支持列表以固定版本 `/opt/sonovel/rules/main.json` 为准。
+   `COLLECTOR_DISCOVERY_URL` 必须是部署者已经获得授权的最终 JSON 接口地址；令牌至少 24 位，仅保存于部署环境。`COLLECTOR_DISCOVERY_ALLOWED_HOSTS` 只允许该接口的精确域名，不能写通配符。榜单接口和书源可以是不同域名。
 
 2. 在仓库根目录启动：
 
@@ -75,9 +82,9 @@
 
 ## 授权热门来源适配器
 
-系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。管理员必须先填写已审核来源的榜单/类别、授权范围、发现间隔和每次限额，再启用来源。当前适配器协议名为 `collector-discover-v1`：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；没有实现 `/discover` 的采集器会明确显示协议不兼容，不会伪造热门结果。
+系统设置的“自动发现热门书”默认是**未配置**，不会猜测榜单或调用任意搜索接口。管理员必须先在采集器环境填写已审核的榜单接口，再填写来源的榜单/类别、授权范围、发现间隔和每次限额，最后启用来源。当前适配器协议名为 `collector-discover-v1`：平台向已配置的 `NOVEL_COLLECTOR_URL` 发送 `POST /discover`，请求为 `{ "category": "...", "limit": 20 }`，采集服务返回有界 JSON `{ "items": [{ "item_id": "...", "title": "...", "url": "https://..." }] }`。采集器会通过受控代理访问榜单，禁止重定向，限制响应为 512 KiB，并再次按 `COLLECTOR_ALLOWED_HOSTS` 校验每本书的 URL。平台仍会执行 URL 校验、采集器来源白名单、授权确认、去重和队列上限；未配置或没有实现 `/discover` 的采集器会明确返回不可用/协议不兼容，不会伪造热门结果。
 
-发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。公共云端小说库仍需管理员在预览后明确选择章节和题材导入，导入完成后才进入盲评抽取池；发现和下载不会自动调用模型或把未核验文本发给读者。当前仓库提供合成来源端到端测试，真实番茄榜单、授权和 `/discover` 服务仍需部署者单独配置并验收。
+发现任务按来源保存条目编号、来源名称、授权范围和最近错误；下载后的云端 TXT 使用 `upload_source=discovery` 及来源属性保留归属审计。合格 TXT 与普通用户、管理员上传共用公共原文池，保存后即可供人工 AI 擂台随机抽取，无需先导入情境；常规续写对战仍需管理员选择章节和题材导入。发现、下载和保存不会自动调用模型，人工 AI 擂台由用户显式开始。所有入口保留留出集隔离与原文校验，普通用户只读且看不到上传者身份，管理员保留来源审计。仓库不内置番茄榜单地址，也不提供搜索替代源、绕过登录/验证码、付费解锁或任意抓榜；真实番茄使用必须由部署者提供已获授权且符合协议的榜单接口，并单独完成书源验收。
 
 ## API
 
@@ -104,8 +111,8 @@
 | `PUT /api/admin/system/downloads/discovery` | 保存 `{ "sources": [{ "id", "name", "adapter": "collector-discover-v1", "enabled", "rights_scope", "category", "interval_seconds", "max_batch" }] }` |
 | `POST /api/admin/system/downloads/discovery/run` | 立即运行一个到期且已启用的来源；未配置或协议不兼容时返回明确状态/错误类别 |
 
-采集器协议：认证的 `GET /health` 返回 protocol=1；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`。
-协议可用于替换采集后端，但平台不会把下载内容交给模型，除非管理员另行导入。
+采集器协议：认证的 `GET /health` 返回 protocol=1 及 `discovery.configured/ready`；`POST /download` 接收 `{ "url": "..." }`，成功返回有界 UTF-8 `text/plain`；已配置榜单时 `POST /discover` 接收 `{ "category": "...", "limit": 20 }`，成功返回仅含 `items` 的 JSON，每项必须是 `item_id`、`title`、`url`。三个接口都使用采集器 Bearer 令牌，均禁止重定向。
+协议可用于替换采集后端；保存阶段不调用模型，用户开始人工 AI 盲测或管理员另行导入时才发送必要片段。
 
 ## 上游和许可证
 
