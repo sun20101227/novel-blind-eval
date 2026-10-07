@@ -100,7 +100,10 @@ def connection_error(exc):
         else:
             hint = '模型响应格式无效，请确认此地址提供 OpenAI 兼容接口'
     number = logs.event('model_connection', error=exc)
-    return LLMError(f'{hint}（错误编号 {number}）')
+    error = LLMError(f'{hint}（错误编号 {number}）')
+    # A dropped legacy response may already have consumed model tokens.
+    error.uncertain = code is None and isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, OSError))
+    return error
 
 
 def _response_text(response, deadline):

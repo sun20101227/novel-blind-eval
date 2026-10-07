@@ -218,7 +218,64 @@ def cancel(job_id):
 
 
 def recover():
-    with db.write(), db.connect() as c:
-        c.execute("UPDATE jobs SET status='interrupted',message='服务重启，已保存步骤可恢复' WHERE status='running'")
-        c.execute("UPDATE model_calls SET status='uncertain' WHERE status='sending'")
-        c.execute("UPDATE generation_runs SET status='uncertain',error='上游结果未确认，请在任务页明确重试' WHERE id IN (SELECT run_id FROM model_calls WHERE status='uncertain') AND status!='finished'")
+    from . import llm
+    # Reconnect may already hold the Drive lock while admission holds _jobs_lock.
+    # Defer to the next scheduler tick instead of reversing that lock order.
+    if not llm._jobs_lock.acquire(blocking=False):
+        return False
+    try:
+        with db.write(), db.connect() as c:
+            # The scheduler may start after HTTP admission: never recover a live job.
+            live = list(llm._active_jobs)
+            marks = ','.join('?' for _ in live) or 'NULL'
+            c.execute(f"UPDATE jobs SET status='interrupted',message='服务重启，等待自动检查已保存步骤' WHERE status='running' AND id NOT IN ({marks})" if live else
+                      "UPDATE jobs SET status='interrupted',message='服务重启，等待自动检查已保存步骤' WHERE status='running'", live)
+            c.execute(f"UPDATE model_calls SET status='uncertain' WHERE status='sending' AND (job_id IS NULL OR job_id NOT IN ({marks}))" if live else
+                      "UPDATE model_calls SET status='uncertain' WHERE status='sending'", live)
+            c.execute("UPDATE generation_runs SET status='uncertain',error='上游结果未确认，请在任务页明确重试' WHERE id IN (SELECT run_id FROM model_calls WHERE status='uncertain') AND status!='finished' AND status!='uncertain'")
+    finally:
+        llm._jobs_lock.release()
+
+
+def resume_interrupted():
+    """Resume authorized fill work only, using the original immutable checkpoints.
+
+    Scheduled work remains owned by its window. Legacy/untracked calls, rejected
+    output, changed inputs, cancellation and ambiguous outcomes require review.
+    """
+    from . import llm
+    from .runtime import Busy
+    guard()
+    resumed = []
+    with llm._jobs_lock:
+        with db.read() as c:
+            jobs = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE status='interrupted' AND cancelled=0 AND schedule_run_id IS NULL ORDER BY id LIMIT 20")]
+        for job in jobs:
+            try:
+                request = json.loads(job['request'] or '{}')
+                if request.get('kind') or request.get('mode') != 'fill':
+                    continue
+                with db.connect() as c:
+                    runs = [dict(r) for r in c.execute('SELECT * FROM generation_runs WHERE last_job_id=?', (job['id'],))]
+                    if not runs or len(runs) != job['total']:
+                        continue
+                    if any(r['status'] not in ('pending', 'paused', 'finished') for r in runs):
+                        continue
+                    if c.execute("SELECT 1 FROM model_calls WHERE run_id IN (SELECT id FROM generation_runs WHERE last_job_id=?) AND status IN ('sending','uncertain','rejected','failed')", (job['id'],)).fetchone():
+                        continue
+                    v = db.row(c.execute('SELECT * FROM variants WHERE id=?', (job['variant_id'],)).fetchone())
+                    if not v or v['status'] != 'approved' or v.get('model_snapshot') in (None, '', '{}'):
+                        continue
+                    for run in runs:
+                        saved = json.loads(run['snapshot'])
+                        p = dict(c.execute('SELECT * FROM premises WHERE id=?', (run['premise_id'],)).fetchone() or {})
+                        models.require(p.get('active') and llm.generation_record(v, p) == llm.generation_record(saved['variant'], saved['premise']), '任务配置已改变，自动续跑已暂停')
+                new_id = llm.start_job(**request)
+                with db.write(), db.connect() as c:
+                    c.execute("UPDATE jobs SET status='resumed',message=? WHERE id=? AND status='interrupted'", ('已自动续跑为任务 #' + str(new_id), job['id']))
+                resumed.append(new_id)
+            except Busy:
+                break  # Admission stays bounded; retry on the next scheduler tick.
+            except (ValueError, KeyError, TypeError, llm.LLMError):
+                continue
+    return resumed
