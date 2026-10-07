@@ -26,6 +26,12 @@
 | codex/checkpoint-test-drain | 修复自动生成测试在任务终态早于 Drive 活动计数、后台池释放时的等待竞态；新增受控成功/失败清理边界回归，未修改运行时保护 | Python 全量 370 项：369 通过、1 个 Windows 符号链接跳过；Node 52 通过；自动生成专项 18 项通过；相关 3 用例重复 10 轮共 30 次通过；旧等待条件使新增 2 用例按预期失败；diff-check 通过 | Codex |
 | codex/admin-account-backend | e48f2a5：严格主管理员角色变更权限、角色审计、会话/CSRF 撤销、旧账户库幂等迁移与路径/字段校验；主账号保护和维护凭据边界 | 管理员专项 32/32 通过（本地与模拟 Drive）；账户云端专项 20/20；Node 60/60；Python 语法与 git diff --check 通过。Python 全量受共享 Drive/限流测试状态干扰，未作为通过依据 | Codex |
 | codex/invite-registration-backend | f334ddb：独立 INVITE_REQUIRED 邀请策略、注册 invitation_code 校验、管理员网页开关、旧配置迁移与 Drive 离线账户策略保持；未知字段拒绝 | 邀请定向 4/4；Node auth-form 8/8；Python 语法与 diff-check 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/settings-site-eval-save | 修复云盘系统设置保存：布尔开关按服务端类型发送，兼容旧字符串回显；未修改值和合法修改可保存，错误类型明确拒绝 | Python `test_cloud.py` 30/30；Node `node --check static/settings.js`；`git diff --check` 通过；未修改版本元数据、Release 或标签 | Codex |
+| codex/fanqie-auto-download | 687c9e7：在现有合法 collector/bridge 队列上增加持久化启用/停用、dry-run 书单预览、URL 去重、后台限速、状态接口和脱敏管理员日志；保留人工重试、Drive 断点恢复与来源授权确认 | Python `test_downloads.py` 9/9；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
+| codex/fanqie-download-monitor | 增加下载任务授权确认时间与脱敏持久化事件日志、管理员任务日志接口和设置页查看按钮；修复取消/重试状态更新，并补齐 dry-run、失败恢复、权限边界和日志脱敏回归；未修改版本元数据、Release 或标签 | Python `test_downloads.py` 10/10；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；Playwright UI 用例因当前环境未安装 `playwright` 未运行；使用合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
+| codex/fanqie-scheduler-recovery | 为合法下载队列增加持久化定时检查配置、管理员暂停/恢复、任务租约与原子领取、生命周期检查点和显式中断恢复；设置页增加定时控制，保留来源白名单、授权确认和 Drive 去重；未修改版本元数据、Release 或标签 | Python `test_downloads.py` 13/13、`test_cloud.py` 30/30、`test_auto_generation.py` 18/18；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；Playwright UI 未运行（环境未安装 `playwright`）；合成 TXT、模拟 Drive/collector，未访问真实书源 | Codex |
+| codex/fanqie-scheduler-ops | 91fa1e3：补充下载调度运维状态、连续失败脱敏告警与确认、过期租约回收、URL 唯一约束并发去重回归、按任务/全局上限的事件保留策略；新增 `/ops` 与 `/ops/ack-alert` 管理接口 | `test_downloads.py` 16/16；Python 语法、Node `--check static/settings.js`、`git diff --check` 通过；模拟采集器与 Drive，未访问真实书源；未修改版本元数据、Release 或标签 | Codex |
+| codex/download-recovery-ops | 补齐合法下载队列的管理员错误详情与一键恢复：固定错误类别/阶段/错误编号、幂等恢复仅重排队可安全中断任务、保留断点审计、限速前置、日志与运维脱敏；新增 `/error` 与 `/recover` 接口和操作说明 | `test_downloads.py` 19/19；Python 编译、Node `--check static/settings.js`、`git diff --check` 通过；使用合成 TXT、模拟 Drive/采集器，未访问真实书源 | Codex |
 | codex/prompt-evolution-safety | ef51fa8 + c2e41a6：隔离的反馈评测集、提示词候选、离线评测、严格主管理员审批、版本化发布/回滚与审计；研究/候选阶段，默认关闭，未发布生产 | 隔离 local 测试 2/2；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-login-identity | 3feb4e5：用户名/邮箱统一规范化登录，数据库身份键唯一约束，旧账户兼容迁移，恢复邮箱同步和并发注册保护；错误提示不泄露账户是否存在 | `test_username_identity.py` 8/8；`test_auth.py` 9/9；Python 语法与 git diff --check 通过；未修改版本元数据、Release 或标签 | Codex |
 | codex/auth-integration-regression | 52c5bb3：跨模块安全回归；统一用户名/邮箱身份键与邀请注册策略，Drive 故障时保留账户登录/注册与管理员维护入口，隔离私有书库上传者，限制提示词演进主管理员写操作；未修改版本元数据、Release 或标签 | `test_cloud_accounts.py` 20/20；`test_auth_integration_regression.py` 9/9；Python 语法、`git diff --check` 通过 | Codex |
@@ -66,6 +72,5 @@
 | codex/web-loading-performance | d496941（含 e3945b7、f1217e6）：跨页会话暂时故障保留、初次 auth/me 503 不清空用户、资源缓存/压缩/轮询限流和浏览器测量 | Node 47 通过；Python 321 通过、1 跳过；探针 3 通过；Linux CI 通过 | Codex |
 | codex/novel-blind-eval-cloud-ui | 3a960bd：Drive 故障期间独立账户库、跨页会话/CSRF 保持、管理员救援和账户恢复 | Python 338 通过、1 Windows 跳过；账户救援 37 通过；Node 35 通过；敏感信息扫描和 diff-check 通过 | Codex |
 | codex/recovery-diagnostics | b9a9738：一键恢复、结构化详细错误、管理员运行日志筛选/分页/脱敏导出；恢复只处理可核验补缺并保留历史 | Python 全量 368 通过、1 跳过；Node 52 通过；恢复专项 12、页面专项 4、diff-check 通过 | Codex |
-
 | codex/evolution-release-gates | ceb839c：增加模型自进化发布前综合门禁：剧情逻辑、长上下文、成本/敏感信息扫描、批准回滚演练，以及只读 CI 工作流和操作说明；恢复三类合并功能的 schema/API | `python -B tools/evolution_release_gate.py`、Python 全量 388 项（1 跳过）、Node 64 项、`git diff --check` 通过；未改版本元数据、Release 或标签 | Codex |
 

@@ -17,10 +17,14 @@ def actor(user=None, source='system'):
 
 def describe(item):
     props = item.get('appProperties', {})
+    uploader = dict(user_id=int(props['uploader_user_id']) if props.get('uploader_user_id', '').isdigit() else None,
+                    username=props.get('uploader_name', ''), source=props.get('upload_source', 'legacy_unknown'))
+    for key in ('source_id', 'source_item_id', 'source_name'):
+        if props.get(key):
+            uploader[key] = props[key]
     return dict(id=item['id'], name=item['name'], size=item.get('size'),
                 sha256=props.get('sha256', ''), uploaded_at=props.get('uploaded_at', ''),
-                uploader=dict(user_id=int(props['uploader_user_id']) if props.get('uploader_user_id', '').isdigit() else None,
-                              username=props.get('uploader_name', ''), source=props.get('upload_source', 'legacy_unknown')))
+                uploader=uploader)
 
 
 def upload(name, raw, *, uploader=None, authorize=None):
