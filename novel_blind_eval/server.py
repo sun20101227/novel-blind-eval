@@ -1511,6 +1511,8 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and len(parts) == 3 and parts[0] == "variants" and parts[2] == "status":
             need(b.get("status") in ("approved", "rejected", "pending"), "状态不对")
             with db.tx(c):
+                from . import evolution
+                need(b['status'] == 'rejected' or not evolution.revoked_variant(c, int(parts[1])), '已回滚写法不能通过通用管理接口重新启用', 403)
                 c.execute("UPDATE variants SET status=? WHERE id=? AND kind!='human'", (b["status"], int(parts[1])))
             return {"ok": True}
         if method == "PUT" and len(parts) == 2 and parts[0] == "variants":
@@ -1524,6 +1526,8 @@ class Handler(BaseHTTPRequestHandler):
                 fields["name"] = fields["name"] or "未命名"
             old = db.row(c.execute("SELECT * FROM variants WHERE id=?", (int(parts[1]),)).fetchone())
             need(old and old["kind"] != "human", "写法不存在或不能修改")
+            from . import evolution
+            need(not evolution.revoked_variant(c, old['id']), '已回滚写法不能通过通用管理接口修改', 403)
             if fields and (c.execute("SELECT 1 FROM texts WHERE variant_id=?", (old["id"],)).fetchone()
                            or c.execute("SELECT 1 FROM jobs WHERE variant_id=? AND status='running'", (old["id"],)).fetchone()
                            or c.execute("SELECT 1 FROM batch_variants WHERE variant_id=?", (old["id"],)).fetchone()):
@@ -1764,6 +1768,8 @@ def variant_fields(b):
 
 def insert_variant(c, fields, **extra):
     f = {**fields, **extra, "created_at": db.now()}
+    from . import evolution
+    need(not f.get('parent_id') or not evolution.revoked_variant(c, f['parent_id']), '不能从已回滚写法重新启用或复制生成策略', 403)
     if f.get('parent_id') and 'model_snapshot' not in f:
         parent = c.execute('SELECT model_profile_id,model_snapshot FROM variants WHERE id=?', (f['parent_id'],)).fetchone()
         if parent:

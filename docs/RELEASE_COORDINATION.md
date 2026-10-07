@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/evolution-safety-fixes | 49dbdaa 后续三 P0：全局留出与长篇 training 来源交叉排除、提议发送前重查；回滚核验覆盖模型并发槽位等待；通用状态/编辑/复制及生成方案不可重新启用已回滚写法；公共盲测 target 优先归因。仅 cherry-pick 安全提交，不重复合依赖基线 d9c9498（49dbdaa + 29fd821）；不含未完成候选真人复测关联 | 原样运行安全负责人 2bbbbf1 脚本 3/3：HTTP 403、回滚后模型调用 0、留出训练记录/提议泄漏 0；定向回归与精确命令见 docs/CONTINUOUS_EVOLUTION_SECURITY_FIX.md；无真实模型/Drive；未改版本/标签/Release，未推 main | Codex |
 | codex/continuous-evolution | 默认关闭的有界连续候选调度、持久调用预算与断点复用；接入冻结 training 长篇逐章读者反馈，evaluation 与旧无 split 只留独立证据；显式映射标准/公共人工 AI 开发反馈；classic 配置实际执行、分层模型比较、复用主管理员正式发布与回滚停用。依赖账号 schema 02bdd51（已在分支），长篇来源契约 989f4c1/662dac3（由集成合入）；不修改其 schema 或通用路由 | Python 定向 101/101：连续 11、反馈契约 3、正式发布 2、HTTP 权限 9、迁移 6、自动导入 17、自动生成 23、Drive 30；Node 76/76；语法与 diff-check 通过。慢模拟模型期间 3 客户端/24 HTTP 请求 p95 27.07ms。无真实模型调用；完整门禁、打包和合并后全量交集成验证；候选真人长篇复测仍待建立关联。未改版本/标签/Release，未推 main | Codex |
 | codex/auto-resume-scheduler | 重启后自动检查并续跑已授权写作与自动导入任务；复用已确认模型输出和步骤，未知结果需明确确认；worker 单飞、保留取消和配置变更保护、避免恢复与请求接纳锁反转；不包含 evolution schema/路由改动 | 自动导入 17/17（真实 worker 两轮链路，模拟模型/Drive）、自动生成 23/23、云端 30/30；Node 64/64；Python/JS 语法与 diff-check 通过；无真实模型调用，未验证生产吞吐；未改版本、标签或 Release | Codex |
 | codex/download-recovery-ops | 发布前文案最小修复：清除设置页/下载说明“不会进入读者池”的旧表述，明确合格 TXT 共享只读、上传者与来源审计仅管理员可见；README 明确番茄无正文下载后端，外部 JSON 完整链路及追更仅适用于已支持书源；无功能代码变更 | README、下载/发现/番茄及用户上传说明、设置页文案交叉复核；现有 Node 发现设置/下载交接 4 项通过；diff-check 通过；未改版本/标签/Release | Codex |

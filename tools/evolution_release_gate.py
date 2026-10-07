@@ -26,6 +26,7 @@ TEST_GATES = (
     ("model evolution admin API contract", "test_model_evolution_integration.py"),
     ("continuous worker recovery and model budgets", "test_continuous_evolution.py"),
     ("frozen human feedback split consumer contract", "test_evolution_feedback.py"),
+    ("holdout contamination and rollback revocation P0 regressions", "test_evolution_revocation.py"),
     ("production candidate publish and rollback", "test_prompt_evolution_safety.py"),
     ("primary administrator HTTP permission boundary", "test_auth_integration_regression.py"),
 )

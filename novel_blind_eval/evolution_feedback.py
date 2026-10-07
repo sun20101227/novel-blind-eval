@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from . import db, experiments, models
+from . import db, experiments, llm, models
 
 DIMENSIONS = ('causality', 'motivation', 'foreshadowing', 'timeline')
 TRAINING = ('training', 'development')
@@ -23,6 +23,57 @@ def record(kind, key, task, notes, score, participant, provenance, **ids):
                 premise_id=ids.get('premise_id'), text_id=ids.get('text_id'), judgment_id=ids.get('judgment_id'))
 
 
+def holdout_material(c):
+    """Cross-module source fingerprints, including whole books already sealed."""
+    from .evolution import holdout_books
+    books = experiments.heldout_books(c) | holdout_books(c)
+    material = {r[0] for r in c.execute("SELECT e.input_text FROM evolution_cases e JOIN evolution_datasets d ON d.id=e.dataset_id WHERE d.source='holdout'")}
+    for row in c.execute('SELECT * FROM premises'):
+        if experiments.book_key(row['source']) not in books:
+            continue
+        p = dict(row)
+        material.update(p.get(k) or '' for k in ('text', 'context', 'beats', 'bible'))
+        material.add(llm.task_message(p))
+        material.update(value for t in c.execute('SELECT content,full_content FROM texts WHERE premise_id=?', (p['id'],)) for value in t)
+    for r in c.execute("SELECT request FROM long_context_runs WHERE json_valid(request) AND COALESCE(json_extract(request,'$.split'),'evaluation')!='training'"):
+        material.add(decoded(r[0]).get('source') or '')
+    material = {str(value).strip() for value in material if value}
+    hashes = {hashlib.sha256(value.encode()).hexdigest() for value in material}
+    # Other channels (public-blind) use canonical JSON hashes for source bodies.
+    hashes |= {hashlib.sha256(models.encode(value).encode()).hexdigest() for value in material}
+    return hashes, material
+
+
+def intersects_holdout(protected, source_digest, *contents):
+    hashes, material = protected
+    if source_digest and source_digest in hashes:
+        return True
+    def strings(value, depth=0):
+        if depth > 12:
+            return
+        if isinstance(value, str):
+            yield value
+            try:
+                nested = json.loads(value)
+            except (ValueError, TypeError):
+                return
+            if isinstance(nested, (dict, list)):
+                yield from strings(nested, depth + 1)
+        elif isinstance(value, (dict, list)):
+            for child in value.values() if isinstance(value, dict) else value:
+                yield from strings(child, depth + 1)
+    for text in strings(list(contents)):
+        if not isinstance(text, str):
+            continue
+        if text.strip() in material:
+            return True
+        # Match embedded/concatenated sealed prose as well as exact source digests.
+        flattened = ''.join(text.split())
+        if any(''.join(part.split()) in flattened for part in material if len(''.join(part.split())) >= 8):
+            return True
+    return False
+
+
 def long_context(c, purpose='training', maximum=20):
     """Use the review owner's persisted contract, including both anonymous sides."""
     tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -32,6 +83,7 @@ def long_context(c, purpose='training', maximum=20):
         return []
     # Even a corrupt/legacy cross-split experiment cannot leak an evaluation source.
     evaluation_sources = {r[0] for r in c.execute("SELECT source_digest FROM long_context_runs WHERE json_valid(request) AND COALESCE(json_extract(request,'$.split'),'evaluation')!='training'")}
+    protected = holdout_material(c) if purpose == 'training' else None
     rows = c.execute('''SELECT s.*,i.participant,i.comparison_id,i.run_a,i.run_b,i.ballot,
         r.request,r.source_digest,r.model_snapshot,p.run_ids,step.response,step.context_snapshot,
         peer.request peer_request,peer.source_digest peer_digest
@@ -49,6 +101,8 @@ def long_context(c, purpose='training', maximum=20):
         if req.get('split', 'evaluation') != purpose or peer.get('split', 'evaluation') != purpose:
             continue
         if purpose == 'training' and row['source_digest'] in evaluation_sources:
+            continue
+        if purpose == 'training' and intersects_holdout(protected, row['source_digest'], req.get('source'), req.get('task'), row['context_snapshot'], row['response']):
             continue
         if not row['source_digest'] or row['source_digest'] != row['peer_digest']:
             continue
@@ -102,8 +156,9 @@ def standard(c, maximum, excluded):
 
 def battles(c, maximum, excluded):
     """Public human/AI requires the public protocol and a frozen development split."""
-    rows = c.execute('''SELECT b.*,p.mode,p.source,p.text task,bc.id case_id,bc.protocol,bc.source_hash,
-        bc.source_ref,bc.hidden_prompt,bc.generator,bc.prompt_version,bc.context_version
+    target = 'bc.target' if 'target' in {r[1] for r in c.execute('PRAGMA table_info(blind_cases)')} else "''"
+    rows = c.execute(f'''SELECT b.*,p.mode,p.source,p.text task,bc.id case_id,bc.protocol,bc.source_hash,
+        bc.source_ref,bc.hidden_prompt,bc.generator,{target} generation_target,bc.prompt_version,bc.context_version
         FROM battles b JOIN premises p ON p.id=b.premise_id
         LEFT JOIN blind_battles bb ON bb.participant_id=b.participant_id AND bb.premise_id=b.premise_id
              AND bb.text_a=b.text_a AND bb.text_b=b.text_b
@@ -129,7 +184,7 @@ def battles(c, maximum, excluded):
                               score, r['participant_id'],
                               dict(experiment_id=r['case_id'] if public else r['batch_id'], split=r['split'], source_ref=source,
                                    source_digest=r['source_hash'] if public else None, variant_id=t['variant_id'],
-                                   model_snapshot=decoded(r['generator']) if public else decoded(t['generation']),
+                                   model_snapshot=decoded(r['generation_target'] or r['generator']) if public else decoded(t['generation']),
                                    strategy_version=r['prompt_version'] if public else None, context_version=r['context_version'] if public else None),
                               premise_id=r['premise_id'], text_id=t['id']))
     return out[:maximum]
@@ -140,4 +195,6 @@ def collect(c, maximum=20):
     excluded = experiments.heldout_books(c) | holdout_books(c)
     groups = [long_context(c, maximum=maximum), battles(c, maximum, excluded), standard(c, maximum, excluded)]
     # Round-robin sources so a busy standard-mode queue cannot starve long feedback.
-    return [group[i] for i in range(max(map(len, groups), default=0)) for group in groups if i < len(group)][:maximum]
+    protected = holdout_material(c)
+    return [group[i] for i in range(max(map(len, groups), default=0)) for group in groups if i < len(group)
+            and not intersects_holdout(protected, group[i]['provenance'].get('source_digest'), group[i]['input_text'], group[i]['target_notes'])][:maximum]

@@ -5,7 +5,7 @@ import threading
 import time
 import uuid
 
-from . import db, generation_control, llm, models, runtime, textutil
+from . import db, evolution, generation_control, llm, models, runtime, textutil
 
 _lock = threading.Lock()
 DIMENSIONS = ('causality', 'motivation', 'foreshadowing', 'timeline', 'prose')
@@ -30,6 +30,19 @@ def save(c, rid, state):
     c.execute('UPDATE evolution_runs SET checkpoint=? WHERE id=?', (models.encode(state), rid))
 
 
+def check_request(rid, stage, messages):
+    """Also invoked by the model slot guard, after waiting for network capacity."""
+    with db.read() as c:
+        latest, state = load(c, rid)
+        evolution.require_live_candidate(c, latest['candidate_id'], state.get('baseline', {}).get('id'))
+        if latest['status'] not in ('queued', 'running'):
+            raise generation_control.Paused('评测已暂停或结束')
+        if stage == 'proposal':
+            from . import evolution_feedback
+            if evolution_feedback.intersects_holdout(evolution_feedback.holdout_material(c), '', models.encode(messages)):
+                raise generation_control.Paused('提议反馈与已冻结留出内容重叠，禁止发送')
+
+
 def call(rid, stage, messages, variant):
     """Reserve before sending, reuse confirmed replies, never replay ambiguous calls."""
     generation_control.guard()
@@ -41,6 +54,7 @@ def call(rid, stage, messages, variant):
     key = 'evolution:' + str(rid)
     with db.write(), db.connect() as c:
         row, state = load(c, rid)
+        evolution.require_live_candidate(c, row['candidate_id'], state.get('baseline', {}).get('id'))
         if row['status'] not in ('queued', 'running'):
             raise ValueError('评测已暂停或结束')
         if state.get('loop'):
@@ -80,7 +94,14 @@ def call(rid, stage, messages, variant):
         if delay:
             time.sleep(delay)
         generation_control.guard()
-        raw = llm.chat(messages, ep=ep, attempts=1, max_tokens=limits['output_tokens'])
+        # Revocation may occur while this call is waiting for its send interval.
+        check_request(rid, stage, messages)
+        previous_guard = getattr(generation_control.local, 'evolution_request', None)
+        generation_control.local.evolution_request = (rid, stage, messages)
+        try:
+            raw = llm.chat(messages, ep=ep, attempts=1, max_tokens=limits['output_tokens'])
+        finally:
+            generation_control.local.evolution_request = previous_guard
     except Exception as exc:
         unknown = getattr(exc, 'uncertain', not isinstance(exc, (llm.LLMError, llm.Blocked, generation_control.Paused, runtime.Busy)))
         with db.write(), db.connect() as c:
@@ -188,7 +209,7 @@ def fail(rid, exc):
     number = logs.event('evolution.worker', error=exc)
     with db.write(), db.connect() as c:
         _, checkpoint = load(c, rid)
-        checkpoint['failure'] = 'uncertain' if isinstance(exc, Uncertain) else 'budget' if isinstance(exc, Budget) else 'paused' if isinstance(exc, generation_control.Paused) else 'failed'
+        checkpoint['failure'] = 'revoked' if isinstance(exc, evolution.Revoked) else 'uncertain' if isinstance(exc, Uncertain) else 'budget' if isinstance(exc, Budget) else 'paused' if isinstance(exc, generation_control.Paused) else 'failed'
         checkpoint['daily_budget_day'] = db.now()[:10] if getattr(exc, 'daily', False) else ''
         checkpoint['next_attempt'] = time.time() + min(3600, 30 * 2 ** min(checkpoint.get('failures', 0), 6))
         checkpoint['failures'] = checkpoint.get('failures', 0) + 1

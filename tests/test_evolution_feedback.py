@@ -103,5 +103,8 @@ class FeedbackContracts(unittest.TestCase):
             self.assertEqual(len(records),1)
             self.assertEqual(records[0]['provenance']['source_kind'],'public_human_ai')
             self.assertEqual(records[0]['human_score'],5)
+            if 'target' in {r[1] for r in c.execute('PRAGMA table_info(blind_cases)')}:
+                c.execute("UPDATE blind_cases SET target=?", (json.dumps({'model':'actual-generation-model'}),))
+                self.assertEqual(feedback.collect(c)[0]['provenance']['model_snapshot']['model'], 'actual-generation-model')
             c.execute("UPDATE blind_cases SET protocol='private-legacy'")
             self.assertEqual(feedback.collect(c), [])

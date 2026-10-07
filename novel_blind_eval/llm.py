@@ -388,6 +388,9 @@ def generation_plan(c, variant_id, premise_ids=None, samples=1, mode="fill", spe
     v = db.row(c.execute("SELECT * FROM variants WHERE id=?", (variant_id,)).fetchone())
     if not v or v["kind"] != "prompt" or v["status"] != "approved" or v.get("internal"):
         raise ValueError("只有已通过的提示词写法才能生成")
+    from . import evolution
+    if evolution.revoked_variant(c, variant_id):
+        raise ValueError('已回滚写法不能生成')
     profile = generation_record(v, {"text": ""})
     profile.pop("premise")
     changed = False

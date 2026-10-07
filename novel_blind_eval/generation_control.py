@@ -55,6 +55,10 @@ def guard(*, confirmed=False):
     from .updater import draining
     if draining.is_set():
         raise Paused("正在更新程序，暂停启动新的模型请求")
+    evolution_request = getattr(local, 'evolution_request', None)
+    if evolution_request:
+        from .evolution_runtime import check_request
+        check_request(*evolution_request)
     if getattr(local, "job_id", None):
         with (db.read() if confirmed else db.connect()) as c:
             check(c)
