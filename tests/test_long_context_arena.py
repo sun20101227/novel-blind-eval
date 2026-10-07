@@ -34,7 +34,7 @@ class LongContextArenaTest(unittest.TestCase):
                 self.assertEqual(len(result['steps']), 2)
                 self.assertEqual({s['strategy'] for s in result['steps']}, {strategy})
                 self.assertTrue(all(len(s['compressed_context']) <= 10000 for s in result['steps']))
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), len(long_context_arena.STRATEGIES) * 2)
 
     def test_failed_turn_keeps_checkpoint_and_retry_resumes_without_replaying(self):
         replies = ['第一轮续写。', RuntimeError('synthetic timeout'), '第二轮续写。']
@@ -53,6 +53,8 @@ class LongContextArenaTest(unittest.TestCase):
         self.assertEqual(len(done['steps']), 2)
         self.assertEqual(chat.call_count, 3)
         self.assertEqual(done['steps'][0]['result']['chars'], len('第一轮续写。'))
+        self.assertIn('compression_ratio', done['steps'][0]['result'])
+        self.assertIn('elapsed_ms', done['steps'][0]['result'])
 
 
 if __name__ == '__main__':

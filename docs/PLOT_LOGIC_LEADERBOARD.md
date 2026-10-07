@@ -15,6 +15,7 @@
 
 管理接口：
 
+- `POST /api/human-ai` 创建公共真人片段 vs AI 的个人盲测；请求只接受可选 `request_key`，正文、来源和隐藏提示由服务端解析并留在审计记录中。
 - `POST /api/admin/plot-logic/runs` 创建一次公共盲测运行并生成候选样本。
 - `GET /api/admin/plot-logic/runs/<id>` 查看去来源化的运行和样本。
 - `POST /api/admin/plot-logic/runs/<id>/samples/<sample_id>/score` 提交四项 0–5 整数评分。

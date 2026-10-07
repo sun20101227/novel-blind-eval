@@ -7,6 +7,7 @@ can be explicitly retried from its durable step checkpoints.
 """
 import hashlib
 import json
+import re
 import time
 
 from . import db, llm, models, textutil
@@ -15,7 +16,7 @@ MAX_SOURCE_CHARS = 20000
 MAX_CONTEXT_CHARS = 8000
 MAX_TURNS = 8
 MAX_OUTPUT_CHARS = 5000
-STRATEGIES = ('tail', 'rolling_summary', 'hierarchical')
+STRATEGIES = ('tail', 'rolling_summary', 'hierarchical', 'character_memory', 'event_memory', 'retrieval')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS long_context_runs(
@@ -75,25 +76,61 @@ def _tail(text, limit):
     return textutil.tail_chars(text, limit)
 
 
-def _compress(history, strategy, limit):
+def _paragraphs(history):
+    return [part.strip() for part in re.split(r'\n\s*\n+', history) if part.strip()]
+
+
+def _keywords(text):
+    return set(re.findall(r'[\u4e00-\u9fff]{2,8}|[A-Za-z]{2,}', text or ''))
+
+
+def _memory(history, limit, markers):
+    parts = _paragraphs(history)
+    selected = [part for part in parts if any(marker in part for marker in markers)]
+    return _tail('\n\n'.join(selected[-8:] or parts[-4:]), limit)
+
+
+def _compress(history, strategy, limit, task=''):
     if strategy == 'tail':
         return _tail(history, limit)
     if strategy == 'hierarchical':
-        parts = history.split('\n\n')
+        parts = _paragraphs(history)
         head = parts[:2]
         tail = parts[-4:]
         return _tail('\n\n'.join(head + (["……（中间内容已压缩）"] if len(parts) > 6 else []) + tail), limit)
+    if strategy == 'character_memory':
+        return _tail('【人物记忆】\n' + _memory(history, limit, ('“', '”', '说', '问', '她', '他', '我')), limit)
+    if strategy == 'event_memory':
+        return _tail('【事件记忆】\n' + _memory(history, limit, ('发现', '决定', '走', '拿', '回', '打开', '发生', '因此')), limit)
+    if strategy == 'retrieval':
+        query = _keywords(task)
+        parts = _paragraphs(history)
+        ranked = sorted(enumerate(parts), key=lambda item: (len(query & _keywords(item[1])), item[0]), reverse=True)
+        picked = [part for _, part in ranked[:8]]
+        return _tail('【检索上下文】\n' + '\n\n'.join(picked), limit)
     # The rolling summary is deliberately deterministic and does not call a
     # second model: it records what was retained and avoids hidden token use.
     return _tail('【滚动上下文】\n' + history, limit)
 
 
-def _score(source, response, prior):
+def _score(source, response, prior, context, compressed, elapsed_ms, usage):
     """Transparent research metrics, never a public ranking score."""
     response = response or ''
-    return dict(chars=_chars(response), source_chars=_chars(source),
+    prior_words = _keywords(prior or source)
+    response_words = _keywords(response)
+    contradiction_pairs = (('活着', '死了'), ('打开', '关闭'), ('回来', '离开'), ('有', '没有'))
+    contradiction_markers = sum(int(a in response and b in response) for a, b in contradiction_pairs)
+    return dict(chars=_chars(response), source_chars=_chars(source), context_chars=_chars(context),
+                compressed_chars=_chars(compressed), compression_ratio=round(_chars(compressed) / max(1, _chars(context)), 4),
                 repeated_80=any(response[i:i + 80] in source for i in range(0, max(0, len(response) - 80), 80)),
-                continuity_hint=bool(prior and any(word in response for word in ('因为', '于是', '仍然', '却'))))
+                continuity_hint=bool(prior and any(word in response for word in ('因为', '于是', '仍然', '却'))),
+                character_consistency_hints=len(prior_words & response_words),
+                foreshadowing_recall_hints=len(_keywords(source) & response_words),
+                contradiction_markers=contradiction_markers,
+                elapsed_ms=round(elapsed_ms, 2),
+                input_tokens=int(usage.get('prompt_tokens') or usage.get('input_tokens') or 0),
+                output_tokens=int(usage.get('completion_tokens') or usage.get('output_tokens') or 0),
+                total_tokens=int(usage.get('total_tokens') or 0))
 
 
 def create(c, data):
@@ -124,14 +161,17 @@ def _run(run_id):
                 response = done['response']
                 history += '\n\n' + response
                 continue
-            context = _compress(history, req['strategy'], req['context_limit'])
+            context = _compress(history, req['strategy'], req['context_limit'], req['task'])
             prompt = f"【上下文快照】\n{context}\n\n【任务】\n{req['task']}\n这是第 {turn + 1}/{req['turns']} 轮，只输出正文。"
+            started = time.monotonic()
             result = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=req['output_limit'], attempts=1)
+            elapsed_ms = (time.monotonic() - started) * 1000
             result = textutil.clean(result)
             if not result or _chars(result) > req['output_limit']:
                 raise ValueError('模型返回正文为空或超过评测上限')
             meta = getattr(llm._usage, 'last_result', {})
-            metrics = _score(req['source'], result, history)
+            metrics = _score(req['source'], result, history, history, context, elapsed_ms,
+                             getattr(llm._usage, 'last_result', {}) or {})
             with db.write(), db.connect() as c:
                 c.execute("INSERT INTO long_context_steps(run_id,turn,strategy,context_snapshot,compressed_context,prompt,response,result,status,model_meta,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                           (run_id, turn, req['strategy'], history, context, prompt, result, json.dumps(metrics, ensure_ascii=False), 'succeeded', json.dumps(meta, ensure_ascii=False), db.now()))

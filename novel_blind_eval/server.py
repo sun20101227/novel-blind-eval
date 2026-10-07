@@ -971,53 +971,18 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 擂台
     def api_human_ai(self, c, parts, q):
-        """Create one private, on-demand battle from a reader's own novel fragment."""
+        """Create a private human-vs-AI battle from a server-selected public fragment."""
         pid = self.participant(c)
         b = self.body()
-        need(isinstance(b.get("content"), str), "请提供小说片段文本")
-        source = b["content"].strip()
-        need(source, "请先粘贴一段小说片段")
-        need(200 <= textutil.nchars(source) <= llm.human_ai_max_chars(),
-             f"请提供 200–{llm.human_ai_max_chars()} 字的小说片段")
+        need(isinstance(b, dict) and set(b) <= {"request_key"}, "盲测协议不接受用户文本或来源字段")
         need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
         need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
-        ep = llm.endpoint()
-
-        def generate():
-            try:
-                prompt, full, target = llm.generate_human_ai(source, ep=ep)
-            except llm.Blocked as e:
-                raise ApiError(422, str(e) or "模型没有返回可展示的正文，请重试") from None
-            except llm.LLMError as e:
-                raise ApiError(502, str(e)) from None
-
-            with db.write(), db.connect() as target_db:
-                human_vid = db.human_variant_id(target_db)
-                ai_vid = db.human_ai_variant_id(target_db)
-                premise_id = target_db.execute(
-                    "INSERT INTO premises(text,genre,mode,source,target_chars,active,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (prompt, "", "human_ai", "", target, 0, db.now())).lastrowid
-                human_id = target_db.execute(
-                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,chars,created_at) VALUES(?,?,?,?,?,?,?)",
-                    (premise_id, human_vid, source, source, "人工仿写模式：读者提供", textutil.nchars(source), db.now())).lastrowid
-                ai_id = target_db.execute(
-                    "INSERT INTO texts(premise_id,variant_id,content,full_content,source_note,model,chars,short,generation,created_at) "
-                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    (premise_id, ai_vid, full, full, "人工仿写模式：模型根据情境提示生成",
-                     ep.get("model", ""), textutil.nchars(full), 0,
-                     json.dumps({"mode": "human_ai", "prompt": prompt, "preset": llm.HUMAN_AI_PRESET,
-                                 "target_chars": target}, ensure_ascii=False), db.now())).lastrowid
-                x, y = (human_id, ai_id) if random.random() < 0.5 else (ai_id, human_id)
-                db.issue(target_db, pid, "battle", x, y)
-                played = target_db.execute("SELECT COUNT(*) n FROM battles WHERE participant_id=?", (pid,)).fetchone()["n"]
-                content = {r["id"]: r["content"] for r in target_db.execute(
-                    "SELECT id,content FROM texts WHERE id IN (?,?)", (x, y))}
-            return {"mode": "human_ai", "prompt": prompt,
-                    "battle": {"premise_id": premise_id, "intro": prompt, "continuation": False,
-                               "a": {"id": x, "content": content[x]}, "b": {"id": y, "content": content[y]}},
-                    "played": played}
-
-        return Deferred(generate)
+        from . import blind_protocol
+        generator = blind_protocol.snapshot(llm.endpoint())
+        key = str(b.get("request_key") or uuid.uuid4().hex)
+        need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
+        case = blind_protocol.choose(c, pid, key, generator)
+        return Deferred(lambda: blind_protocol.human_battle(case["id"], pid, generator))
 
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
