@@ -6,7 +6,7 @@ const script=fs.readFileSync(require('node:path').join(__dirname,'../static/sett
 function harness(){
   const nodes=new Map(), calls=[];let click, resolve;
   const $=s=>{if(!nodes.has(s))nodes.set(s,{dataset:{},textContent:'',hidden:false});return nodes.get(s);};
-  const context={$,document:{addEventListener:(event,fn)=>{click=fn;}},Date,current:{storage:{backend:'drive',ready:false}},
+  const context={$,signal:new AbortController().signal,document:{addEventListener:(event,fn)=>{click=fn;}},Date,current:{storage:{backend:'drive',ready:false}},
     adminApi:(path,options)=>{calls.push({path,options});return new Promise(r=>{resolve=r;});},load:async()=>{assert.fail('cancel must not refill edited forms');},toast:message=>{assert.fail(message);}};
   vm.createContext(context);
   vm.runInContext(script.slice(script.indexOf('function renderStorage('),script.indexOf('async function load(){')),context);

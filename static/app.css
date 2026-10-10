@@ -75,6 +75,10 @@ th{font-size:.8rem; color:var(--muted); font-weight:600}
 .num{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
 .scroll{overflow-x:auto}
 .admin-user-actions{min-width:12rem}.admin-user-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.admin-user-actions .ghost{white-space:nowrap}
+.account-filters{display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px}
+#usersCard{scroll-margin-top:5rem}#users table{min-width:44rem}#users td{max-width:20rem;overflow-wrap:anywhere}
+#users td:nth-child(3){white-space:nowrap}
+@media(max-width:700px){.account-filters{grid-template-columns:1fr}}
 .pill{display:inline-block; font-size:.75rem; border-radius:999px; padding:0 .55rem; border:1px solid var(--rule); color:var(--muted)}
 .pill.human{border-color:var(--good); color:var(--good)}
 .pill.pending{border-color:var(--tie); color:var(--tie)}
