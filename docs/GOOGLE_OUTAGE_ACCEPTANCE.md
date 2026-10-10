@@ -54,3 +54,15 @@ node tools/review_google_outage_ui.cjs
 Python 的 3 秒持锁探针是本次有界可用性验收标准，要求锁未释放时就返回受控失败；不把测试主动释放锁后的成功当作通过。故障注入位于 `urllib.request.urlopen`，真实执行 token 刷新、错误分类和 Store.attach；Socket guard 阻止非 loopback 网络，未调用生产或真实模型。
 
 测试没有 `expectedFailure`、跳过或修改断言来掩盖现状；目前故意为红，须与修复一起验收。待后端/UI 固定 SHA 到达后，在本分支组合原样补丁复跑，并追加结论；不改实现、不推 main、不改版本/标签/Release。
+
+## 真实 HTTP 浏览器组合基线补充
+
+`tools/review_google_outage_live.cjs` 启动测试模块的 `--browser-fixture` 模式。浏览器使用临时账号，通过真实登录页面和服务端接口访问；页面/API 不做 route mock，只有 Drive 传输是合成的。STDIN 控制临时身份锁和故障状态，不增加应用路由。恢复按钮走真实 CSRF、身份鉴权、Store 和 recovery，关停时关闭本机服务并清理临时凭据卷。
+
+```text
+node tools/review_google_outage_live.cjs
+```
+
+除了上述 `NODE_PATH`，还需把 `PYTHON` 设为可用 Python 可执行文件（默认 `python`）。夹具的 `PUBLIC_URL` 指向其随机本机端口，以保留真实 Origin 检查。
+
+基线 4 场景：1 通过、3 失败。匿名根页 JSON；主 admin 登录、读救援状态、暂停与重连均成功，但重新注入故障后返回根页为 503 JSON；身份锁忙时无法在 5 秒内出现可重试界面；读者访问设置页时保持拒绝管理面板和管理导航。输出在 `outputs/google-outage-live/`，脱敏结果见 `docs/evidence/google-outage-live-main32adf0a.json`。三个失败与前述基线一致，未发现需要扩大权限的理由。修复后组合验收还必须走完“锁解除 → 点击重试 → 显示真实管理面板 → 点击恢复”的剩余链路。

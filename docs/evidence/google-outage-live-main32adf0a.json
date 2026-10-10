@@ -1,0 +1,26 @@
+{
+  "results": [
+    {
+      "mode": "guest-root",
+      "passed": false,
+      "error": "TimeoutError: locator.waitFor: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#authForm') to be visible\u001b[22m\n",
+      "pageErrors": []
+    },
+    {
+      "mode": "admin-offline-recovery",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n503 !== 200\n",
+      "pageErrors": []
+    },
+    {
+      "mode": "identity-busy-retry",
+      "passed": false,
+      "error": "TimeoutError: page.waitForFunction: Timeout 5000ms exceeded.",
+      "pageErrors": []
+    },
+    {
+      "mode": "reader-restricted",
+      "passed": true
+    }
+  ]
+}

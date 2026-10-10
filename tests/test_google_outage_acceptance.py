@@ -382,8 +382,55 @@ def restart_probe():
             http.shutdown(); http.server_close()
 
 
+def browser_fixture():
+    """Stdin-only control plane for a browser hitting the real HTTP handler."""
+    suite = GoogleOutageAcceptance()
+    release, entered = threading.Event(), threading.Event()
+    holder = None
+    try:
+        suite.setUp()
+        origin = patch.object(config, 'PUBLIC_URL', f'http://127.0.0.1:{suite.http.server_port}')
+        origin.start(); suite.addCleanup(origin.stop)
+        suite.outage('network')
+        # Reconnect uses the same synthetic confirmed remote, with real Store
+        # recovery and account/session validation. It cannot call Google.
+        with patch.object(drive, 'Client', side_effect=lambda: test_cloud.FakeDrive(suite.fx.remote)):
+            print(json.dumps(dict(port=suite.http.server_port)), flush=True)
+            for line in sys.stdin:
+                command = json.loads(line)['command']
+                if command == 'stop':
+                    break
+                if command == 'hold_identity':
+                    release.clear(); entered.clear()
+                    def hold():
+                        with accounts._lock:
+                            entered.set(); release.wait(60)
+                    holder = threading.Thread(target=hold, daemon=True)
+                    holder.start()
+                    if not entered.wait(3):
+                        raise RuntimeError('Identity lock fixture did not start')
+                elif command == 'release_identity':
+                    release.set()
+                    if holder:
+                        holder.join(3)
+                elif command == 'offline':
+                    suite.fx.store.error = '无法连接 Google，稍后在网页重试'
+                    suite.fx.store.read_available = False
+                    suite.fx.store.recovery.failure(drive.DriveError('synthetic outage', category='network', retryable=True))
+                else:
+                    raise ValueError('Unknown fixture command')
+                print(json.dumps(dict(ok=True, command=command)), flush=True)
+    finally:
+        release.set()
+        if holder:
+            holder.join(3)
+        suite.doCleanups()
+
+
 if __name__ == '__main__':
     if '--restart-probe' in sys.argv:
         restart_probe()
+    elif '--browser-fixture' in sys.argv:
+        browser_fixture()
     else:
         unittest.main()
