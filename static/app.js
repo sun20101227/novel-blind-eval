@@ -103,7 +103,8 @@ async function requestApi(path, opts = {}){
   // endpoints establish or verify the session themselves; waiting for the
   // initial /api/auth/me would make login depend on a slow Drive/account read.
   const authBootstrap=['/api/auth/login','/api/auth/register','/api/auth/verify','/api/auth/forgot','/api/auth/resend'].includes(path);
-  if(!read&&!authBootstrap&&!sessionConfirmed)await refreshSession();
+  const maintenanceToken=/^\/api\/admin\/system(?:\/|$)/.test(path)&&typeof opts.headers?.['X-Admin-Token']==='string'&&opts.headers['X-Admin-Token'].trim();
+  if(!read&&!authBootstrap&&!maintenanceToken&&!sessionConfirmed)await refreshSession();
   checkActive(opts.signal);
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
@@ -219,6 +220,7 @@ function header(current){
     experiments:'<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3M7.5 15h9"/>',
     automation:'<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
     settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="15" cy="17" r="3"/>',
+    accounts:'<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M17 15a5 5 0 0 1 4 4v2"/>',
     operations:'<path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9.5 4.3 4.3 0 0 0 7 18Z"/>',
     update:'<circle cx="12" cy="12" r="9"/><path d="M12 16V8M8.5 11.5 12 8l3.5 3.5"/>',
     about:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v1"/>',
@@ -227,7 +229,7 @@ function header(current){
   };
   // 每个入口一个独立图标：侧栏收起后只剩图标，重复的图标就分不清了
   const readerLinks = [["/", "擂台对战", "arena"], ["/long-arena", "长篇盲评", "experiments"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/uploads", "我的上传", "uploads", "user"]];
-  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/long-context", "长上下文评测", "experiments"], ["/automation", "文本学习", "automation"], ["/settings", "系统设置", "settings"]];
+  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/long-context", "长上下文评测", "experiments"], ["/automation", "文本学习", "automation"], ["/account#usersCard", "账户管理", "accounts"], ["/settings", "系统设置", "settings"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const link = ([h,l,i,gate]) => `<a href="${h}" aria-label="${l}" ${gate?`data-${gate}-link hidden`:''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`;
   const el = document.createElement("header"); el.className = "top";
@@ -276,7 +278,19 @@ function header(current){
     $('#accountNav').innerHTML = user ? `<a class="account-link" href="/account" aria-label="${caption}（${esc(name)}）" ${current==='/account'?'aria-current="page"':''}><span class="avatar" aria-hidden="true">${esc(pending ? "?" : ([...name][0] || "?").toUpperCase())}</span><span class="account-text"><span class="account-name">${esc(name)}</span><span class="account-caption">${caption}</span></span></a><button class="account-logout" id="logoutBtn" aria-label="退出登录">${icon("logout")}<span>退出</span></button>` : `<a class="account-link" href="/login" aria-label="登录 / 注册">${icon("login")}<span class="account-text">登录 / 注册</span></a>`;
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
   };
-  sessionReady.then(updateHeaderSession).catch(()=>{});
+  function sessionFailed(){
+    updateHeaderSession();
+    const notice=document.createElement('div');notice.className='meta';notice.id='sessionRetryNotice';
+    notice.innerHTML='<p>账户状态暂时无法读取，现有登录状态保留。</p><button class="ghost" type="button">重试账户状态</button><p><a href="/settings">管理员维护</a></p>';
+    $('#accountNav').append(notice);
+    notice.querySelector('button').onclick=async e=>{
+      // A failed page may need both identity and its protected data reloaded.
+      // Let its scoped controller handle one retry before falling back to the shell.
+      if(!document.dispatchEvent(new Event('nbe:retry-session',{cancelable:true})))return;
+      e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}
+    };
+  }
+  sessionReady.then(updateHeaderSession).catch(sessionFailed);
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
     if(c.storage_backend === 'local' && user?.role === 'admin'){
       $('#localNav').hidden = false;
@@ -335,9 +349,12 @@ const App = (()=>{
     if(templates.has(key))return templates.get(key);
     const {response,data:html}=await fetchDecoded(key,{credentials:'same-origin',signal,headers:{'X-Page-Navigation':'1'}},r=>r.text());
     if(!response.ok)throw new Error(response.status===401?'登录已过期，请重新登录':`页面加载失败（HTTP ${response.status}）`);
+    if(!/^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error('页面返回格式异常，当前页面已保留。请重试或进入登录 / 系统设置检查服务状态。');
     const doc=new DOMParser().parseFromString(html,'text/html');
+    if(!doc.querySelector('main'))throw new Error('页面内容不完整，当前页面已保留，请稍后重试。');
     if(new URL(response.url).pathname==='/login'){const error=new Error('请重新登录');error.login=true;throw error;}
     const nextRevision=doc.querySelector('meta[name="app-revision"]')?.content || '';
+    if(revision&&!nextRevision)throw new Error('页面缺少版本信息，当前页面已保留，请稍后重试。');
     if(nextRevision!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
     const value={doc,url:new URL(response.headers.get('X-Page-Target') || response.url,location.href)};
     if(templates.size>=12)templates.delete(templates.keys().next().value);

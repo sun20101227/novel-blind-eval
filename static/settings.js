@@ -176,7 +176,7 @@ function renderStorage(s){
 
 async function load(){
   current = await adminApi("/api/admin/system");
-  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;
+  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;$('#settingsRecovery').hidden=true;
   const s=current.storage;
   renderStorage(s);
   $(".connection-details").open=!s.ready;
@@ -228,7 +228,8 @@ document.addEventListener("click",async e=>{
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}
   b.disabled=true;
   try{
-    if(b.id==="loginBtn"){token=$("#adminToken").value.trim();await load();sessionStorage.setItem("novel-blind-eval_admin",token);$("#adminToken").value="";}
+    if(b.id==="loginBtn"){token=$("#adminToken").value.trim();await loadAuthorizedSettings(true);sessionStorage.setItem("novel-blind-eval_admin",token);$("#adminToken").value="";}
+    else if(b.id==='settingsRetry')await loadAuthorizedSettings(true);
     else if(b.id==="refresh")await load();
     else if(b.id==="authorize"){
       const r=await adminApi("/api/admin/system/oauth/start",{method:"POST",body:{client_id:$("#googleClientId").value,client_secret:$("#googleClientSecret").value}});
@@ -272,8 +273,8 @@ document.addEventListener("click",async e=>{
       const value=$("#newAdminToken").value;
       await adminApi("/api/admin/system/credentials",{method:"PUT",body:{admin_token:value}});token=value;sessionStorage.setItem("novel-blind-eval_admin",value);$("#newAdminToken").value="";toast("管理口令已更换");
     }
-  }catch(err){toast(err.message,7000);if(/管理口令/.test(err.message)){$("#login").hidden=false;$("#panel").hidden=true;}}
-  finally{b.disabled=false;}
+  }catch(err){if(!signal?.aborted&&err.name!=='AbortError'){toast(err.message,7000);if(['loginBtn','refresh','settingsRetry'].includes(b.id))settingsFailed(err);else if(/管理口令/.test(err.message)){$("#login").hidden=false;$("#panel").hidden=true;}}}
+  finally{if(!signal?.aborted)b.disabled=false;}
 });
 $("#adminToken").addEventListener("keydown",e=>{if(e.key==="Enter")$("#loginBtn").click();});
 const sync=document.createElement('p');sync.className='meta';sync.setAttribute('role','status');$('#storageStatus').after(sync);
@@ -285,6 +286,29 @@ poll(async()=>{
   renderStorage(next.storage);if(current)current.updates=next.updates;renderUpdates(next.updates);
 },{interval:20000,maxDelay:120000,paused:()=>!current||(!token&&sessionState.user?.role!=='admin')||$('#panel').hidden,
   onState:s=>{pollStatus(sync,s);if(storageChanged)sync.textContent+=' · 云盘状态已变化，当前输入已保留；完成编辑后刷新页面以重新载入设置。';}});
-sessionReady.then(async()=>{try{await load();}catch(err){$('#settingsLoading').hidden=true;if(err.status===401||err.status===403){$('#login').hidden=false;$('#panel').hidden=true;}else{$('#settingsLoading').hidden=false;$('#settingsLoading').textContent=err.message;}}});
+function settingsFailed(err){
+  if(signal?.aborted||err.name==='AbortError')return;
+  $('#settingsLoading').hidden=false;
+  $('#settingsLoading').textContent=err.status===401||err.status===403?'请使用管理员账户登录，或输入服务器管理口令。':'设置暂时无法加载，请检查连接后重试。已有登录状态和输入已保留。';
+  $('#settingsRecovery').hidden=false;$('#login').hidden=false;
+  if(!current||err.status===401||err.status===403)$('#panel').hidden=true;
+}
+async function loadAuthorizedSettings(refresh=false){
+  // Unknown cookie identity must not open a management panel. An explicitly
+  // supplied host token instead authenticates at the protected recovery API.
+  $('#settingsLoading').hidden=false;
+  $('#settingsLoading').textContent=token?'正在读取管理员设置…':'正在验证管理员会话…';
+  if(!token){
+    const {user}=await (refresh?refreshSession():sessionReady);
+    if(signal?.aborted)return;
+    if(user?.role!=='admin')throw Object.assign(new Error('需要管理员账号'),{status:user?403:401});
+  }
+  return load();
+}
+on(document,'nbe:retry-session',event=>{
+  if($('#settingsRecovery').hidden)return;
+  event.preventDefault();$('#settingsRetry').click();
+});
+loadAuthorizedSettings().catch(settingsFailed);
 
 });

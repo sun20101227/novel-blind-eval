@@ -7,7 +7,9 @@
 </head>
 <body><main class="wrap settings-page">
 <div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>系统设置</h1><p class="lead">整理好工具，把注意力留给故事。</p></div><button class="ghost" id="logout" hidden>退出管理</button></div>
-<p id="settingsLoading" role="status">正在验证管理员会话…</p><section id="login" class="card login-card" hidden><span class="login-mark" aria-hidden="true">✦</span><h2>回到你的工作空间</h2><p class="lead">输入管理口令，管理云盘、模型与项目更新。</p>
+<p id="settingsLoading" role="status">正在验证管理员会话…</p>
+<div id="settingsRecovery" class="note warn" hidden><p>账户或云盘连接异常时，仍可尝试服务器管理口令。操作结果以服务器确认为准。</p><div class="actions"><button type="button" class="ghost" id="settingsRetry">重试账户状态与设置</button><a href="/login?next=/settings">账户登录 / 找回密码</a></div></div>
+<section id="login" class="card login-card" hidden><span class="login-mark" aria-hidden="true">✦</span><h2>回到你的工作空间</h2><p class="lead">输入服务器管理口令，管理云盘、模型与项目更新。</p><p class="meta"><a href="/login?next=/settings">使用管理员账户登录</a></p>
 <label class="f"><span>管理口令</span><input type="password" id="adminToken" autocomplete="current-password" placeholder="输入你的管理口令"></label>
 <button class="solid" id="loginBtn">进入设置</button>
 </section>
