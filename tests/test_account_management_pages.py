@@ -8,8 +8,8 @@ import test_account_management_complete as fixtures
 class PageChecks:
     def setUp(self):
         self.fx = self.fixture('runTest')
-        self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)
+        self.fx.setUp()
 
     def request(self, path, client=None, extra=None):
         connection = http.client.HTTPConnection(self.fx.base.removeprefix('http://'), timeout=4)

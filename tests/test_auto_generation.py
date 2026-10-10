@@ -52,11 +52,12 @@ class Windows(unittest.TestCase):
 class Supply(unittest.TestCase):
     setUpCloud = test_cloud.CloudTest.setUp
     tearDownCloud = test_cloud.CloudTest.tearDown
+    tearDown = test_cloud.CloudTest.tearDown
     attach = test_cloud.CloudTest.attach
 
     def setUp(self):
-        self.setUpCloud(); self.attach()
-        self.discovery=patch.object(models,'start_discovery'); self.discovery.start()
+        self.setUpCloud(); self.addCleanup(control.context); self.attach()
+        self.discovery=patch.object(models,'start_discovery'); self.discovery.start(); self.addCleanup(self.discovery.stop)
         self.group=models.save_group(dict(name='synthetic',api_key='fake-test'))['id']
         with patch.object(transport,'discover',return_value=['synthetic']):models.discover(self.group)
         with db.connect() as c:
@@ -65,11 +66,8 @@ class Supply(unittest.TestCase):
             self.snap=models.select_snapshot(c,profile['id'])
             self.vid=c.execute("INSERT INTO variants(kind,name,status,pre_steps,post_steps,model_snapshot) VALUES('prompt','test','approved','[\"prepare\"]','[\"revise {draft}\"]',?)",(models.encode(self.snap),)).lastrowid
             self.pid=c.execute("INSERT INTO premises(text) VALUES('new story')").lastrowid
-        self.length=patch.object(config,'CHAPTER_CHARS',100);self.length.start()
-        self.concurrency=patch.object(config,'LLM_CONCURRENCY',1);self.concurrency.start()
-
-    def tearDown(self):
-        control.context();self.concurrency.stop();self.length.stop();self.discovery.stop();self.tearDownCloud()
+        self.length=patch.object(config,'CHAPTER_CHARS',100);self.length.start();self.addCleanup(self.length.stop)
+        self.concurrency=patch.object(config,'LLM_CONCURRENCY',1);self.concurrency.start();self.addCleanup(self.concurrency.stop)
 
     def wait(self,jid):
         end=time.monotonic()+6
