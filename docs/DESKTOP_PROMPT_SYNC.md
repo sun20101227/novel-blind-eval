@@ -34,9 +34,11 @@ revision 相同返回 unchanged:true、items:[]，客户端保留缓存；不同
 ## 验证记录
 
 - 新增 `test_client_prompt_sync.py` 本地/模拟 Drive 21/21（84.044秒）。真实 HTTP 覆盖 PKCE错误/重放、待批准/slow_down/拒绝/过期、并发一次性兑换、CSRF/Origin、本人授权隔离、真实禁用/重新启用/管理员重置/网站退出失效、令牌期限、管理员角色不扩权、私有口令、大小上限、中文/引号/换行的原始UTF8哈希、无变化/替换/回滚/停用、读取时撤销和Drive故障。
-- 原网站登录、账号页、HTTP早拒绝19/19（51.493秒）；原登录/个人密钥前端13/13。后续故障脱敏与个人密钥兼容专项记录见交付说明。
+- 原网站登录、账号页、HTTP早拒绝19/19（51.493秒）；原登录/个人密钥前端13/13。最后补充的Drive故障脱敏和旧个人密钥拒绝/轮换/撤销/保存失败专项3/3（10.064秒），其中Drive故障用例重复验证最终异常边界。
 - 临时 loopback 服务器的真实浏览器验证：匿名提示、原登录页跳回、明确勾选填码、一次性令牌兑换及 `/me`、授权列表、网页撤销；控制台0错误/警告。页面只用已有app.css/侧栏/卡片/按钮；未改原登录流程。截图存于工作区 `outputs/client-sync-browser/authorized.png`。
-- 两端真实 HttpClient 联调在固定提交后执行，结果另行补充；以上单端测试不代表已完成跨项目联调。没有生产部署、真实Google/模型调用或真实账号操作。
+- 服务器应用固定提交 `a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1`。客户端负责人以真实.NET HttpClient调用该提交启动的loopback服务器，19项跨项目检查全部通过：[原始报告](evidence/client-prompt-contract-a9d1f11.json)。报告SHA256 `07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6`。覆盖网站真实登录/CSRF批准/PKCE、me、首快照、unchanged、新版本替换、回滚旧id/content/hash、停用空快照、管理端点拒绝、客户端退出隐藏缓存与服务器撤销。
+- 在客户端隔离副本运行：`dotnet run --project tools/CloudVerification -- contract "C:/Users/ronfu/.codex/worktrees/account-management-complete/novel xunlian" a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1`。驱动仅将固定正式origin转送loopback，无mock响应、不跟随重定向。联调时只修正驱动使用显式Content-Length和允许回滚updated_at前进；没有改变两端应用契约或服务器代码。
+- 没有生产部署、真实Google/模型调用或真实账号操作；非全仓发布门禁。原fanqie项目未被服务器任务修改。
 
 ## 真实 loopback 联调启动器
 
