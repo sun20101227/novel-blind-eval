@@ -236,6 +236,53 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def page(self, name, path, query):
+        """Serve a static shell after authentication, without business reads."""
+        self.require_password_change(path)
+        if name.endswith('.html') and name not in ('login.html', 'about.html'):
+            if not self._user:
+                return self.redirect('/login?next=' + quote(path + ('?' + query if query else ''), safe=''))
+            if name in ('human-ai-inventory.html', 'admin.html', 'workspace.html', 'jobs.html', 'library.html',
+                        'update.html', 'settings.html', 'integrations.html', 'operations.html', 'experiments.html',
+                        'automation.html', 'model-evolution.html', 'long-context.html'):
+                need(self.is_admin(), '只有管理员能打开此页面', 403)
+        target = None
+        if config.STORAGE_BACKEND == 'drive' and name in ('update.html', 'operations.html'):
+            target = '/settings#' + ('updates' if name == 'update.html' else 'files')
+        elif name == 'integrations.html':
+            target = '/settings#mail'
+        if target:
+            if self.headers.get('X-Page-Navigation') == '1':
+                self._page_target = target
+                return self.static('settings.html')
+            return self.redirect(target)
+        return self.static(name)
+
+    def account_unavailable_page(self, message):
+        """Keep a repair entry without granting access to a protected shell."""
+        if self._collect_response:
+            self._pending_response = lambda: self.account_unavailable_page(message)
+            return
+        url = urlparse(self.path)
+        retry_path = '/' + url.path.lstrip('/') + ('?' + url.query if url.query else '')
+        data = version_static_assets((
+            '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>账户服务暂不可用 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css">'
+            '</head><body><main><section class="card"><h1>暂时无法验证账户</h1>'
+            '<p role="alert">' + html.escape(message) + '</p><p>登录 Cookie 已保留。请稍后重试；'
+            '管理员也可打开系统设置，使用安装管理口令进行救援。</p>'
+            '<p><a href="' + html.escape(retry_path, quote=True) + '">重新验证</a> · '
+            '<a href="/login">打开登录页</a> · <a href="/settings">打开系统设置</a></p>'
+            '</section></main></body></html>').encode())
+        self.send_response(503)
+        for name, value in [('Content-Type', 'text/html; charset=utf-8'), ('Content-Length', str(len(data))),
+                            ('Cache-Control', 'no-store'), ('Retry-After', '1'),
+                            ('X-Content-Type-Options', 'nosniff'), ('X-Frame-Options', 'DENY')]:
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
+
     def participant(self, c):
         need(self._user, "请先登录并验证邮箱", 401)
         return self._user["participant_id"]
@@ -463,11 +510,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.static(name)
                 if path == "/api/config":
                     return self.send_json(self.api_config(None, [], {}))
-                if path in ('/account', '/static/account.html') and config.STORAGE_BACKEND == 'drive' and accounts.ready():
-                    self._user = accounts.session(self.read_session_token())
-                    if not self._user:
-                        return self.redirect('/login?next=/account')
-                    return self.static('account.html')
+                if name.endswith('.html') and config.STORAGE_BACKEND == 'drive':
+                    # Host identities are authoritative even when Google is
+                    # unreachable, reconnecting, or has an uncertain write.
+                    try:
+                        self._user = accounts.session(self.read_session_token())
+                    except auth.AuthError as exc:
+                        if exc.status != 503:
+                            raise
+                        return self.account_unavailable_page(str(exc))
+                    if not self._user and maintenance.session(self.read_session_token()):
+                        return self.redirect('/settings')
+                    return self.page(name, path, url.query)
             if method != "GET":
                 self.validate_write(method, path)
                 self.read_body(path)
@@ -571,23 +625,7 @@ class Handler(BaseHTTPRequestHandler):
                 if method == "GET" and (path in PAGES or path.startswith("/static/")):
                     # Protect direct /static/foo.html access too; scripts/styles stay public.
                     name = PAGES.get(path) or path[len("/static/"):]
-                    if name.endswith(".html") and name not in ("login.html", "about.html"):
-                        if not self._user:
-                            return self.redirect("/login?next=" + quote(path + ("?" + url.query if url.query else ""), safe=""))
-                        if name in ("human-ai-inventory.html", "admin.html", "workspace.html", "jobs.html", "library.html", "update.html", "settings.html", "integrations.html", "operations.html", "experiments.html", "automation.html", "model-evolution.html", "long-context.html"):
-                            need(self.is_admin(), "只有管理员能打开此页面", 403)
-                    if config.STORAGE_BACKEND == "drive" and name in ("update.html", "operations.html"):
-                        target = "/settings#" + ("updates" if name == "update.html" else "files")
-                        if self.headers.get('X-Page-Navigation') == '1':
-                            self._page_target = target
-                            return self.static('settings.html')
-                        return self.redirect(target)
-                    if name == 'integrations.html':
-                        if self.headers.get('X-Page-Navigation') == '1':
-                            self._page_target = '/settings#mail'
-                            return self.static('settings.html')
-                        return self.redirect('/settings#mail')
-                    return self.static(name)
+                    return self.page(name, path, url.query)
                 if method == "GET" and path == "/api/admin/settings/drive/callback":
                     need(self.is_admin(), "需要管理员账号", 403 if self._user else 401)
                     try:
@@ -854,7 +892,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 # Login loads this endpoint too. Resolve model status against
                 # the confirmed snapshot without acquiring the Drive writer.
-                with db.read():
+                with cloud.store.read(timeout=0):
                     models_ready = llm.enabled()
             except cloud.Unavailable:
                 models_ready = False
@@ -1899,7 +1937,7 @@ def _auto_backup():
             pass  # 云盘状态通过系统页面显示，不向日志写入业务内容。
 
 
-def serve():
+def serve(*, bootstrap=None):
     logs.setup()
     if config.STORAGE_BACKEND == "local":
         db.init()
@@ -1911,7 +1949,8 @@ def serve():
     print(f"{config.SITE_NAME} 已启动：http://{'localhost' if config.HOST in ('0.0.0.0', '') else config.HOST}:{config.PORT}")
     if config.ADMIN_TOKEN_GENERATED:
         print(f"首次管理口令：{config.ADMIN_TOKEN}（请保管，并在系统设置中更换）")
-    print("大模型：" + (f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
+    print("大模型：" + ("云盘连接后加载配置" if bootstrap is not None else
+                     f"已配置（{config.LLM_MODEL}）" if llm.enabled() else "未配置（不能自动生成文章，但可以手动添加文章）"))
     print("业务数据：Google Drive（运行时仅在内存）" if config.STORAGE_BACKEND == "drive" else f"数据目录：{config.DATA_DIR}")
     print("读者口令：" + ("已设置（私有模式）" if config.PRIVATE else "未设置（读者仍需注册并验证邮箱）"))
     threading.Thread(target=_auto_backup, daemon=True).start()
@@ -1931,12 +1970,21 @@ def serve():
     storage_recovery.start()
     from .runtime import Monitor
     monitor = Monitor(httpd)
+    startup = None
     try:
+        if bootstrap is not None:
+            # Accept account/recovery HTTP traffic while Google is slow. The
+            # store remains unavailable until its existing confirmation finishes.
+            startup = threading.Thread(target=bootstrap, name='drive-bootstrap', daemon=True)
+            startup.start()
         logs.event('runtime.start')
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        if startup is not None and startup.is_alive():
+            from . import cloud
+            cloud.store.recovery.cancel()
         storage_recovery.stop()
         monitor.close()
         httpd.server_close()

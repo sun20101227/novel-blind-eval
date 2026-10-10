@@ -119,6 +119,8 @@
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
 
+| codex/drive-outage-account-access | Google 故障紧急后端：受保护页面先验独立账户，保留角色/改密/旧链接规则；账户锁有界503且不清Cookie；身份库故障页面提供恢复入口；公共配置/救援状态不等待业务快照锁；普通冷启动后台连接Google，HTTP身份与救援可用。账号角色API审计无新增缺口；前端验证错误由UI分支修，见 DRIVE_OUTAGE_ACCOUNT_ACCESS.md | Python3.12相关158/158；总控固定28b3c6b独立HTTP验收原样11/11（断网/令牌/冷进程/账户锁/权限及恢复链），新测试7项包含真实run.py阻塞Google期间账户与暂停恢复。语法及diff-check通过；模拟Drive/模型，未做生产或组合浏览器验证；按本次紧急范围仅功能分支登记，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

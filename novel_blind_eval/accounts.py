@@ -14,6 +14,9 @@ from . import auth, credentials, db
 HOST_IDENTITY_VERSION = 1
 
 _lock = threading.RLock()
+# Identity requests must not wait behind an unbounded migration/transaction.
+# A busy authority returns 503, never a cached session or an anonymous success.
+LOCK_TIMEOUT = 1.0
 TABLES = ('users', 'sessions', 'email_codes', 'recovery_codes')
 KEYS = {'users': ('id',), 'sessions': ('token_hash',),
         'email_codes': ('user_id',), 'recovery_codes': ('user_id', 'purpose')}
@@ -34,7 +37,9 @@ class Connection(sqlite3.Connection):
 
 @contextmanager
 def connect(*, creating=False):
-    with _lock:
+    if not _lock.acquire(timeout=LOCK_TIMEOUT):
+        raise auth.AuthError('账户库正忙，请稍后重试；当前登录状态未被清除', 503)
+    try:
         dst = path()
         if not creating and not dst.exists():
             raise auth.AuthError('账户库尚未初始化，请管理员先连接一次云盘完成账户迁移', 503)
@@ -44,7 +49,7 @@ def connect(*, creating=False):
             os.close(fd)
         if os.name != 'nt':
             dst.chmod(0o600)
-        c = sqlite3.connect(str(dst), timeout=15, factory=Connection)
+        c = sqlite3.connect(str(dst), timeout=LOCK_TIMEOUT, factory=Connection)
         c.row_factory = sqlite3.Row
         c.create_collation('NOCASE', lambda a, b: (a.casefold() > b.casefold()) - (a.casefold() < b.casefold()))
         try:
@@ -66,6 +71,12 @@ def connect(*, creating=False):
             raise
         finally:
             c.close()
+    except sqlite3.OperationalError as exc:
+        if 'locked' in str(exc).lower() or 'busy' in str(exc).lower():
+            raise auth.AuthError('账户库正忙，请稍后重试；当前登录状态未被清除', 503) from None
+        raise
+    finally:
+        _lock.release()
 
 
 def ready():
