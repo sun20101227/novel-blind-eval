@@ -296,6 +296,8 @@ function settingsFailed(err){
 async function loadAuthorizedSettings(refresh=false){
   // Unknown cookie identity must not open a management panel. An explicitly
   // supplied host token instead authenticates at the protected recovery API.
+  $('#settingsLoading').hidden=false;
+  $('#settingsLoading').textContent=token?'正在读取管理员设置…':'正在验证管理员会话…';
   if(!token){
     const {user}=await (refresh?refreshSession():sessionReady);
     if(signal?.aborted)return;
@@ -303,6 +305,10 @@ async function loadAuthorizedSettings(refresh=false){
   }
   return load();
 }
+on(document,'nbe:retry-session',event=>{
+  if($('#settingsRecovery').hidden)return;
+  event.preventDefault();$('#settingsRetry').click();
+});
 loadAuthorizedSettings().catch(settingsFailed);
 
 });

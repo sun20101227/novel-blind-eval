@@ -198,6 +198,16 @@ html[data-input=keyboard] button:active{transform:none}html[data-input=keyboard]
 
 .eyebrow{font-size:.7rem; letter-spacing:.16em; color:var(--muted); font-weight:600; margin:1rem 0}
 .account-nav{display:flex;align-items:center;flex:none;gap:4px;font-size:12px;margin-top:10px;padding:10px 0 0;border-top:1px solid var(--rule)}
+.account-nav:has(>#sessionRetryNotice){flex-wrap:wrap}
+#sessionRetryNotice{flex:0 0 100%;min-width:0;padding:0 9px;overflow-wrap:anywhere}
+#sessionRetryNotice p{margin:8px 0}
+@media(min-width:1001px){
+ html.sidebar-collapsed .account-nav:has(>#sessionRetryNotice){flex-wrap:nowrap}
+ html.sidebar-collapsed #sessionRetryNotice{flex-basis:auto;width:100%;padding:0}
+ html.sidebar-collapsed #sessionRetryNotice p{display:none}
+ html.sidebar-collapsed #sessionRetryNotice button{width:100%;min-height:36px;padding:7px 0;font-size:0}
+ html.sidebar-collapsed #sessionRetryNotice button::before{content:'↻';font-size:20px;line-height:1}
+}
 .account-link{display:flex;align-items:center;gap:10px;flex:1;min-width:0;padding:6px 9px;border-radius:8px;color:var(--ink);text-decoration:none;line-height:1.4}
 .account-link svg,.account-logout svg{width:17px;height:17px;stroke-width:1.6;flex:none;color:var(--muted)}
 .avatar{width:26px;height:26px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--accent);color:var(--sheet);font-size:12px;font-weight:600}

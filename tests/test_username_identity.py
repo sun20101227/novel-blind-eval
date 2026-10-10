@@ -143,7 +143,7 @@ class UsernameIdentity(unittest.TestCase):
         self.assertEqual(self.client.login('newname', 'changed-password')[0], 200)
         uid = self.client.call('GET', '/api/auth/me')[1]['user']['id']
         admin = test_auth.Client(self.base); admin.login('admin', 'test-token')
-        self.assertEqual(admin.call('PUT', '/api/admin/users/' + str(uid), {'disabled': True})[0], 200)
+        self.assertEqual(admin.manage_user('/api/admin/users/' + str(uid), {'disabled': True})[0], 200)
         self.assertIsNone(self.client.call('GET', '/api/auth/me')[1]['user'])
         self.assertEqual(self.client.call('POST', '/api/auth/username', {'username': 'newname'})[0], 401)
 

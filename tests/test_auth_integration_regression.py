@@ -179,15 +179,15 @@ class AuthIntegrationRegression(unittest.TestCase):
     def test_role_changes_revoke_sessions_and_do_not_grant_primary_authority(self):
         target = '/api/admin/users/' + str(self.users['Reader']['id'])
         self.offline()
-        self.assertEqual(self.operator.call('PUT', target, {'role': 'admin'})[0], 403)
-        self.assertEqual(self.primary.call('PUT', target, {'role': 'admin'})[0], 200)
+        self.assertEqual(self.operator.manage_user(target, {'role': 'admin'})[0], 403)
+        self.assertEqual(self.primary.manage_user(target, {'role': 'admin'})[0], 200)
         self.assertIsNone(self.reader.call('GET', '/api/auth/me')[1]['user'])
         promoted = self.login('READER@example.test', 'reader-password')
         self.assertFalse(promoted.call('GET', '/api/auth/me')[1]['user']['can_manage_roles'])
         self.fx.remote.fail = False
         self.fx.attach()
         self.assertEqual(promoted.call('POST', self.publish_path, {})[0], 403)
-        self.assertEqual(self.primary.call('PUT', target, {'role': 'reader'})[0], 200)
+        self.assertEqual(self.primary.manage_user(target, {'role': 'reader'})[0], 200)
         self.assertEqual(promoted.call('POST', self.publish_path, {})[0], 401)
 
     def test_shared_catalog_keeps_owner_identity_across_role_change_and_restore(self):
@@ -202,7 +202,7 @@ class AuthIntegrationRegression(unittest.TestCase):
                          {self.users['Reader']['id'], self.users['Operator']['id']})
         backup = self.fx.remote.data
         target = '/api/admin/users/' + str(self.users['Reader']['id'])
-        self.assertEqual(self.primary.call('PUT', target, {'role': 'admin'})[0], 200)
+        self.assertEqual(self.primary.manage_user(target, {'role': 'admin'})[0], 200)
         promoted = self.login('READER', 'reader-password')
         self.fx.store.restore(backup)
         status, preview = promoted.call('POST', '/api/user/books/preview', {'file_id': other['id']}, self.access)

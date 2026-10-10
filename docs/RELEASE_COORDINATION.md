@@ -4,17 +4,18 @@
 
 ## 当前版本
 
-- 数字最大远端标签：`server-v2.6.7`，发布提交 `fe52425d59b7d3a078fe59e85184c4bf8906bbd1`。当前发布版本为 `2.6.7`。`server-v2.6.5` 标签保留但未生成 Release。
-- GitHub 当前 Latest 发布包：[`server-v2.6.7`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.7)，服务器归档和 SHA256SUMS 已发布。发布流水线 [37567021841](https://github.com/sun20101227/novel-blind-eval/actions/runs/37567021841) 全部通过。首次运行因测试默认存储环境失败；工作流修复后重新检出并验证原标签，没有移动标签。
-- 2.6.7 固定功能候选 `f22f931`：Python 569 项（568 通过、1 项 Windows 跳过）、Node 81/81、演进门禁、归档与无凭据启动通过；正式发布 Linux 全量、页面、归档与启动校验通过。番茄仅榜单元数据发现，无正文自动下载；新候选真人长篇复测自动关联尚未完成，详见发布说明。
-- 2.6.5 发布前本地验证：Python 377 项通过、1 项 Windows 符号链接用例跳过；Node 60 项通过；语法检查和 diff-check 通过。
-- `server-v2.6.1` 的发布任务失败，未生成 Release；保留原标签，不移动、不删除。
-- 注意：`server-v2.5.003` 是在 2.6.0 之后误编的号，已被 2.6.1 包含。不要再以 2.5.x 为基准计算版本。
+- 数字最大远端标签及当前 Latest：[`server-v2.6.10`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.10)，发布提交 `96496ccee034248cb596b03a80191136398be3a2`。
+- [正式 Linux 发布流水线 38058740468](https://github.com/sun20101227/novel-blind-eval/actions/runs/38058740468) 全部成功：Python 772/772（无跳过），Node 145/145，归档、无 Google 凭据启动及权限校验通过。安装包和 SHA256SUMS 已发布。
+- 本版包含云盘故障首页/设置恢复、独立账号管理、一次性密码重置与主管理员权限保护。独立浏览器 40/40 + 10/10、演进门禁通过。真实 SMTP 送达与生产升级未执行。
+- 本地首轮 770 项曾有 2 项旧 HTTP 契约断言失败、1 项 Windows 跳过；修订仅测试并新增覆盖，最终标签 Linux 全量 772/772 通过，应用鉴权未因旧断言改变。
+- 历史误编号 `server-v2.5.003` 不参与下一版本计算；已有标签不移动、不删除。
 
 ## 待合并（功能对话完成后在下面追加一行）
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/account-management-complete | 6b46ad3候选最小阻塞修复：/users及静态别名复用HTML登录跳转与受控账户恢复页，补入统一管理员页面门禁；API仍严格JSON鉴权，不改密码重置逻辑 | 原样review_account_outage_candidate.py 5/5（24.731秒），新增页面权限本地/Drive 4/4（19.670秒）；固定候选独立重置邮件失败/手动fallback/个人key失效/新旧端点权限探针6/6（34.411秒）。真实SMTP未验，仅部署限制；无生产/版本/标签/Release/main改动 | Codex |
+| codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |
 | codex/google-outage-acceptance | 固定ade2da4最终独立验收：旧role请求迁移为有效action/value/revision/confirm，保留普通admin403、主admin200+撤销会话；新增账号页/公开重置/一次性重置浏览器与HTTP工具，仅测试报告。6b46ad3的/users匿名及锁忙JSON阻塞已解除，历史红灯保留于GOOGLE_OUTAGE_ACCEPTANCE.md | Python原故障11+Drive页面7+账号页面4共22/22，新增独立5/5；Node145/145；合成API浏览器40/40、真实HTTP10/10。归档逐文件SHA256不变，临时服务与凭据清理；无生产/真实模型/SMTP/版本/main/tag/Release。仅本专项通过，整仓发布门禁交总控 | Codex 独立验收 |
 | codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |
@@ -120,6 +121,7 @@
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
 | codex/account-management-ui | 账户管理侧栏入口、前置管理区、搜索/角色/状态筛选；保留唯一主管理员角色授权与普通管理员读者启停边界；修复 settings 身份 Promise 拒绝/超时、侧栏空白、登录维护入口和 SPA 错误响应跳转。仅前端及测试，未触碰后端或其他工作区草稿。见 ACCOUNT_MANAGEMENT_UI.md | Node 136/136；Python 账户权限41/41、维护5/5；原样独立浏览器28b3c6b六场景40/40；其Python11项仍6过5红（52子断言，后端页面壳/账户锁待组合修复）；本地四宽度检查、语法与diff-check通过；无生产操作/版本/标签/Release/main | Codex |
+| codex/account-management-ui | 589731b 后续：侧栏身份重试复用失败设置页的身份核验与面板加载流程；明确身份验证阶段，避免只更新侧栏。新增固定 e7fdc74 真实 HTTP 验收记录，后端问题仍明确标红；不改后端 | Node137/137，合成API浏览器6场景40/40；原样真实HTTP工具4场景1过3红（根页503/身份锁待后端组合），不以VM通过替代完整恢复链；语法与diff-check通过；未改版本/标签/Release/main | Codex |
 
 | codex/google-outage-acceptance | 独立基线32adf0a故障验收：根页JSON、登录回根页/冷进程重启、账户锁有界性、Google网络/token失败、业务拒绝与主admin授予权限；完整设置页浏览器复现sessionReady拒绝后无限验证，见GOOGLE_OUTAGE_ACCEPTANCE.md。只测试/报告，待后端/UI固定SHA | Python11项：6通过、5项红（52失败子断言、0错误/跳过）；浏览器6场景4过2红、32/40检查。故障明确复现，非发布通过；真实loopback/合成Google与UI API、无模型/生产写入；未改版本/main/标签/Release | Codex 独立验收 |
 
@@ -127,6 +129,8 @@
 | codex/drive-outage-account-access | Google 故障紧急后端：受保护页面先验独立账户，保留角色/改密/旧链接规则；账户锁有界503且不清Cookie；身份库故障页面提供恢复入口；公共配置/救援状态不等待业务快照锁；普通冷启动后台连接Google，HTTP身份与救援可用。账号角色API审计无新增缺口；前端验证错误由UI分支修，见 DRIVE_OUTAGE_ACCOUNT_ACCESS.md | Python3.12相关158/158；总控固定28b3c6b独立HTTP验收原样11/11（断网/令牌/冷进程/账户锁/权限及恢复链），新测试7项包含真实run.py阻塞Google期间账户与暂停恢复。语法及diff-check通过；模拟Drive/模型，未做生产或组合浏览器验证；按本次紧急范围仅功能分支登记，未改版本/标签/Release/main | Codex |
 
 | codex/google-outage-acceptance | 固定后端c95dad4 + UI589731b原样组合f082a4c独立故障/权限验收；Google断网/token失败、根页HTML、账户锁有界、重启、主admin授予权限、业务拒绝与真实浏览器锁解除→重试→面板→暂停/重连全部完成。见GOOGLE_OUTAGE_ACCEPTANCE.md与evidence/google-outage-combined-f082a4c.json | 组合Python18/18（77秒）、Node136/136、原合成API浏览器40/40、真实HTTP浏览器4/4；工具从旧文案匹配加强为必须观察真实503后放锁，未改应用或原11项断言；侧栏错误态挤压已单列反馈。临时服务/凭据清理，无生产/真实模型/版本/main/tag/Release；非全量发布门禁 | Codex 独立验收 |
+
+| codex/account-management-complete | 基于50fe0ec仅修早拒绝测试：真实业务PUT /api/admin/variants/2严格401/API密钥头重复；账户/accounts/2与/users/2分别严格403/此操作仅允许账户登录会话；不改应用dispatch或任何应用代码 | test_http_rejection_body 6/6（3.596秒）：三个端点各10次延迟小body、缺失1GiB body小于1秒、Connection close与worker释放，body/read_body/change/legacy admin/identity均零调用；本地与Drive账户凭据/CSRF回归2/2（7.875秒）。应用与50fe0ec无差异；未重跑全仓，未改版本/标签/Release/main | Codex |
 
 ## 已合并功能记录
 
@@ -143,6 +147,7 @@
 
 | 版本 | 提交 | 包含分支 | 日期 |
 |------|------|----------|------|
+| 2.6.10 | 96496cc | 云盘故障访问 c95dad4、前端恢复 efbcd4a、账户管理 3a4238b 与页面修复 ade2da4、布局 9442626、独立验收 2760d15、HTTP测试契约89ac0cf。Linux流水线38058740468成功：Python772/772、Node145/145、归档及无凭据启动通过；独立浏览器40/40+10/10。安装包SHA256 a97c03fee8acec443d09815e903aed57a738c02df81047c9897e89f4b5ac2722。Release及两个附件已发布，未执行生产升级。 | 2026-10-10 |
 | 2.6.9 | 70a4e4a | 总控合并资源治理/Drive恢复（bcdbfbb及71fde45）、自进化真人闭环（8ea834a及2764c79）、擂台/人工AI多计划（7457c08）、工作台统计（1b8bdd3）和自动供稿阻塞修复（8b8ba2e）。Linux流水线37597169203成功：Python718/718、Node122/122、归档与无凭据启动校验通过；总控固定ab071e2隔离浏览器验收与3次合成调用审计见HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md。Release安装包SHA256：604419a653382aa1dd9a12b1c0b5ac55153c05863360a789458a4103a8c4dbba。未执行生产升级，下载扩展另批。 | 2026-10-07 |
 | 2.6.8 | 92c88d0 | codex/human-ai-ready-pool、codex/named-automatic-tasks、codex/automatic-task-ui、codex/automatic-tasks-acceptance，另合入 f15e063 测试夹具：长篇自动题材与多任务管理、人工 AI 后台预热、暂停发送边界。Linux 流水线 37575800545 成功，Python 602、Node 90 全通过，归档与无凭据启动校验通过，Release 与两个附件已发布；安装包 SHA256：58d2f68fd3617f5e3470b7a62b1624c9ca86bd002e53a735c3b940aab4f4d394。Windows 首轮连接/时限失败，同候选复跑 601 通过、1 跳过；未执行生产升级。 | 2026-10-07 |
 | 2.6.2 | 9041cb8 | 总控紧急修复：管理员故障维护登录（f278ef4 + 99821d5）；云端完整回归、页面测试、打包及启动校验通过 | 2026-10-06 |

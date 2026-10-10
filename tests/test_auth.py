@@ -39,6 +39,14 @@ class Client:
     def login(self, name="admin", password="admin"):
         return self.call("POST", "/api/auth/login", {"username": name, "password": password})
 
+    def manage_user(self, path, fields, headers=None):
+        """Explicit confirmed management action; failure tests still use call()."""
+        code, detail = self.call('GET', path)
+        revision = detail['user']['revision'] if code == 200 else 1
+        action, value = next(iter(fields.items()))
+        return self.call('PUT', path, dict(action=action, value=value,
+                                          revision=revision, confirm=True), headers)
+
 
 class AccountTest(unittest.TestCase):
     def setUp(self):
@@ -121,7 +129,7 @@ class AccountTest(unittest.TestCase):
             self.assertEqual(self.client.call(method, path, {} if method == "POST" else None)[0], 403)
         self.assertEqual(self.client.call("GET", "/admin")[0], 403)
         admin = Client(self.base); admin.login()
-        self.assertEqual(admin.call("PUT", f"/api/admin/users/{user['user']['id']}", {"disabled": True})[0], 200)
+        self.assertEqual(admin.manage_user(f"/api/admin/users/{user['user']['id']}", {"disabled": True})[0], 200)
         self.assertEqual(self.client.call("GET", "/api/me")[0], 401)
         self.assertEqual(self.client.login("reader", "reader-password")[0], 401)
         self.assertEqual(admin.call("PUT", "/api/admin/users/1", {"disabled": True})[0], 400)

@@ -1,10 +1,10 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>账户 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head><body>
 <main class="wrap narrow" id="accountPage"><p class="eyebrow">YOUR SPACE</p><h1>你的账户</h1><p class="lead" id="identity"></p>
 <p class="note warn" id="accountSessionNotice" role="status" hidden>暂时无法确认登录状态，账号资料尚未加载。<a href="/account">重新加载</a> · <a href="/login?next=/account">登录账户</a> · <a href="/settings">管理员维护</a></p>
-<p id="accountManagementLink" hidden><a class="ghost" href="#usersCard">管理站点账户与权限 ↓</a></p>
+<p id="accountManagementLink" hidden><a class="ghost" href="/users">打开完整账户管理：搜索、详情、密码重置与审计 →</a></p>
 <p class="note warn" id="storageNotice" role="status" hidden>云盘暂时不可用，阅读、投票和素材操作已暂停。账号已安全保存，你仍可登录、注册和管理密码；云盘恢复后账号会自动同步。</p>
 <section class="card" id="usersCard" hidden tabindex="-1" aria-labelledby="usersTitle">
-<div class="section-heading"><h2 id="usersTitle">账户管理</h2><button class="ghost" type="button" id="adminUsersRetry">刷新账户</button></div>
+<div class="section-heading"><h2 id="usersTitle">账户快捷管理</h2><button class="ghost" type="button" id="adminUsersRetry">刷新账户</button></div>
 <p class="meta">停用或变更角色会撤销目标账户的登录会话，历史投票保留。这里不显示密码或密钥。</p>
 <p class="note" id="adminRoleHint" hidden></p><p id="adminUsersStatus" role="status" aria-live="polite"></p>
 <div class="account-filters">
@@ -12,7 +12,7 @@
 <label class="f"><span>角色</span><select id="adminUsersRole"><option value="">全部角色</option><option value="primary">主管理员</option><option value="admin">其他管理员</option><option value="reader">读者</option></select></label>
 <label class="f"><span>状态</span><select id="adminUsersState"><option value="">全部状态</option><option value="active">已启用</option><option value="disabled">已停用</option><option value="unverified">待验证</option></select></label>
 </div>
-<p class="meta" id="adminUsersScope">搜索与筛选仅针对已加载的最近 500 个账户。</p><p class="meta" id="adminUsersCount" role="status" aria-live="polite"></p>
+<p class="meta" id="adminUsersScope">这里仅显示最近 25 个账户。<a href="/users">搜索全部账户、分页、重置密码与查看审计</a>。</p><p class="meta" id="adminUsersCount" role="status" aria-live="polite"></p>
 <div class="scroll" id="users" tabindex="0" role="region" aria-label="账户列表，可横向滚动"></div>
 <dialog id="userActionDialog" aria-labelledby="userActionTitle" aria-describedby="userActionNote">
 <h2 id="userActionTitle"></h2><p id="userActionNote"></p>
@@ -136,7 +136,8 @@ $('#userActionConfirm').onclick=async()=>{
   $('#adminUsersStatus').textContent='正在提交账户变更，请勿重复操作…';
   let notice;
   try{
-    await api('/api/admin/users/'+target.id,{method:'PUT',body:action.body});
+    const kind=action.kind==='role'?'role':'disabled';
+    await api('/api/admin/users/'+target.id,{method:'PUT',body:{action:kind,value:action.body[kind],revision:target.revision,confirm:true}});
     notice=action.kind==='role'?'角色变更已保存，目标账户现有会话已撤销，需要重新登录。':(action.body.disabled?'账户已停用，现有会话已撤销。':'账户已启用，请重新登录。');
   }catch(err){notice=`变更未确认：${err.message}。请以重新加载后的账户状态为准，核对后再操作。`;}
   savingUser=false;
