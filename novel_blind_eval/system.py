@@ -33,7 +33,19 @@ def handle(handler, method, path):
     if method == "GET" and path == "/api/admin/system":
         from . import updater
         status = cloud.store.status() if config.STORAGE_BACKEND == "drive" else dict(backend="local", ready=True)
-        return dict(storage=status, settings=cloud.settings.public() if status["ready"] else None,
+        settings, settings_error = None, ''
+        if status['ready']:
+            try:
+                if config.STORAGE_BACKEND == 'drive':
+                    # Optional business settings must not block the repair UI.
+                    # Keep the real storage state; contention is not an outage.
+                    with cloud.store.read(timeout=0):
+                        settings = cloud.settings.public()
+                else:
+                    settings = cloud.settings.public()
+            except cloud.Unavailable as exc:
+                settings_error = str(exc)
+        return dict(storage=status, settings=settings, settings_error=settings_error,
                     google_client_id=credentials.get("google_client_id"), redirect_uri=redirect_uri(),
                     updates=updater.status())
     need(config.STORAGE_BACKEND == "drive", "这些操作需要 Drive 存储模式")

@@ -48,11 +48,17 @@ if a.host:
 if a.data_dir:
     os.environ["DATA_DIR"] = a.data_dir
 from novel_blind_eval import config, db, seed  # noqa: E402  环境变量设置好之后再导入
+storage_bootstrap = None
 if config.STORAGE_BACKEND == "drive":
     if a.cmd != "serve":
         raise SystemExit("Drive 模式请打开 /settings，在网页进行导入、备份、导出和配置。")
     from novel_blind_eval import cloud
-    cloud.bootstrap()
+    if os.environ.get('NOVEL_BLIND_EVAL_RECOVER_BACKUP'):
+        # An explicit rollback must restore its matching data before accepting
+        # competing recovery operations. Ordinary starts need no such barrier.
+        cloud.bootstrap()
+    else:
+        storage_bootstrap = cloud.bootstrap
 
 if a.demo and "DB_PATH" not in os.environ:
     config.DB_PATH = config.DATA_DIR / "demo.db"     # 演示数据和正式数据分开
@@ -118,4 +124,4 @@ else:
     if config.STORAGE_BACKEND == "local":
         db.init()
         seed.seed(demo=a.demo)
-    server.serve()
+    server.serve(bootstrap=storage_bootstrap)

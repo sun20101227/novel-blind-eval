@@ -178,8 +178,10 @@ class Store:
             self.lock.release()
             raise
 
-    def read(self):
-        self.read_lock.acquire()
+    def read(self, *, timeout=None):
+        acquired = self.read_lock.acquire() if timeout is None else self.read_lock.acquire(timeout=timeout)
+        if not acquired:
+            raise Unavailable('云盘快照正忙，请稍后重试')
         try:
             epoch = self.read_epoch
             self.require()

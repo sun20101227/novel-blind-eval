@@ -122,6 +122,7 @@
 | codex/google-outage-acceptance | 独立基线32adf0a故障验收：根页JSON、登录回根页/冷进程重启、账户锁有界性、Google网络/token失败、业务拒绝与主admin授予权限；完整设置页浏览器复现sessionReady拒绝后无限验证，见GOOGLE_OUTAGE_ACCEPTANCE.md。只测试/报告，待后端/UI固定SHA | Python11项：6通过、5项红（52失败子断言、0错误/跳过）；浏览器6场景4过2红、32/40检查。故障明确复现，非发布通过；真实loopback/合成Google与UI API、无模型/生产写入；未改版本/main/标签/Release | Codex 独立验收 |
 
 | codex/google-outage-acceptance | 28b3c6b基线验收补充：加入整页浏览器→真实loopback HTTP→临时持久账号/真实Store恢复链，只有Drive传输合成；为后端/UI固定SHA组合准备，无应用实现修改 | main32adf0a真实浏览器4场景1过3红：根页匿名/登录后JSON、身份锁忙无重试；实际admin暂停/重连前半链及读者拒绝通过。保留原11项Python断言，不重复无关测试；临时站点/凭据已清理，无生产/模型/版本/main/tag/Release | Codex 独立验收 |
+| codex/drive-outage-account-access | Google 故障紧急后端：受保护页面先验独立账户，保留角色/改密/旧链接规则；账户锁有界503且不清Cookie；身份库故障页面提供恢复入口；公共配置/救援状态不等待业务快照锁；普通冷启动后台连接Google，HTTP身份与救援可用。账号角色API审计无新增缺口；前端验证错误由UI分支修，见 DRIVE_OUTAGE_ACCOUNT_ACCESS.md | Python3.12相关158/158；总控固定28b3c6b独立HTTP验收原样11/11（断网/令牌/冷进程/账户锁/权限及恢复链），新测试7项包含真实run.py阻塞Google期间账户与暂停恢复。语法及diff-check通过；模拟Drive/模型，未做生产或组合浏览器验证；按本次紧急范围仅功能分支登记，未改版本/标签/Release/main | Codex |
 
 ## 已合并功能记录
 
