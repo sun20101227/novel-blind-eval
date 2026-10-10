@@ -32,8 +32,8 @@ def seed_release(c, name='正式提示词', status='active', previous=None, inte
 class ClientChecks:
     def setUp(self):
         self.fx = self.fixture('runTest')
-        self.fx.setUp()
         self.addCleanup(self.fx.doCleanups)
+        self.fx.setUp()
         self.base = self.fx.base
         p = patch.object(config, 'PUBLIC_URL', self.base)
         p.start(); self.addCleanup(p.stop)
