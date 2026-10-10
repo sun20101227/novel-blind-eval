@@ -1,0 +1,24 @@
+{
+  "server_sha": "890c1abe6c927756a818518e7c65008b2ecff035",
+  "checks": [
+    "server fixed SHA",
+    "temporary Python fixture starts",
+    "fixture is loopback only",
+    "real website login HTTP 200",
+    "actual device response accepted",
+    "real cookie and CSRF approval",
+    "actual PKCE token and snapshot accepted; state=ready",
+    "published allowlist yields one item",
+    "me account matches scoped token",
+    "revision unchanged response",
+    "real snapshot after replace",
+    "superseded release removed atomically",
+    "real snapshot after rollback",
+    "rollback restores stable old content; timestamp may advance",
+    "real snapshot after disable",
+    "withdrawal replaces with empty snapshot",
+    "desktop token cannot call administrator API",
+    "logout hides account cache",
+    "real server revocation rejects token"
+  ]
+}

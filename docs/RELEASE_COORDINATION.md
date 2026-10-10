@@ -136,6 +136,8 @@
 
 | codex/desktop-prompt-sync | 固定应用a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1后跨项目真实HttpClient联调完成；本次追加只含文档与原始脱敏报告，服务器代码保持不变 | 客户端实际调用临时Python服务器19/19：网站登录/CSRF/PKCE/me/首快照/unchanged/替换/回滚/停用/管理越权拒绝/退出隐藏缓存/撤销401；报告docs/evidence/client-prompt-contract-a9d1f11.json（客户端原始文件SHA256 07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6）。最终Drive故障和旧个人key兼容3/3；非全仓、无生产或版本/main/标签/Release操作 | Codex |
 
+| codex/desktop-prompt-sync | 最终收尾仅追加890c1abe的跨项目复验报告；服务器应用/测试/fixture保持a9d1f11不变。契约与限制见DESKTOP_PROMPT_SYNC.md，客户端最终本地SHA由其负责人另交 | 真实HttpClient→临时Python服务器再次19/19，docs/evidence/client-prompt-contract-890c1abe.json；客户端报告云模块37/37、UI23/23及原文件哈希不变。服务器关键安全专项21/21、原回归19/19+3/3、前端13/13保持原证据；未新增运行全仓或实机打包，未改版本/main/标签/Release | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

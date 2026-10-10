@@ -38,7 +38,9 @@ revision 相同返回 unchanged:true、items:[]，客户端保留缓存；不同
 - 临时 loopback 服务器的真实浏览器验证：匿名提示、原登录页跳回、明确勾选填码、一次性令牌兑换及 `/me`、授权列表、网页撤销；控制台0错误/警告。页面只用已有app.css/侧栏/卡片/按钮；未改原登录流程。截图存于工作区 `outputs/client-sync-browser/authorized.png`。
 - 服务器应用固定提交 `a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1`。客户端负责人以真实.NET HttpClient调用该提交启动的loopback服务器，19项跨项目检查全部通过：[原始报告](evidence/client-prompt-contract-a9d1f11.json)。客户端原始Windows文件SHA256 `07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6`；Git将CRLF归一化为LF，仓库blob SHA256为 `9556da8f17667e17329b364eb0028db80710a67f2868d55671bb633c953019dd`，JSON内容一致。覆盖网站真实登录/CSRF批准/PKCE、me、首快照、unchanged、新版本替换、回滚旧id/content/hash、停用空快照、管理端点拒绝、客户端退出隐藏缓存与服务器撤销。
 - 在客户端隔离副本运行：`dotnet run --project tools/CloudVerification -- contract "C:/Users/ronfu/.codex/worktrees/account-management-complete/novel xunlian" a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1`。驱动仅将固定正式origin转送loopback，无mock响应、不跟随重定向。联调时只修正驱动使用显式Content-Length和允许回滚updated_at前进；没有改变两端应用契约或服务器代码。
-- 没有生产部署、真实Google/模型调用或真实账号操作；非全仓发布门禁。原fanqie项目未被服务器任务修改。
+- 客户端最终阶段再次以服务器固定 `890c1abe6c927756a818518e7c65008b2ecff035`（应用与a9d1f11相同，仅追加文档证据）完成真实HttpClient联调19/19：[最终复验报告](evidence/client-prompt-contract-890c1abe.json)，客户端原件为 `artifacts/cloud-verification-20261010-155031/contract.json`。本次收尾只保存该报告和说明，不改变应用、测试或fixture。
+- 客户端负责人报告云模块37/37、UI23/23；已核对其 `docs/CLOUD_VERIFICATION.md` 和UI报告 `artifacts/cloud-verification-20261010-155215/ui.json`。其隔离记录显示原目录322个文件、原提示词/Agent资源12个、原页面/组件/样式47个哈希不变。客户端最终本地提交SHA由客户端负责人单独交付；这些客户端结果不冒充服务器全仓测试或Fanqie.exe打包验收。
+- 没有生产部署、真实Google/模型调用或真实账号操作；非全仓发布门禁。原fanqie项目未被服务器任务修改。客户端跨平台安全存储与Fanqie.exe实机打包仍属于其交付限制；服务器私有站点读者口令、30天且受批准会话到期约束的令牌、128条/1MiB完整快照上限保持原契约。
 
 ## 真实 loopback 联调启动器
 
