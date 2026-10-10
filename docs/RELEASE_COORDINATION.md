@@ -131,6 +131,8 @@
 
 | codex/google-outage-acceptance | 固定后端c95dad4 + UI589731b原样组合f082a4c独立故障/权限验收；Google断网/token失败、根页HTML、账户锁有界、重启、主admin授予权限、业务拒绝与真实浏览器锁解除→重试→面板→暂停/重连全部完成。见GOOGLE_OUTAGE_ACCEPTANCE.md与evidence/google-outage-combined-f082a4c.json | 组合Python18/18（77秒）、Node136/136、原合成API浏览器40/40、真实HTTP浏览器4/4；工具从旧文案匹配加强为必须观察真实503后放锁，未改应用或原11项断言；侧栏错误态挤压已单列反馈。临时服务/凭据清理，无生产/真实模型/版本/main/tag/Release；非全量发布门禁 | Codex 独立验收 |
 
+| codex/account-management-complete | 基于50fe0ec仅修早拒绝测试：真实业务PUT /api/admin/variants/2严格401/API密钥头重复；账户/accounts/2与/users/2分别严格403/此操作仅允许账户登录会话；不改应用dispatch或任何应用代码 | test_http_rejection_body 6/6（3.596秒）：三个端点各10次延迟小body、缺失1GiB body小于1秒、Connection close与worker释放，body/read_body/change/legacy admin/identity均零调用；本地与Drive账户凭据/CSRF回归2/2（7.875秒）。应用与50fe0ec无差异；未重跑全仓，未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
