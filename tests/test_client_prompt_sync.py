@@ -122,6 +122,11 @@ class ClientChecks:
     def test_disabled_password_force_verification_and_session_revocation(self):
         token = self.grant()
         with self.fx.identity() as c:
+            # The policy is site-configurable; do not inherit a previous test's
+            # process-wide default when asserting verification is required.
+            c.execute("INSERT OR REPLACE INTO integration_settings(key,value) VALUES(?,?)",
+                      ('EMAIL_VERIFICATION_REQUIRED', '1'))
+            self.assertTrue(auth.verification_required(c))
             original = dict(c.execute('SELECT * FROM users WHERE id=?', (self.fx.reader_id,)).fetchone())
         for field, value in (('disabled', 1), ('password_hash', 'changed-hash'), ('must_change_password', 1), ('verified', 0)):
             with self.subTest(field=field):
@@ -132,6 +137,25 @@ class ClientChecks:
                     c.execute(f'UPDATE users SET {field}=? WHERE id=?', (original[field], self.fx.reader_id))
         self.assertEqual(self.fx.change('revoke_sessions')[0], 200)
         self.assertEqual(self.call('GET', 'me', token=token), (401, {'error': 'invalid_token'}))
+
+    def test_unverified_client_follows_persisted_site_verification_policy(self):
+        token = self.grant()
+        with self.fx.identity() as c:
+            c.execute('UPDATE users SET verified=0 WHERE id=?', (self.fx.reader_id,))
+        for required in (False, True, False):
+            with self.subTest(required=required):
+                with self.fx.identity() as c:
+                    c.execute("INSERT OR REPLACE INTO integration_settings(key,value) VALUES(?,?)",
+                              ('EMAIL_VERIFICATION_REQUIRED', str(int(required))))
+                    self.assertEqual(auth.verification_required(c), required)
+                    self.assertEqual(auth.session(c, self.fx.reader.cookie.split('=', 1)[1]) is None, required)
+                status, result = self.call('GET', 'me', token=token)
+                if required:
+                    self.assertEqual((status, result), (401, {'error': 'invalid_token'}))
+                else:
+                    self.assertEqual(status, 200)
+                    self.assertEqual(result['account']['id'], self.fx.reader_id)
+                    self.assertEqual(result['scope'], 'prompts:read')
 
     def test_token_expiry_revoke_and_scope_on_admin_business_routes(self):
         token = self.grant(self.fx.primary)
