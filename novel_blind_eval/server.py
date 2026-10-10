@@ -478,6 +478,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
+            from . import account_management_http
+            if account_management_http.dispatch(self, method):
+                return
             if path == '/api/admin/users' or path.startswith('/api/admin/users/'):
                 # Keep identity administration on exactly one dispatch path.
                 # urlparse strips semicolon parameters, while int() accepts
@@ -1538,54 +1541,10 @@ class Handler(BaseHTTPRequestHandler):
                 return DriveClient(integrations.settings(c)).check_folder()
             except DriveError as e:
                 raise ApiError(400, str(e)) from e
-        if parts == ["users"] and method == "GET":
-            rows = db.rows(c.execute("SELECT id,participant_id,username,email,role,verified,disabled,created_at FROM users ORDER BY id DESC LIMIT 500").fetchall())
-            for row in rows:
-                row['is_primary_admin'] = auth.is_primary_admin(c, row)
-                row.pop('participant_id')
-            return {"users": rows, "can_manage_roles": self.can_manage_roles(c),
-                    "is_primary_admin": auth.is_primary_admin(c, self._user)}
-        if len(parts) == 2 and parts[0] == "users" and method == "PUT":
-            uid = to_int(parts[1])
-            need(set(b) in ({'disabled'}, {'role'}), "账户字段不正确")
-            target = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-            need(target, "账户不存在", 404)
-            if 'role' in b:
-                need(self.can_manage_roles(c), "只有主管理员登录会话可以修改角色", 403)
-                need(b['role'] in ('admin', 'reader'), "角色不正确")
-                need(not auth.is_primary_account(c, target), "主管理员账号不能修改")
-                if target['role'] == b['role']:
-                    return {"ok": True, "changed": False}
-                if target['role'] == 'admin' and b['role'] != 'admin':
-                    available = c.execute("SELECT COUNT(*) FROM users WHERE role='admin' AND disabled=0").fetchone()[0]
-                    need(available > 1, "至少保留一个可用管理员", 409)
-                with db.tx(c):
-                    # Authorization may have waited for the write lock.  Re-read
-                    # the exact Cookie session after acquiring it so a concurrent
-                    # password change or logout cannot commit a stale request.
-                    need(self.can_manage_roles(c), "主管理员会话已失效", 403)
-                    # Re-read under the transaction so a revoked session cannot
-                    # race authorization into a committed role change.
-                    actor = c.execute("SELECT * FROM users WHERE id=?", (self._user['id'],)).fetchone()
-                    need(actor and auth.is_primary_admin(c, actor) and not actor['must_change_password'],
-                         "主管理员会话已失效", 403)
-                    current = c.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-                    need(current and current['role'] == target['role'], "账户状态已变化，请刷新后重试", 409)
-                    c.execute("UPDATE users SET role=? WHERE id=?", (b['role'], uid))
-                    c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-                    c.execute("INSERT INTO account_audit(actor_user_id,actor_username,target_user_id,target_username,action,previous_role,new_role,details,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                              (actor['id'], actor['username'], current['id'], current['username'], 'role.change',
-                               current['role'], b['role'], 'sessions_revoked=1', db.now()))
-                return {"ok": True, "changed": True, "revoked_sessions": True}
-            need(isinstance(b['disabled'], bool), "状态不正确")
-            need(not auth.is_primary_account(c, target), "主管理员账号不能停用")
-            need(target['role'] != 'admin', "不能停用管理员")
-            with db.tx(c):
-                c.execute("UPDATE users SET disabled=? WHERE id=?", (int(b['disabled']), uid))
-                c.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
-            return {"ok": True}
-        if len(parts) == 2 and parts[0] == "users" and method == "DELETE":
-            raise ApiError(403, "账户删除未开放，主管理员账号必须保留")
+        if parts and parts[0] == "users":
+            # Account aliases are handled before business dispatch. Never allow
+            # another call site to bypass the revision/session-only contract.
+            raise ApiError(404, "请使用账户管理接口")
         if parts and parts[0] == "update":                 # 从 GitHub 更新，见 novel_blind_eval/update.py
             from . import update
             if method == 'POST' and parts[-1] in ('apply', 'rollback'):

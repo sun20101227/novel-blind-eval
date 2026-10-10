@@ -205,7 +205,7 @@ function header(current){
     existing.hidden=false;
     Motion.resetMenu(existing);
     existing.querySelectorAll('a').forEach(a=>{const url=new URL(a.href);if(['/','/read','/results','/admin'].includes(url.pathname)){url.search=evaluationSearch(url.pathname);a.href=url.href;}if(url.pathname===current)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');});
-    const main=document.querySelector('#pageView main');if(main)main.id ||= 'mainContent';
+    const main=document.querySelector('#pageView main');if(main){main.id ||= 'mainContent';const skip=document.querySelector('.skip-link');if(skip)skip.href='#'+main.id;}
     return;
   }
   const icons = {
@@ -229,7 +229,7 @@ function header(current){
   };
   // 每个入口一个独立图标：侧栏收起后只剩图标，重复的图标就分不清了
   const readerLinks = [["/", "擂台对战", "arena"], ["/long-arena", "长篇盲评", "experiments"], ["/read", "单篇打分", "read"], ["/results", "排行榜", "results"], ["/submit", "提交写法", "submit"], ["/uploads", "我的上传", "uploads", "user"]];
-  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/long-context", "长上下文评测", "experiments"], ["/automation", "文本学习", "automation"], ["/account#usersCard", "账户管理", "accounts"], ["/settings", "系统设置", "settings"]];
+  const adminLinks = [["/workspace", "管理工作台", "workspace"], ["/admin", "内容管理", "content"], ["/jobs", "生成任务", "jobs"], ["/experiments", "实验批次", "experiments"], ["/long-context", "长上下文评测", "experiments"], ["/automation", "文本学习", "automation"], ["/users", "账户管理", "accounts"], ["/settings", "系统设置", "settings"]];
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">${icons[name]}</svg>`;
   const link = ([h,l,i,gate]) => `<a href="${h}" aria-label="${l}" ${gate?`data-${gate}-link hidden`:''} ${h===current?'aria-current="page"':""}>${icon(i)}<span>${l}</span></a>`;
   const el = document.createElement("header"); el.className = "top";
@@ -283,7 +283,12 @@ function header(current){
     const notice=document.createElement('div');notice.className='meta';notice.id='sessionRetryNotice';
     notice.innerHTML='<p>账户状态暂时无法读取，现有登录状态保留。</p><button class="ghost" type="button">重试账户状态</button><p><a href="/settings">管理员维护</a></p>';
     $('#accountNav').append(notice);
-    notice.querySelector('button').onclick=async e=>{e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}};
+    notice.querySelector('button').onclick=async e=>{
+      // A failed page may need both identity and its protected data reloaded.
+      // Let its scoped controller handle one retry before falling back to the shell.
+      if(!document.dispatchEvent(new Event('nbe:retry-session',{cancelable:true})))return;
+      e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}
+    };
   }
   sessionReady.then(updateHeaderSession).catch(sessionFailed);
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
@@ -296,7 +301,7 @@ function header(current){
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/long-arena','/','/read','/results','/submit','/admin','/about','/account','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context','/participate','/uploads']);
+  const routes=new Set(['/long-arena','/','/read','/results','/submit','/admin','/about','/account','/users','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context','/participate','/uploads']);
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let navigation=null, active=null, activeMotion=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');

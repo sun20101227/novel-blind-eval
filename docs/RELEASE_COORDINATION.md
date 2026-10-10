@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |
 | codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |
 | codex/long-arena-supply | 679e954 后续必需 UI 修复：补齐长篇管理页内联模板字符串结束符，解除整页初始化阻断；新增实际执行初始化/刷新 VM 回归、两条真实 HTTP 与后台调度用户链；验收边界见 ARENA_USER_ACCEPTANCE.md。须与679一起交付，不将旧静态文案测试视为页面可执行 | 定向 Python2/2、Node3/3；真实桌面浏览器登录、长篇页初始化、新增任务字段与保存停用双臂任务通过，0模型调用；VM使用mock DOM/API，不称视觉验收。未重跑全量，原临时适配组合42/42仍待原样固定验收；未改版本/标签/Release/main | Codex |
@@ -119,6 +120,7 @@
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
 | codex/account-management-ui | 账户管理侧栏入口、前置管理区、搜索/角色/状态筛选；保留唯一主管理员角色授权与普通管理员读者启停边界；修复 settings 身份 Promise 拒绝/超时、侧栏空白、登录维护入口和 SPA 错误响应跳转。仅前端及测试，未触碰后端或其他工作区草稿。见 ACCOUNT_MANAGEMENT_UI.md | Node 136/136；Python 账户权限41/41、维护5/5；原样独立浏览器28b3c6b六场景40/40；其Python11项仍6过5红（52子断言，后端页面壳/账户锁待组合修复）；本地四宽度检查、语法与diff-check通过；无生产操作/版本/标签/Release/main | Codex |
+| codex/account-management-ui | 589731b 后续：侧栏身份重试复用失败设置页的身份核验与面板加载流程；明确身份验证阶段，避免只更新侧栏。新增固定 e7fdc74 真实 HTTP 验收记录，后端问题仍明确标红；不改后端 | Node137/137，合成API浏览器6场景40/40；原样真实HTTP工具4场景1过3红（根页503/身份锁待后端组合），不以VM通过替代完整恢复链；语法与diff-check通过；未改版本/标签/Release/main | Codex |
 
 | codex/google-outage-acceptance | 独立基线32adf0a故障验收：根页JSON、登录回根页/冷进程重启、账户锁有界性、Google网络/token失败、业务拒绝与主admin授予权限；完整设置页浏览器复现sessionReady拒绝后无限验证，见GOOGLE_OUTAGE_ACCEPTANCE.md。只测试/报告，待后端/UI固定SHA | Python11项：6通过、5项红（52失败子断言、0错误/跳过）；浏览器6场景4过2红、32/40检查。故障明确复现，非发布通过；真实loopback/合成Google与UI API、无模型/生产写入；未改版本/main/标签/Release | Codex 独立验收 |
 

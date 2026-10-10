@@ -58,11 +58,11 @@ function settings(respond, {session, token = '', refreshSession} = {}) {
   function node(id) {
     if(!nodes.has(id))nodes.set(id,{id:id.replace(/^#/,''),hidden:false,value:'',dataset:{},disabled:false,
       classList:{contains:()=>false,toggle(){}}, setAttribute(){}, removeAttribute(){},addEventListener(){},
-      replaceChildren(){},append(){},after(){},getBoundingClientRect:()=>({left:0}),clientWidth:500,offsetWidth:100,scrollLeft:0});
+      replaceChildren(){},append(){},after(){},click(){this.clicked=handlers.click({target:{closest:s=>s==='button'?{...this,closest:()=>null}:null}});},getBoundingClientRect:()=>({left:0}),clientWidth:500,offsetWidth:100,scrollLeft:0});
     return nodes.get(id);
   }
   const storage = new Map([['novel-blind-eval_admin',token]]);
-  const context = {$:node,signal:lifetime.signal,header(){},on(){},toast(){},
+  const context = {$:node,signal:lifetime.signal,header(){},on(target,event,fn){handlers[event]=fn;},toast(){},
     // Intentionally never settles: settings must not depend on this Promise.
     sessionReady:session || new Promise(()=>{}),sessionState:{user:null},refreshSession,
     poll:()=>({refresh(){}}),pollStatus(){},setTimeout(){},
@@ -74,7 +74,7 @@ function settings(respond, {session, token = '', refreshSession} = {}) {
     App:{mount:fn=>fn(context),motion:{enter(){}}},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/settings.js'),'utf8'),context);
-  return {node,calls,context,lifetime,click:id=>handlers.click({target:{closest:s=>s==='button'?{...node(id),closest:()=>null}:null}})};
+  return {node,calls,context,lifetime,handlers,click:id=>handlers.click({target:{closest:s=>s==='button'?{...node(id),closest:()=>null}:null}})};
 }
 const systemStatus = {storage:{backend:'drive',ready:false,authorized:true,error:'Google disconnected',recovery:{state:'needs_action'}},updates:{}};
 
@@ -115,9 +115,10 @@ test('settings does not expose controls after authentication rejection, and pres
 test('departed settings page ignores late initialization failure', async () => {
   let reject;
   const f = settings(() => new Promise((resolve,r)=>reject=r), {token:'synthetic-token'});
+  const before=f.node('#settingsLoading').textContent;
   f.lifetime.abort();reject(Error('late'));
   await tick();
-  assert.equal(f.node('#settingsLoading').textContent, undefined);
+  assert.equal(f.node('#settingsLoading').textContent, before);
 });
 
 test('explicit identity retry can restore authorized cookie access without a token', async () => {
@@ -134,8 +135,29 @@ test('pending session makes no privileged request; rejection after timeout offer
   let reject;
   const f=settings(async()=>systemStatus,{session:new Promise((resolve,r)=>reject=r)});
   await tick();assert.equal(f.calls.length,0);
+  assert.match(f.node('#settingsLoading').textContent,/正在验证管理员会话/);
   reject(Error('读取超时'));await tick();
   assert.equal(f.calls.length,0);assert.equal(f.node('#settingsRecovery').hidden,false);
   assert.equal(f.node('#login').hidden,false);
   assert.match(f.node('#settingsLoading').textContent,/设置暂时无法加载/);
+});
+
+test('sidebar retry uses the failed settings controller and restores the panel after identity recovery', async () => {
+  let retried=0, shellReads=0, delegated=0;
+  const f=settings(async()=>systemStatus,{session:Promise.reject(Error('identity locked')),refreshSession:async()=>{retried++;return {user:{role:'admin'}};}});
+  await tick();
+  assert.equal(f.node('#settingsRecovery').hidden,false);
+  const button={}, notice={querySelector:()=>button}, shell={Event,
+    updateHeaderSession(){},$:()=>({append(){}}),refreshSession:async()=>{shellReads++;},
+    document:{createElement:()=>notice,dispatchEvent:event=>{delegated++;f.handlers['nbe:retry-session'](event);return !event.defaultPrevented;}},
+  };
+  vm.runInNewContext(source.slice(source.indexOf('  function sessionFailed(){'),source.indexOf('  sessionReady.then(updateHeaderSession)'))+'\nthis.fail=sessionFailed;',shell);
+  shell.fail();await button.onclick({target:button});await f.node('#settingsRetry').clicked;
+  assert.equal(delegated,1);assert.equal(shellReads,0);assert.equal(retried,1);
+  assert.equal(f.node('#panel').hidden,false);assert.equal(f.node('#settingsRecovery').hidden,true);
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].url,'/api/admin/system');
+  await f.click('#cancelStorageRecovery');
+  assert.ok(f.calls.some(c=>c.url==='/api/admin/system/recovery/cancel'&&c.opts.method==='POST'));
+  // Once the page is healthy, the shell retains its ordinary identity retry.
+  await button.onclick({target:button});assert.equal(shellReads,1);
 });

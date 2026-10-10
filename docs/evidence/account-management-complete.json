@@ -1,0 +1,90 @@
+{
+  "date": "2026-10-10",
+  "branch": "codex/account-management-complete",
+  "base": "32adf0a1925b52e698ef53e8276c23709c587604",
+  "fixed_dependencies": [
+    "c95dad4ec997e6d1ad1a8a179af25d2fdd3ed19a",
+    "efbcd4ac24ac31df83c6bed2dab5feba364f557b"
+  ],
+  "python": {
+    "candidate_new": {
+      "passed": 30,
+      "seconds": 138.788,
+      "test_dispatch_hook": true
+    },
+    "integrated": {
+      "total": 133,
+      "passed_initial": 131,
+      "failed_initial": 2,
+      "seconds": 433.062,
+      "test_dispatch_hook": false
+    },
+    "transaction_fixture_repair": {
+      "passed": 4,
+      "seconds": 12.26
+    },
+    "strict_origin_positive_and_negative": {
+      "passed": 2,
+      "seconds": 6.856
+    },
+    "distinct_final_covered": 133,
+    "full_repository_run": false
+  },
+  "node": {
+    "total": 145,
+    "passed": 145,
+    "new_cases": 8
+  },
+  "browser": {
+    "transport": "real loopback HTTP with actual Handler routes, temporary synthetic accounts",
+    "viewport_width": 353,
+    "document_width": 338,
+    "observed": [
+      "primary login",
+      "account to users SPA navigation",
+      "search returns specified reader",
+      "reader details and management actions",
+      "reset confirmation and cancel",
+      "scrollable narrow dialog",
+      "ordinary administrator peer details have no mutation controls"
+    ],
+    "console_errors": [],
+    "password_mutation_via_browser": false,
+    "reset_write_coverage": "real HTTP and Node controller tests"
+  },
+  "external_services": {
+    "smtp": "mocked",
+    "google": "fake Drive",
+    "models": "none",
+    "production_access": false
+  },
+  "limits": [
+    "not a single all-green Python run",
+    "not full repository or release validation",
+    "no real SMTP delivery",
+    "no production upgrade"
+  ],
+  "source_sha256": {
+    "novel_blind_eval/account_management.py": "d6eabecd0fb2fe7e51eb71ddf0cd5356161a44feb868622e02df02cf70e36196",
+    "novel_blind_eval/account_management_http.py": "659856e5f5f9447fd6744b663483593c7ad750cf54bb6f73397afb968a8275e2",
+    "novel_blind_eval/server.py": "51035e9ff17c56dd244335620de2d4700c05162fc3d7f2f08aee140dafeb97bf",
+    "static/user-management.html": "3e74ee9be9beaf3131b424302c1eb073c74527d9fcd0669791c718c9fea6e51c",
+    "static/user-management.js": "63c2a165a11d4e4dc612fe182626416ee2df5693c99751d005961db46b022ed1",
+    "static/user-management.css": "2fe621b2f9257b066ff6da125bd567a8dac6de54038a4b87039373c9136410e4",
+    "static/account-reset.html": "b598fbb1994a8e842e6f0a6751913132f3b695aea331900de02c459e5a47e2ee",
+    "static/account-reset.js": "f61d5243d4b5896a3cdbbe6dbd8abacca61172e8f32d1d40f69001ce662b0471",
+    "static/app.js": "97cc3935c48d4831ebc9a549944d9494eb01664ed4e8dc73a07fdeaebd31ff9c",
+    "static/account.html": "adc5f9cccc934eaaec8e6c5abfc81225bfe6d760067d7d2896f226978e48e410",
+    "tests/test_account_management_complete.py": "850821351352cf8eba85bc0395bee436cafa598bc6027c427fddd413a0fbcffe",
+    "tests/test_admin_account_security.py": "8e6b14a235d446492e35d632e1c4d38e2528bf568d6d3802663ab08b067ab6ad",
+    "tests/account-management-complete.test.cjs": "706af21a18113d80764f3072069d4ad1c53397496548e49f9697734c58a1bf42"
+  },
+  "local_log_sha256": {
+    "account-existing-regression.txt": "3a1f220f19f46e0ac864c643a0017254d8723ff9908a2cf66fd36a0230cbc53d",
+    "account-final-targeted.txt": "bc10c80de31a05b130c685b048b76d862d25bb469b80ad0951eabe77b71e0e22",
+    "account-integrated-regression.txt": "88d5d2adde8fbfd98426cf4b3313ca01e34f17eedc6a5fffe2f5885a078a452f",
+    "account-management-test-output.txt": "1b33858db7bf827e06f65d9dab4ccc0a7d164ea46bee60ff83be06a5aed4281e",
+    "account-node-regression.txt": "fce77481fae6447eff6063f249a276b0d4fe590de985e362decc0db55a86b686",
+    "account-origin-final.txt": "73c5a8836c262c4f35c0c0e62e44def3ca09c2b9e8efd2329f8d0d372d971310"
+  }
+}

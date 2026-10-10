@@ -48,7 +48,7 @@ class LocalAuthSettings(unittest.TestCase):
         self.assertEqual(self.reader.login('role-reader', 'reader-password')[0], 200)
         path = f'/api/admin/users/{uid}'
         self.assertEqual(self.reader.call('PUT', path, {'role': 'admin'})[0], 403)
-        self.assertEqual(self.admin.call('PUT', path, {'role': 'admin'})[0], 200)
+        self.assertEqual(self.admin.manage_user(path, {'role': 'admin'})[0], 200)
 
     def test_malformed_settings_are_rejected_without_false_format_errors_or_partial_writes(self):
         before = self.admin.call('GET', '/api/admin/settings')[1]

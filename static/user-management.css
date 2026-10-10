@@ -1,0 +1,9 @@
+.account-management .account-filters{display:grid;grid-template-columns:minmax(12rem,2fr) 1fr 1fr auto;gap:1rem;align-items:end}
+.account-management dialog{width:min(38rem,calc(100vw - 2rem));max-height:85vh;overflow:auto;border:1px solid var(--line,#ddd);border-radius:16px;padding:1.5rem;background:var(--paper,#fff);color:inherit}
+.account-management dialog::backdrop{background:rgb(0 0 0 / .35)}
+.account-management td,.account-management th{overflow-wrap:anywhere}
+.account-management .account-meta{display:grid;grid-template-columns:auto 1fr;gap:.5rem 1rem}
+.account-management .account-meta dd{margin:0;overflow-wrap:anywhere}
+.account-management .actions{flex-wrap:wrap;gap:.6rem}
+.account-management #resetLink{width:100%;overflow-wrap:anywhere;resize:vertical}
+@media(max-width:700px){.account-management .account-filters{grid-template-columns:1fr 1fr}.account-management .account-filters label:first-child{grid-column:1/-1}.account-management .account-filters button{align-self:center}}

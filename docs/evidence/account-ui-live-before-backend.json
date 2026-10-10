@@ -1,0 +1,30 @@
+{
+  "acceptance_sha": "e7fdc74fe9dc1c3114727e1ab22445a7414a13c0",
+  "backend_baseline": "32adf0a1925b52e698ef53e8276c23709c587604",
+  "frontend_branch": "codex/account-management-ui",
+  "stage": "frontend-only; backend fix not combined",
+  "results": [
+    {
+      "mode": "guest-root",
+      "passed": false,
+      "error": "TimeoutError: locator.waitFor: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('#authForm') to be visible\u001b[22m\n",
+      "pageErrors": []
+    },
+    {
+      "mode": "admin-offline-recovery",
+      "passed": false,
+      "error": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n\n503 !== 200\n",
+      "pageErrors": []
+    },
+    {
+      "mode": "identity-busy-retry",
+      "passed": false,
+      "error": "TimeoutError: page.waitForFunction: Timeout 5000ms exceeded.",
+      "pageErrors": []
+    },
+    {
+      "mode": "reader-restricted",
+      "passed": true
+    }
+  ]
+}

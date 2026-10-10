@@ -54,7 +54,7 @@ const baseListing = {
   is_primary_admin: true,
   users: [
     {id: 1, username: 'admin', email: 'admin@example.invalid', role: 'admin', is_primary_admin: true, verified: true, disabled: false},
-    {id: 2, username: 'reader<&', email: 'reader@example.invalid', role: 'reader', is_primary_admin: false, verified: true, disabled: false},
+    {id: 2, revision: 7, username: 'reader<&', email: 'reader@example.invalid', role: 'reader', is_primary_admin: false, verified: true, disabled: false},
     {id: 3, username: 'other-admin', email: 'other@example.invalid', role: 'admin', is_primary_admin: false, verified: true, disabled: false},
   ],
 };
@@ -82,7 +82,7 @@ test('role change sends only the role field and reports revoked sessions', async
   const write = f.calls.find(call => call.method === 'PUT');
   assert.equal(write.url, '/api/admin/users/2');
   assert.equal(write.method, 'PUT');
-  assert.deepEqual(JSON.parse(JSON.stringify(write.body)), {role: 'admin'});
+  assert.deepEqual(JSON.parse(JSON.stringify(write.body)), {action: 'role', value: 'admin', revision: 7, confirm: true});
   assert.match(f.$('#adminUsersStatus').textContent, /会话/);
 });
 
