@@ -478,6 +478,9 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path.rstrip("/") or "/"
         try:
+            from . import client_http
+            if client_http.dispatch(self, method):
+                return
             from . import account_management_http
             if account_management_http.dispatch(self, method):
                 return

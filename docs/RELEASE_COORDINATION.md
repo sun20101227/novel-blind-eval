@@ -132,6 +132,8 @@
 
 | codex/account-management-complete | 基于50fe0ec仅修早拒绝测试：真实业务PUT /api/admin/variants/2严格401/API密钥头重复；账户/accounts/2与/users/2分别严格403/此操作仅允许账户登录会话；不改应用dispatch或任何应用代码 | test_http_rejection_body 6/6（3.596秒）：三个端点各10次延迟小body、缺失1GiB body小于1秒、Connection close与worker释放，body/read_body/change/legacy admin/identity均零调用；本地与Drive账户凭据/CSRF回归2/2（7.875秒）。应用与50fe0ec无差异；未重跑全仓，未改版本/标签/Release/main | Codex |
 
+| codex/desktop-prompt-sync | 复用网站账号的设备码+PKCE S256浏览器明确授权；独立prompts:read限时令牌绑定批准会话，可撤销且改密/禁用/重置失效；仅active正式公开发布提示词的有界revision/replace快照与原始UTF8 SHA256；授权页复用现有网站样式，fanqie原项目零修改。契约DESKTOP_PROMPT_SYNC.md已与客户端负责人对齐 | 新增本地/Drive真实HTTP21/21（84.044秒），原登录/页面/早拒绝19/19（51.493秒），原前端13/13；真实浏览器登录→填码明确授权→兑换→授权列表→撤销通过，控制台0错误；跨项目真实HttpClient联调待固定提交后补证据。仅临时身份/合成提示词，无生产/模型调用；未改版本/标签/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
