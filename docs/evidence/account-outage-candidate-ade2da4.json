@@ -1,0 +1,417 @@
+{
+  "date": "2026-10-10",
+  "application_candidate": "ade2da4068bcae34d145e9d8b124c22e6672b082",
+  "source_integrity": {
+    "archive_sha256": "5593963567fa4eec3fad22cc8b85dfb549277a9365e132d1e691e12b4567e2ac",
+    "tracked_files_compared": 659,
+    "changed_files": []
+  },
+  "synthetic_api_browser": {
+    "results": [
+      {
+        "mode": "auth-503",
+        "checks": [
+          {
+            "name": "failure ends endless verification",
+            "passed": true,
+            "detail": "设置暂时无法加载，请检查连接后重试。已有登录状态和输入已保留。"
+          },
+          {
+            "name": "failure offers visible retry or login",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "unknown identity never opens administrator panel",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "unknown identity does not request protected status",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "sidebar has explicit recovery state",
+            "passed": true,
+            "detail": "登录 / 注册\n\n账户状态暂时无法读取，现有登录状态保留。\n\n重试账户状态\n\n管理员维护"
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      },
+      {
+        "mode": "auth-timeout",
+        "checks": [
+          {
+            "name": "failure ends endless verification",
+            "passed": true,
+            "detail": "设置暂时无法加载，请检查连接后重试。已有登录状态和输入已保留。"
+          },
+          {
+            "name": "failure offers visible retry or login",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "unknown identity never opens administrator panel",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "unknown identity does not request protected status",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "sidebar has explicit recovery state",
+            "passed": true,
+            "detail": "登录 / 注册\n\n账户状态暂时无法读取，现有登录状态保留。\n\n重试账户状态\n\n管理员维护"
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      },
+      {
+        "mode": "config-timeout",
+        "checks": [
+          {
+            "name": "admin rescue panel usable without Google/config",
+            "passed": true,
+            "detail": "正在验证管理员会话…"
+          },
+          {
+            "name": "admin identity visible independently of config",
+            "passed": true,
+            "detail": "验\n验收管理员\n账户设置\n退出"
+          },
+          {
+            "name": "admin navigation available",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "recovery button sends authorized request",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "recovery result visible",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          },
+          {
+            "method": "GET",
+            "path": "/api/admin/system"
+          },
+          {
+            "method": "POST",
+            "path": "/api/admin/system/recovery/cancel"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      },
+      {
+        "mode": "admin-recovery",
+        "checks": [
+          {
+            "name": "admin rescue panel usable without Google/config",
+            "passed": true,
+            "detail": "正在验证管理员会话…"
+          },
+          {
+            "name": "admin identity visible independently of config",
+            "passed": true,
+            "detail": "验\n验收管理员\n账户设置\n退出"
+          },
+          {
+            "name": "admin navigation available",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "recovery button sends authorized request",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "recovery result visible",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          },
+          {
+            "method": "GET",
+            "path": "/api/admin/system"
+          },
+          {
+            "method": "POST",
+            "path": "/api/admin/system/recovery/cancel"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      },
+      {
+        "mode": "reader-denied",
+        "checks": [
+          {
+            "name": "non-admin cannot open panel",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "login/recovery UI becomes visible",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no recovery mutation",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no administrator navigation",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      },
+      {
+        "mode": "expired-denied",
+        "checks": [
+          {
+            "name": "non-admin cannot open panel",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "login/recovery UI becomes visible",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no recovery mutation",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no administrator navigation",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "no unhandled page script errors",
+            "passed": true,
+            "detail": ""
+          },
+          {
+            "name": "session cookie preserved",
+            "passed": true,
+            "detail": ""
+          }
+        ],
+        "calls": [
+          {
+            "method": "GET",
+            "path": "/api/auth/me"
+          },
+          {
+            "method": "GET",
+            "path": "/api/config"
+          }
+        ],
+        "errors": [],
+        "blocked": []
+      }
+    ]
+  },
+  "real_http_browser": {
+    "results": [
+      {
+        "mode": "guest-root",
+        "passed": true
+      },
+      {
+        "mode": "admin-offline-recovery",
+        "passed": true
+      },
+      {
+        "mode": "identity-busy-retry",
+        "passed": true
+      },
+      {
+        "mode": "reader-restricted",
+        "passed": true
+      },
+      {
+        "mode": "users-anonymous",
+        "passed": true
+      },
+      {
+        "mode": "users-navigation",
+        "passed": true
+      },
+      {
+        "mode": "users-identity-busy",
+        "passed": true
+      },
+      {
+        "mode": "reset-public",
+        "passed": true
+      },
+      {
+        "mode": "reset-error-retry",
+        "passed": true
+      },
+      {
+        "mode": "reset-one-use",
+        "passed": true
+      }
+    ]
+  },
+  "boundaries": [
+    "No application source edits; tests run against exact git archive export.",
+    "Only loopback HTTP with synthetic Google/Drive and temporary identity data; no model, SMTP, production or real Google calls.",
+    "Not full Python release gate or deployment acceptance."
+  ],
+  "verdict": "passed_scoped_acceptance",
+  "python_combined": {
+    "tests": 22,
+    "passed": 22,
+    "seconds": 90.297,
+    "modules": [
+      "updated test_google_outage_acceptance:11",
+      "test_drive_page_access:7",
+      "test_account_management_pages:4"
+    ]
+  },
+  "python_additional": {
+    "tests": 5,
+    "passed": 5,
+    "seconds": 24.011
+  },
+  "node": {
+    "tests": 145,
+    "passed": 145,
+    "seconds": 1.8414435
+  },
+  "blocking_findings": [],
+  "fixed_findings": [
+    "Anonymous /users and static alias redirect to login; readers and invalid authority still denied.",
+    "Identity-lock navigation returns bounded 503 HTML; cookie retained; retry after lock release reaches live directory; API stays 503 JSON."
+  ],
+  "visual_review": [
+    "6b46ad3 auth-503 desktop sidebar login and retry no longer overlap.",
+    "ade2da4 users-identity-busy screenshot after successful retry: searchable account directory visible.",
+    "ade2da4 reset-one-use-success screenshot: password saved and login link visible; password form hidden."
+  ],
+  "harness_corrections": [
+    "Old role requests migrated to effective action/value/revision/confirm, with explicit ordinary-admin 403 and primary-admin 200 plus target session revocation.",
+    "Reset replay navigates to a new document before reopening link; same-document fragment navigation intentionally leaves completed form hidden.",
+    "Cookie and Referer absence verified using Playwright allHeaders(), not abbreviated headers().",
+    "Discarded initial python-updated.txt run with wrong workspace import resolution; counted only later runs that prepend candidate source and print imported application path."
+  ]
+}
