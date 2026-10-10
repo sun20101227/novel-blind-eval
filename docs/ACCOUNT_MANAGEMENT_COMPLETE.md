@@ -98,3 +98,13 @@ Keycloak 源码固定 SHA 来自官方 `keycloak/keycloak` 的 HEAD。这里只�
 集成后仍需完成最终全仓 Python/归档启动门禁、最新固定 Google 故障独立验收和部署后真实 SMTP 送达验收。本轮只验证以上账号范围与 7 项故障页面回归，没有宣称整站故障独立验收或生产升级完成。
 
 没有生产操作、真实 SMTP/Google/模型调用、密码或密钥展示、删除用户、版本号修改、发布说明/标签/Release/main 推送。最终全仓发布门禁、部署后验收和真实邮件送达由总控负责。浏览器重置提交以 HTTP/页面脚本测试验收，不声称代用户在生产浏览器更改过密码。
+
+## 固定 6b46ad3 发布候选复核与页面阻塞修复
+
+基于 `6b46ad38d0df8a299912b7d756d4a97f8cabdbf8`，仅修复 `/users` 与 `/static/user-management.html` 提前分发时将账户异常一律转为 JSON 的回归。页面现在使用既有 `Handler.page` 登录跳转/角色/必须改密边界，503 使用既有 `account_unavailable_page` 恢复 HTML，保留 Cookie；读取页面壳不再运行管理 schema 迁移。公开重置表单保持独立，API 仍按原有严格权限和 JSON 错误处理，重置逻辑未改动。
+
+- 原样运行验收负责人 `tools/review_account_outage_candidate.py`：5/5，24.731 秒。两个原失败场景关闭，锁忙页面约 1 秒返回 503 HTML，API 503 JSON；匿名跳登录、普通用户拒绝、故障重置一次性及新旧 API 权限/CAS 保持。
+- 新增 `test_account_management_pages.py`：4/4，19.670 秒，本地/Drive 页面别名、匿名、普通用户、显式 API 凭据、过期/撤销/必须改密会话，API 错误类型不变。
+- 修改页面边界之前，固定 6b46ad3 的独立真实 HTTP 安全探针 6/6，34.411 秒（本地与模拟 Drive 各三场景）：SMTP 失败明确 502 且旧链接作废，重新明确手动交付可完成；旧个人 key 在发起/完成后均以真实 `/api/user/variants` 请求被拒绝；旧 SMTP 请求失败不误删更新的链接；主账号/本人/同级管理员保护、显式管理员 key 或安装口令不能借 Cookie 执行管理，旧端点不接受裸字段或过时修订号。源码审查无本范围额外发布阻塞。
+
+上述仅合成 SMTP/Drive；真实 SMTP 送达没有验证，仍为部署限制。原全仓 Python/发布门禁由总控运行，不以本范围检查替代。

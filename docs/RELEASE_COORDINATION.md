@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/account-management-complete | 6b46ad3候选最小阻塞修复：/users及静态别名复用HTML登录跳转与受控账户恢复页，补入统一管理员页面门禁；API仍严格JSON鉴权，不改密码重置逻辑 | 原样review_account_outage_candidate.py 5/5（24.731秒），新增页面权限本地/Drive 4/4（19.670秒）；固定候选独立重置邮件失败/手动fallback/个人key失效/新旧端点权限探针6/6（34.411秒）。真实SMTP未验，仅部署限制；无生产/版本/标签/Release/main改动 | Codex |
 | codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |
 | codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |

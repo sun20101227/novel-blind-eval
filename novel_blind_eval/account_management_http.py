@@ -81,9 +81,15 @@ def dispatch(handler, method):
             management.require(handler.headers.get_all(name) is None, '此操作仅允许账户登录会话', 403)
         if path in pages:
             management.require(method == 'GET', '没有这个接口', 404)
-            with identity() as c:
-                management.actor(c, handler.read_session_token())
-            handler.static(pages[path])
+            # Page navigation follows the same boundary as the other protected
+            # shells: no session redirects to login, authority outages render
+            # recovery HTML, and no business/schema writes precede the shell.
+            if config.STORAGE_BACKEND == 'drive':
+                handler._user = accounts.session(handler.read_session_token())
+            else:
+                with db.connect() as c:
+                    handler._user = auth.session(c, handler.read_session_token())
+            handler.page(pages[path], path, url.query)
             return True
         match = re.fullmatch(r'/api/admin/(?:accounts|users)(?:/([1-9][0-9]{0,18}|audit))?', path)
         management.require(reset or match, '没有这个接口', 404)
@@ -130,7 +136,13 @@ def dispatch(handler, method):
         handler.send_json(result, status=502 if result.get('delivery') == 'failed' else 200,
                           extra_headers=[('Referrer-Policy', 'no-referrer')])
     except (auth.AuthError, ApiError) as exc:
-        handler.send_json({'error': str(exc)}, exc.status)
+        if path in pages and exc.status == 503:
+            handler.account_unavailable_page(str(exc))
+        else:
+            handler.send_json({'error': str(exc)}, exc.status)
     except (sqlite3.Error, OSError):
-        handler.send_json({'error': '账户服务暂不可用，请重新加载核对状态'}, 503)
+        if path in pages:
+            handler.account_unavailable_page('账户服务暂不可用，请重新加载核对状态')
+        else:
+            handler.send_json({'error': '账户服务暂不可用，请重新加载核对状态'}, 503)
     return True

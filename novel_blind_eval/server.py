@@ -244,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect('/login?next=' + quote(path + ('?' + query if query else ''), safe=''))
             if name in ('human-ai-inventory.html', 'admin.html', 'workspace.html', 'jobs.html', 'library.html',
                         'update.html', 'settings.html', 'integrations.html', 'operations.html', 'experiments.html',
-                        'automation.html', 'model-evolution.html', 'long-context.html'):
+                        'automation.html', 'model-evolution.html', 'long-context.html', 'user-management.html'):
                 need(self.is_admin(), '只有管理员能打开此页面', 403)
         target = None
         if config.STORAGE_BACKEND == 'drive' and name in ('update.html', 'operations.html'):
