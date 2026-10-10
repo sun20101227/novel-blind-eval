@@ -134,7 +134,7 @@
 
 | codex/desktop-prompt-sync | 复用网站账号的设备码+PKCE S256浏览器明确授权；独立prompts:read限时令牌绑定批准会话，可撤销且改密/禁用/重置失效；仅active正式公开发布提示词的有界revision/replace快照与原始UTF8 SHA256；授权页复用现有网站样式，fanqie原项目零修改。契约DESKTOP_PROMPT_SYNC.md已与客户端负责人对齐 | 新增本地/Drive真实HTTP21/21（84.044秒），原登录/页面/早拒绝19/19（51.493秒），原前端13/13；真实浏览器登录→填码明确授权→兑换→授权列表→撤销通过，控制台0错误；跨项目真实HttpClient联调待固定提交后补证据。仅临时身份/合成提示词，无生产/模型调用；未改版本/标签/Release/main | Codex |
 
-| codex/desktop-prompt-sync | 固定应用a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1后跨项目真实HttpClient联调完成；本次追加只含文档与原始脱敏报告，服务器代码保持不变 | 客户端实际调用临时Python服务器19/19：网站登录/CSRF/PKCE/me/首快照/unchanged/替换/回滚/停用/管理越权拒绝/退出隐藏缓存/撤销401；报告docs/evidence/client-prompt-contract-a9d1f11.json（SHA256 07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6）。最终Drive故障和旧个人key兼容3/3；非全仓、无生产或版本/main/标签/Release操作 | Codex |
+| codex/desktop-prompt-sync | 固定应用a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1后跨项目真实HttpClient联调完成；本次追加只含文档与原始脱敏报告，服务器代码保持不变 | 客户端实际调用临时Python服务器19/19：网站登录/CSRF/PKCE/me/首快照/unchanged/替换/回滚/停用/管理越权拒绝/退出隐藏缓存/撤销401；报告docs/evidence/client-prompt-contract-a9d1f11.json（客户端原始文件SHA256 07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6）。最终Drive故障和旧个人key兼容3/3；非全仓、无生产或版本/main/标签/Release操作 | Codex |
 
 ## 已合并功能记录
 
