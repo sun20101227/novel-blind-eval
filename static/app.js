@@ -283,7 +283,12 @@ function header(current){
     const notice=document.createElement('div');notice.className='meta';notice.id='sessionRetryNotice';
     notice.innerHTML='<p>账户状态暂时无法读取，现有登录状态保留。</p><button class="ghost" type="button">重试账户状态</button><p><a href="/settings">管理员维护</a></p>';
     $('#accountNav').append(notice);
-    notice.querySelector('button').onclick=async e=>{e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}};
+    notice.querySelector('button').onclick=async e=>{
+      // A failed page may need both identity and its protected data reloaded.
+      // Let its scoped controller handle one retry before falling back to the shell.
+      if(!document.dispatchEvent(new Event('nbe:retry-session',{cancelable:true})))return;
+      e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}
+    };
   }
   sessionReady.then(updateHeaderSession).catch(sessionFailed);
   Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
