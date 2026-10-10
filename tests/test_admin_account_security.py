@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import test_auth
 import test_cloud
-from novel_blind_eval import accounts, admin_keys, auth, config, db, maintenance, server, user_keys
+from novel_blind_eval import accounts, admin_keys, auth, config, db, maintenance, server, user_keys, account_management
 
 
 class AccountSecurityChecks:
@@ -48,7 +48,7 @@ class AccountSecurityChecks:
                     for t in ('users', 'sessions', 'email_codes', 'recovery_codes')}
 
     def role(self, role, client=None, headers=None, path=None):
-        return (client or self.primary).call('PUT', path or self.target, {'role': role}, headers)
+        return (client or self.primary).manage_user(path or self.target, {'role': role}, headers)
 
     def assert_rejected(self, result):
         self.assertIn(result[0], (400, 401, 403, 404, 409), result)
@@ -167,13 +167,13 @@ class AccountSecurityChecks:
         self.assert_rejected(self.role('admin'))
 
     def test_role_authorization_rechecks_session_before_mutation(self):
-        original = server.Handler.admin
+        original = account_management.change
         primary_id = self.primary_id
-        def revoke(handler, c, method, parts, query):
-            if method == 'PUT' and parts == ['users', str(self.reader_id)]:
-                c.execute('DELETE FROM sessions WHERE user_id=?', (primary_id,))
-            return original(handler, c, method, parts, query)
-        with patch.object(server.Handler, 'admin', revoke):
+        def revoke(c, token, csrf, uid, body):
+            c.execute('DELETE FROM sessions WHERE user_id=?', (primary_id,))
+            c.commit()
+            return original(c, token, csrf, uid, body)
+        with patch.object(account_management, 'change', revoke):
             self.assert_rejected(self.role('admin'))
         self.assertEqual(self.row(self.reader_id)['role'], 'reader')
 
@@ -186,13 +186,16 @@ class AccountSecurityChecks:
     def test_session_revoked_while_waiting_for_write_lock_cannot_change_roles(self):
         # In local mode initial authentication happens before acquiring the
         # writer lock. A password change may revoke that session meanwhile.
-        enter = db.tx.__enter__
-        def revoke_before_mutation(transaction):
-            result = enter(transaction)
-            transaction.c.execute('DELETE FROM sessions WHERE user_id=?', (self.primary_id,))
-            return result
-        with patch.object(db.tx, '__enter__', revoke_before_mutation):
+        original = account_management.actor
+        checked = []
+        def revoke_before_mutation(c, token, csrf=None):
+            if c.in_transaction and csrf is not None:
+                checked.append(True)
+                c.execute('DELETE FROM sessions WHERE user_id=?', (self.primary_id,))
+            return original(c, token, csrf)
+        with patch.object(account_management, 'actor', revoke_before_mutation):
             self.assert_rejected(self.role('admin'))
+        self.assertEqual(checked, [True])
         self.assertEqual(self.row(self.reader_id)['role'], 'reader')
 
     def test_duplicate_api_credentials_never_fall_back_to_primary_session(self):
@@ -247,6 +250,8 @@ class AccountSecurityChecks:
                 c.execute('UPDATE users SET password_hash=? WHERE id=?',
                           (auth.password_hash('strong-legacy-password'), self.primary_id))
         with self.identity() as c:
+            # A genuinely pre-column database cannot have the new update trigger.
+            c.execute('DROP TRIGGER IF EXISTS account_management_update')
             c.execute('ALTER TABLE users DROP COLUMN must_change_password')
             before = {t: [dict(r) for r in c.execute('SELECT * FROM ' + t + ' ORDER BY 1')]
                       for t in ('users', 'sessions')}

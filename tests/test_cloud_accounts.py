@@ -286,7 +286,7 @@ with accounts.connect() as c:
         self.assertEqual(admin.login('admin', 'test-token')[0], 200)
         path = '/api/admin/users/' + str(reader['id'])
         self.assertEqual(admin.call('PUT', path, {'disabled': True}, {'X-CSRF-Token': ''})[0], 403)
-        self.assertEqual(admin.call('PUT', path, {'disabled': True})[0], 200)
+        self.assertEqual(admin.manage_user(path, {'disabled': True})[0], 200)
         self.assertIsNone(self.client.call('GET', '/api/auth/me')[1]['user'])
         self.assertEqual(self.client.login('reader', 'reader-password')[0], 401)
         with accounts.connect() as c:
