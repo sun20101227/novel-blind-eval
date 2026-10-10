@@ -118,6 +118,7 @@
 | codex/evolution-human-loop | 真实隔离浏览器验收后补齐已有独立演进计划入口、新票等待原因、独立启停和主管理员明确批准/启用；旧连续研究列表排除计划运行；提交幂等及单飞保护。保留旧固定提交，详见 docs/EVOLUTION_USER_ACCEPTANCE.md | Python 连续演进 11/11；Node 定向 12/12；浏览器创建甲乙、甲暂停恢复、甲 3/3 新票批准但未启用、乙仍 0/3、普通管理员只读通过，console error 为空；合成模型/临时库，未验生产；语法及 diff-check 通过，未改 schema/路由/版本/标签/Release/main | Codex |
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
+| codex/account-management-ui | 账户管理侧栏入口、前置管理区、搜索/角色/状态筛选；保留唯一主管理员角色授权与普通管理员读者启停边界；修复 settings 身份 Promise 拒绝/超时、侧栏空白、登录维护入口和 SPA 错误响应跳转。仅前端及测试，未触碰后端或其他工作区草稿。见 ACCOUNT_MANAGEMENT_UI.md | Node 136/136；Python 账户权限41/41、维护5/5；原样独立浏览器28b3c6b六场景40/40；其Python11项仍6过5红（52子断言，后端页面壳/账户锁待组合修复）；本地四宽度检查、语法与diff-check通过；无生产操作/版本/标签/Release/main | Codex |
 
 | codex/google-outage-acceptance | 独立基线32adf0a故障验收：根页JSON、登录回根页/冷进程重启、账户锁有界性、Google网络/token失败、业务拒绝与主admin授予权限；完整设置页浏览器复现sessionReady拒绝后无限验证，见GOOGLE_OUTAGE_ACCEPTANCE.md。只测试/报告，待后端/UI固定SHA | Python11项：6通过、5项红（52失败子断言、0错误/跳过）；浏览器6场景4过2红、32/40检查。故障明确复现，非发布通过；真实loopback/合成Google与UI API、无模型/生产写入；未改版本/main/标签/Release | Codex 独立验收 |
 
