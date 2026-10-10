@@ -110,6 +110,11 @@ class GoogleOutageAcceptance(unittest.TestCase):
         self.assertEqual(result['status'], 200, result)
         return client
 
+    def role_change_body(self, primary):
+        detail = primary.call('GET', f'/api/admin/accounts/{self.uid}')
+        self.assertEqual(detail['status'], 200, detail)
+        return dict(action='role', value='admin', revision=detail['json']['user']['revision'], confirm=True)
+
     def outage(self, kind):
         # Exercise real Client.authorize -> token_exchange -> request error
         # classification -> Store.attach, rather than assigning store.error.
@@ -265,6 +270,7 @@ class GoogleOutageAcceptance(unittest.TestCase):
         before = self.fx.remote.data
         for kind in FAULTS:
             self.outage(kind)
+            role_body = self.role_change_body(primary)
             for actor, expected in ((self.client(), 401), (reader, 403), (operator, 200), (primary, 200)):
                 with self.subTest(fault=kind, system_status=expected):
                     self.assert_shell(actor.call('GET', '/settings'))
@@ -277,8 +283,10 @@ class GoogleOutageAcceptance(unittest.TestCase):
                                    (primary, {'X-Admin-Token': 'test-token'}), (primary, {'X-API-Key': admin_key}),
                                    (primary, {'X-API-Key': personal_key}), (primary, {'X-API-Key': 'invalid'})):
                 with self.subTest(fault=kind, headers=tuple(headers), rescue=actor is rescue):
-                    result = actor.call('PUT', path, {'role': 'admin'}, headers)
+                    result = actor.call('PUT', path, role_body, headers)
                     self.assertIn(result['status'], (401, 403), result)
+                    if actor is operator:
+                        self.assertEqual(result['status'], 403, 'Valid role payload must be denied by operator authorization')
                     with accounts.connect() as c:
                         self.assertEqual(c.execute('SELECT role FROM users WHERE id=?', (self.uid,)).fetchone()[0], 'reader')
         self.assertEqual(before, self.fx.remote.data)
@@ -288,6 +296,7 @@ class GoogleOutageAcceptance(unittest.TestCase):
         primary = self.signed_in()
         reader = self.signed_in('outage-reader', 'reader-password')
         path = f'/api/admin/users/{self.uid}'
+        role_body = self.role_change_body(primary)
         for operation in ('expire', 'revoke', 'must_change_password'):
             with accounts.connect() as c:
                 if operation == 'expire':
@@ -297,11 +306,11 @@ class GoogleOutageAcceptance(unittest.TestCase):
                 else:
                     c.execute('UPDATE users SET must_change_password=1 WHERE id=?', (self.primary_id,))
             with self.subTest(operation=operation):
-                self.assertIn(primary.call('PUT', path, {'role': 'admin'})['status'], (401, 403))
+                self.assertIn(primary.call('PUT', path, role_body)['status'], (401, 403))
             with accounts.connect() as c:
                 c.execute('UPDATE users SET must_change_password=0 WHERE id=?', (self.primary_id,))
             primary = self.signed_in()
-        self.assertEqual(primary.call('PUT', path, {'role': 'admin'})['status'], 200)
+        self.assertEqual(primary.call('PUT', path, self.role_change_body(primary))['status'], 200)
         self.assertIsNone(reader.call('GET', '/api/auth/me')['json']['user'])
         with accounts.connect() as c:
             self.assertEqual(c.execute('SELECT role FROM users WHERE id=?', (self.uid,)).fetchone()[0], 'admin')

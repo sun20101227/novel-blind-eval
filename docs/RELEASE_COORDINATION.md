@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/google-outage-acceptance | 固定ade2da4最终独立验收：旧role请求迁移为有效action/value/revision/confirm，保留普通admin403、主admin200+撤销会话；新增账号页/公开重置/一次性重置浏览器与HTTP工具，仅测试报告。6b46ad3的/users匿名及锁忙JSON阻塞已解除，历史红灯保留于GOOGLE_OUTAGE_ACCEPTANCE.md | Python原故障11+Drive页面7+账号页面4共22/22，新增独立5/5；Node145/145；合成API浏览器40/40、真实HTTP10/10。归档逐文件SHA256不变，临时服务与凭据清理；无生产/真实模型/SMTP/版本/main/tag/Release。仅本专项通过，整仓发布门禁交总控 | Codex 独立验收 |
 | codex/evolution-human-loop | 7efa1f3：提交现有多计划/候选真人关联代码与只读 check_request/reserve_check 契约；最小修复模型阶段暂停误入 needs_review，保留未知确认/预算账本/已确认输出；停止扩展 schema/路由/页面。arena 两处接线及其恢复分类由 arena 负责人完成，缺 adapter 时等待依赖不发送；Drive 恢复由资源治理统一实现。见 docs/EVOLUTION_HUMAN_LOOP.md | 演进/恢复/撤销/审批/Drive 故障/迁移 40/40，补充每日限额/arena 槽位暂停及 supply 8/8；语法与 diff-check 通过。测试内接线，不声称 arena 固定版本已集成；未跑页面或全量发布门禁；未改版本/标签/Release/main | Codex |
 | codex/evolution-human-loop | 独立隔离补丁：封存 evaluation 长篇的 reference_chapters，旧无 split 仍视为 evaluation；仅接受列表中的字符串，兼容旧记录及异常结构；阻止跨模块训练提议与人工 AI 公共来源复用参考正文，无 schema/路由/arena 文件改动 | 新增隔离回归 4/4（移除演进计划 WIP 后仍独立通过）；反馈及人工 AI 回归合计 25/25；合成模型/本地 HTTP/模拟 Drive，未改版本/标签/Release/main | Codex |
 | codex/long-arena-supply | 679e954 后续必需 UI 修复：补齐长篇管理页内联模板字符串结束符，解除整页初始化阻断；新增实际执行初始化/刷新 VM 回归、两条真实 HTTP 与后台调度用户链；验收边界见 ARENA_USER_ACCEPTANCE.md。须与679一起交付，不将旧静态文案测试视为页面可执行 | 定向 Python2/2、Node3/3；真实桌面浏览器登录、长篇页初始化、新增任务字段与保存停用双臂任务通过，0模型调用；VM使用mock DOM/API，不称视觉验收。未重跑全量，原临时适配组合42/42仍待原样固定验收；未改版本/标签/Release/main | Codex |
