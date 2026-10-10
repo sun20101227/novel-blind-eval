@@ -119,6 +119,8 @@
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
 
+| codex/google-outage-acceptance | 独立基线32adf0a故障验收：根页JSON、登录回根页/冷进程重启、账户锁有界性、Google网络/token失败、业务拒绝与主admin授予权限；完整设置页浏览器复现sessionReady拒绝后无限验证，见GOOGLE_OUTAGE_ACCEPTANCE.md。只测试/报告，待后端/UI固定SHA | Python11项：6通过、5项红（52失败子断言、0错误/跳过）；浏览器6场景4过2红、32/40检查。故障明确复现，非发布通过；真实loopback/合成Google与UI API、无模型/生产写入；未改版本/main/标签/Release | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

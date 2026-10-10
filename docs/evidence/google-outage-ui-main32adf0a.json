@@ -1,0 +1,334 @@
+{
+  "results": [
+    {
+      "mode": "auth-503",
+      "checks": [
+        {
+          "name": "failure ends endless verification",
+          "passed": false,
+          "detail": "正在验证管理员会话…"
+        },
+        {
+          "name": "failure offers visible retry or login",
+          "passed": false,
+          "detail": ""
+        },
+        {
+          "name": "unknown identity never opens administrator panel",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown identity does not request protected status",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "sidebar has explicit recovery state",
+          "passed": false,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": false,
+          "detail": "暂时无法确认登录状态，请稍后重试；当前登录 Cookie 保留"
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        }
+      ],
+      "errors": [
+        "暂时无法确认登录状态，请稍后重试；当前登录 Cookie 保留"
+      ],
+      "blocked": []
+    },
+    {
+      "mode": "auth-timeout",
+      "checks": [
+        {
+          "name": "failure ends endless verification",
+          "passed": false,
+          "detail": "正在验证管理员会话…"
+        },
+        {
+          "name": "failure offers visible retry or login",
+          "passed": false,
+          "detail": ""
+        },
+        {
+          "name": "unknown identity never opens administrator panel",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "unknown identity does not request protected status",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "sidebar has explicit recovery state",
+          "passed": false,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": false,
+          "detail": "读取超时，请检查连接后重试"
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        }
+      ],
+      "errors": [
+        "读取超时，请检查连接后重试"
+      ],
+      "blocked": []
+    },
+    {
+      "mode": "config-timeout",
+      "checks": [
+        {
+          "name": "admin rescue panel usable without Google/config",
+          "passed": true,
+          "detail": "正在验证管理员会话…"
+        },
+        {
+          "name": "admin identity visible independently of config",
+          "passed": true,
+          "detail": "验\n验收管理员\n账户设置\n退出"
+        },
+        {
+          "name": "admin navigation available",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "recovery button sends authorized request",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "recovery result visible",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/system"
+        },
+        {
+          "method": "POST",
+          "path": "/api/admin/system/recovery/cancel"
+        }
+      ],
+      "errors": [],
+      "blocked": []
+    },
+    {
+      "mode": "admin-recovery",
+      "checks": [
+        {
+          "name": "admin rescue panel usable without Google/config",
+          "passed": true,
+          "detail": "正在验证管理员会话…"
+        },
+        {
+          "name": "admin identity visible independently of config",
+          "passed": true,
+          "detail": "验\n验收管理员\n账户设置\n退出"
+        },
+        {
+          "name": "admin navigation available",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "recovery button sends authorized request",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "recovery result visible",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/system"
+        },
+        {
+          "method": "POST",
+          "path": "/api/admin/system/recovery/cancel"
+        }
+      ],
+      "errors": [],
+      "blocked": []
+    },
+    {
+      "mode": "reader-denied",
+      "checks": [
+        {
+          "name": "non-admin cannot open panel",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "login/recovery UI becomes visible",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no recovery mutation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no administrator navigation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/system"
+        }
+      ],
+      "errors": [],
+      "blocked": []
+    },
+    {
+      "mode": "expired-denied",
+      "checks": [
+        {
+          "name": "non-admin cannot open panel",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "login/recovery UI becomes visible",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no recovery mutation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no administrator navigation",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "no unhandled page script errors",
+          "passed": true,
+          "detail": ""
+        },
+        {
+          "name": "session cookie preserved",
+          "passed": true,
+          "detail": ""
+        }
+      ],
+      "calls": [
+        {
+          "method": "GET",
+          "path": "/api/auth/me"
+        },
+        {
+          "method": "GET",
+          "path": "/api/config"
+        },
+        {
+          "method": "GET",
+          "path": "/api/admin/system"
+        }
+      ],
+      "errors": [],
+      "blocked": []
+    }
+  ]
+}
