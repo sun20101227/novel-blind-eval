@@ -47,14 +47,18 @@ const output=path.join(root,'outputs','google-outage-live');
           await page.locator('#authForm button[type="submit"]').click();
           await page.waitForURL(url=>url.pathname!=='/login',{timeout:7000});
           if(mode==='identity-busy-retry')await command('hold_identity');
+          const blockedSession=mode==='identity-busy-retry'?page.waitForResponse(response=>
+            new URL(response.url()).pathname==='/api/auth/me'&&response.status()===503,{timeout:5000}):null;
           await page.goto(origin+'/settings');
           if(mode==='identity-busy-retry'){
-            await page.waitForFunction(()=>!document.querySelector('#settingsLoading').textContent.includes('正在验证'),{},{timeout:5000});
+            // Wait for the actual bounded failure, not a particular loading
+            // phrase: releasing early can let the initial request succeed.
+            await blockedSession;
+            await page.locator('#settingsRecovery').waitFor({state:'visible',timeout:5000});
             assert.equal(await page.locator('#panel').isVisible(),false);
             assert.ok((await context.cookies()).some(c=>c.name==='novel-blind-eval_session'));
             await command('release_identity');
-            const retry=page.getByRole('button',{name:/重试|重新验证|重新核验|刷新登录/}).first();
-            await retry.click({timeout:3000});
+            await page.locator('#settingsRetry').click({timeout:3000});
           }
           if(mode==='reader-restricted'){
             await page.locator('#login').waitFor({state:'visible',timeout:5000});
