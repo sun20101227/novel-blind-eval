@@ -119,6 +119,7 @@
 
 | codex/long-arena-supply | 纯证据补充：总控在固定 ab071e2 独立 IAB 完成双模型/多计划正常、冲突、独立启停、双页409保留编辑、归档、unknown取消可查；本对话保存最终脱敏审计并关闭临时站点，见 HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md 与 evidence/human-ai-browser-ab071e2.json | 实际本机模型请求3次（成功2/未知1）；39.28秒双采样及关停记录一致，未知取消后约196秒无新发送；A2次5945、B0、C1次3849，原task/case/全站operation保留。631源文件hash未变；无新测试/功能/生产调用；同步总控main70a4e4a，不自行发版 | Codex |
 | codex/account-management-ui | 账户管理侧栏入口、前置管理区、搜索/角色/状态筛选；保留唯一主管理员角色授权与普通管理员读者启停边界；修复 settings 身份 Promise 拒绝/超时、侧栏空白、登录维护入口和 SPA 错误响应跳转。仅前端及测试，未触碰后端或其他工作区草稿。见 ACCOUNT_MANAGEMENT_UI.md | Node 136/136；Python 账户权限41/41、维护5/5；原样独立浏览器28b3c6b六场景40/40；其Python11项仍6过5红（52子断言，后端页面壳/账户锁待组合修复）；本地四宽度检查、语法与diff-check通过；无生产操作/版本/标签/Release/main | Codex |
+| codex/account-recovery-layout | 独立CSS提交94426266e495020d870414479c7f48590d508b0e（父提交589731b）：仅static/app.css新增10行，故障提示独占侧栏下一行，收起为保留无障碍名称的紧凑重试图标；无HTML/JS/身份/权限改动，可单独cherry-pick | 使用589731b原始页面脚本与合成auth503，真实浏览器1360桌面展开/收起、390与320手机菜单截图及边界检查通过，无重叠或页面横向溢出；diff-check通过；截图outputs/account-sidebar-layout/{expanded,collapsed,mobile-390,mobile-320}.png；仅布局验证，不替代已完成的后端组合验收；未改main/版本/标签/Release | Codex |
 
 ## 已合并功能记录
 
