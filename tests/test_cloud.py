@@ -402,11 +402,12 @@ class CloudTest(unittest.TestCase):
                     self.assertIn("'existing-folder' in parents", query)
                     return [{"id": "existing-database"}]
 
-                with patch.object(client, "find", side_effect=find), patch.object(client, "json") as create, \
+                with patch.object(client, "find", side_effect=find), patch.object(client, "json", return_value={
+                        'id': 'existing-folder', 'etag': 'folder-etag', 'properties': []}) as metadata, \
                         patch.object(client, "read_primary", return_value=b"existing-data"):
                     self.assertEqual(client.open(), b"existing-data")
                     self.assertEqual(client.file_id, "existing-database")
-                    create.assert_not_called()
+                    metadata.assert_called_once_with('https://www.googleapis.com/drive/v2/files/existing-folder?fields=id,etag,properties')
 
     def test_rename_rejects_duplicate_drive_workspaces(self):
         client = drive.Client({})
