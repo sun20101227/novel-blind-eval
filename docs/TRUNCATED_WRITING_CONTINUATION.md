@@ -49,3 +49,13 @@ python -B -m unittest -v \
 同一固定候选 `5e7bbf7`：`test_auto_generation`、`test_writing_continuation_transport`、`test_protocols` 合计 **43/43**，106.234 秒；其中新增真实 HTTP 续写专项 **15/15**。`git diff --check` 通过。
 
 候选提交前最终专项：续写与 setup/recovery **25/25**；人工 AI worker＋自动生成治理＋server workflows **19/19**。扩展回归曾运行 100 项，其中 99 过、1 项发现普通完整正文额外产生片段 checkpoint；修复布局后，对应 server workflows 14 项已包含在上述 19/19 中通过，独立 unknown 检查也再次确认三个正常 checkpoint。资源治理/编排与当时的续写专项合计 **37/37**。这些组合有重叠，不累计成全量通过数；未重跑无关全量或页面测试。
+
+## 组合阻塞：API 成功夹具缺结束标记
+
+验收组合 `dddf1e9f5c6689f8fb27c3c481fa77e6e2b853b5` 的原样 `test_api.py` 为 17 方法、9 失败、1 错误；验收方从 `028b6bb` archive 原样对照为 17/17（46.839 秒）。两份日志已只读核对，未修改验收工作区。
+
+历史 legacy 在缺 `finish_reason` 时仍返回正文，并把元数据缺值补成 `stop`；本轮真实响应安全检查不再将缺结束证据视为成功。API 的 `MockLLM` 全部正常分支恰好省略该字段，因此引发生成、提炼、总结等连锁失败。
+
+本次追加补丁只改测试：给已完成的模拟 choice 显式 `finish_reason=stop` 和 JSON Content-Type；“禁词”空正文用例改为明确结束的空 content，仍执行原“模型未返回正文”和不发布断言。17 个 API 方法及其断言未修改。新增真实 loopback JSON/SSE × native/legacy 反例，缺结束原因（包括 SSE 有 `[DONE]`）仍记 unknown、零续写且禁止重发；明确结束的空正文是已知失败，不能发布。未修改应用代码。
+
+修复后完整 `python -B -m unittest discover -s tests -p test_api.py -v`：**17/17**，51.189 秒。真实续写专项和协议回归 `test_writing_continuation_transport test_protocols`：**22/22**，43.564 秒。独立测试保持原样；新组合及全量由验收方重新固定验证，不以本功能分支结果替代组合结论。

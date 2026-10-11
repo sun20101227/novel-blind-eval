@@ -45,7 +45,7 @@ class MockLLM(BaseHTTPRequestHandler):
                 "name": "读者偏好版", "description": "照读者的选择改", "system_prompt": "你是新手作家。",
                 "pre_steps": ["先写主角小传。"], "final_prefix": "", "post_steps": ["把套话改掉。"]}, ensure_ascii=False)}}]}
         elif "禁词" in last:
-            out = {"choices": []}
+            out = {"choices": [{"message": {"content": ""}}]}
         elif "人物小传" in last:
             out = {"choices": [{"message": {"content": "二十六岁，嘴硬心软。"}}]}
         elif "简短要点" in last:
@@ -65,8 +65,13 @@ class MockLLM(BaseHTTPRequestHandler):
             m = re.search(r"约(\d+)字", last)            # 按要求的字数写；情境里带【半】就只写一半
             n = int(m.group(1)) if m else 1000
             out = {"choices": [{"message": {"content": "好的，以下是正文：\n\n" + chapter(n // 2 if "【半】" in last else n)}}]}
+        # These fixture branches return completed replies (including an empty
+        # body), not interrupted/truncated requests. Model the wire contract.
+        for choice in out['choices']:
+            choice['finish_reason'] = 'stop'
         data = json.dumps(out).encode()
         self.send_response(200)
+        self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
