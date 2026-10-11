@@ -21,13 +21,16 @@ def handle(handler, method, path):
     from .server import need
     from . import cloud_books
     b = handler.body() if method in ("POST", "PUT") else {}
+    handler.revalidate_admin_key()
     if path == '/api/admin/system/admin-api-key' or path == '/api/admin/system/admin-api-key/regenerate':
         from . import admin_keys
         if method == 'GET' and path.endswith('/admin-api-key'):
             return admin_keys.status()
         if method == 'POST' and path.endswith('/regenerate'):
+            need(handler.is_super_admin(), '管理员 API 密钥管理需要主管理员或当前有效管理员 API 密钥', 403)
             return admin_keys.regenerate()
         if method == 'DELETE' and path.endswith('/admin-api-key'):
+            need(handler.is_super_admin(), '管理员 API 密钥管理需要主管理员或当前有效管理员 API 密钥', 403)
             return admin_keys.revoke()
         need(False, '此接口不支持该操作', 405)
     if method == "GET" and path == "/api/admin/system":
@@ -105,6 +108,7 @@ def handle(handler, method, path):
             data = cloud.store.client.read_file(str(b["file_id"]), ("backup", "auto-backup"))
         else:
             data = decode_upload(b, 128 * 1024 * 1024)
+        handler.revalidate_admin_key()
         cloud.store.restore(data)
         return {"ok": True}
     if method == "POST" and path == "/api/admin/system/import":

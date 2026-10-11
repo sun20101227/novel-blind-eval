@@ -84,7 +84,7 @@ def dispatch(handler, method):
         if keys is not None and not reset and path not in pages:
             from . import admin_keys
             management.require(len(keys) == 1 and admin_keys.authorized(keys[0]), '管理员 API 密钥无效', 401)
-            credential = management.API_KEY
+            credential = management.ApiKey(keys[0])
         for name in ('X-Admin-Token', 'Authorization') + (() if credential else ('X-API-Key',)):
             management.require(handler.headers.get_all(name) is None, '此操作仅允许账户登录会话或管理员 API 密钥', 403)
         token = credential or handler.read_session_token()

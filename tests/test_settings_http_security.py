@@ -52,7 +52,9 @@ class SettingsHttpSecurity(unittest.TestCase):
             self.assertEqual(self.fx.reader.call('GET', path)[0], 403, path)
             self.assertEqual(self.admin.call('GET', path)[0], 200, path)
         with patch.object(generation_control, 'retry', return_value=17) as retry:
-            self.assertEqual(self.fx.operator.call('POST', '/api/admin/jobs/1/resume', {'confirm_retry': True})[0], 200)
+            self.assertEqual(self.fx.operator.call('POST', '/api/admin/jobs/1/resume', {'confirm_retry': True})[0], 403)
+            retry.assert_not_called()
+            self.assertEqual(self.admin.call('POST', '/api/admin/jobs/1/resume', {'confirm_retry': True})[0], 200)
             retry.assert_called_once_with(1)
 
     def test_schedule_budget_validation_happens_before_job_creation(self):
