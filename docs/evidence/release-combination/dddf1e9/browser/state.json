@@ -1,0 +1,827 @@
+{
+  "id": 5,
+  "baseline_routes": {
+    "analysis": "dd855f091f0148cc9be328970d7b7e06",
+    "generation": "dd855f091f0148cc9be328970d7b7e06",
+    "improvement": "dd855f091f0148cc9be328970d7b7e06"
+  },
+  "routes": {
+    "analysis": "dd855f091f0148cc9be328970d7b7e06",
+    "generation": "dd855f091f0148cc9be328970d7b7e06",
+    "improvement": "dd855f091f0148cc9be328970d7b7e06"
+  },
+  "counts": {
+    "model_groups": 2,
+    "model_profiles": 2
+  },
+  "synthetic_calls": 2,
+  "initial_key_valid": false,
+  "key_exists": false,
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/settings",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/app.css?v=4f3a5106ca64",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/studio.css?v=9ee75d8b7f95",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/mail-settings.js?v=672d64c6ff75",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/motion.js?v=6160503f5e85",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/app.js?v=cadccb7e6588",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/settings.css?v=c70884907bab",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/model-services.js?v=82d926f9706f",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/setup-assistant.js?v=c705f4b722f7",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/model-governance.js?v=a5b230b6e46b",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/admin-key.js?v=6ecd328e9c70",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/settings.js?v=2854e9493478",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/config",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/fonts.css?v=f7e3b559f4d5",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/736c6acd5b8d5b68.woff2?v=cf5346b0747c",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/020dbfda423c2346.woff2?v=3d7ced7101c0",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/70262083686c9472.woff2?v=f26330ce4056",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/f63d970a7b2b5321.woff2?v=b75a2da2189e",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/62728bf8686380ad.woff2?v=382475f38242",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/2ef4d8c6c25aaa84.woff2?v=fd992a95c6a0",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/bc60b6ff294d1755.woff2?v=002e502515be",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/2fe7614bbf4e11e5.woff2?v=09b9fa5a9521",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/cbb3b5a695a29d5a.woff2?v=6c0cda055b31",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/a21bc08ac29d8837.woff2?v=d31c838eb0e4",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/6e915a118300bd64.woff2?v=c49b2eb658a0",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/28ca83def0edbea2.woff2?v=aaa67a70f5e8",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/50fe2c53b85dbcc1.woff2?v=40290d98d5c1",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/be61d5db8d165e7a.woff2?v=12fcc1175cb6",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/80012191647981e5.woff2?v=34e76675ceff",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/6d4e9520e29f6d02.woff2?v=50751cd23b37",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/e995618c90d65b7f.woff2?v=51785f4a4d2a",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/22eb4ecc88430ea7.woff2?v=2c5ddf9cdfad",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/ca6307f70603bdbf.woff2?v=25412edffa19",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.ico",
+      "status": 404,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/4a681dc68f0568a6.woff2?v=85ebc9985c66",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/d212762c3ad5bff5.woff2?v=80d51f95afbe",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/page?path=%2Fjobs",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/recovery-diagnostics.js?v=d4fbb6c1a065",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/long-tasks.js?v=4558e546a9e8",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/automatic-tasks.js?v=06a7192c19b8",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/workspace-inventory.js?v=9d9d39560cdc",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/supply.js?v=45ec83d1d0fa",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/recovery-diagnostics.css?v=867503aba531",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/workspace/inventory",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/recovery",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/a46a13fb68c8d4b4.woff2?v=d8d9b5fd2b26",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/jobs",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/generation-schedules",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/long-context/tasks",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/jobs",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/generation-schedules",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/long-context/tasks",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/page?path=%2Fhuman-ai-inventory",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/human-ai-inventory.js?v=718b8172ed05",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/04eaf1a999368419.woff2?v=06ad3ccc929a",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/5849283072442ca2.woff2?v=a56a7e1d3efa",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-groups",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/human-ai/plans",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/human-ai/plans",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/settings",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/human-ai/plans",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/setup/readiness",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-groups",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/0eecef1c612d4bc5.woff2?v=40292a14f8f5",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/static/fonts/e63f3a5f4c8f3b2b.woff2?v=1e716b78655e",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/setup/quick",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/setup/readiness",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/setup/quick",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/setup/readiness",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/setup/quick",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/setup/readiness",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/settings",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/config",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "PUT",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "POST",
+      "path": "/api/admin/system/admin-api-key/regenerate",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-governance",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/model-governance",
+      "status": 401,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/auth/me",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "method": "GET",
+      "path": "/api/admin/system/admin-api-key",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    }
+  ],
+  "setups": [
+    {
+      "requested_group": null,
+      "model": null,
+      "group_id": "f3d70fc723ed4881b8e7f00c08f3f761",
+      "profile_id": null,
+      "ok": false,
+      "needs_model": true,
+      "before": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      },
+      "after": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      }
+    },
+    {
+      "requested_group": "f3d70fc723ed4881b8e7f00c08f3f761",
+      "model": "candidate",
+      "group_id": "f3d70fc723ed4881b8e7f00c08f3f761",
+      "profile_id": "acca6bff2554448ca1f291b8eb1fdb34",
+      "ok": false,
+      "needs_model": null,
+      "before": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      },
+      "after": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      }
+    },
+    {
+      "requested_group": "f3d70fc723ed4881b8e7f00c08f3f761",
+      "model": "candidate",
+      "group_id": "f3d70fc723ed4881b8e7f00c08f3f761",
+      "profile_id": "acca6bff2554448ca1f291b8eb1fdb34",
+      "ok": false,
+      "needs_model": null,
+      "before": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      },
+      "after": {
+        "analysis": "dd855f091f0148cc9be328970d7b7e06",
+        "generation": "dd855f091f0148cc9be328970d7b7e06",
+        "improvement": "dd855f091f0148cc9be328970d7b7e06"
+      }
+    }
+  ]
+}

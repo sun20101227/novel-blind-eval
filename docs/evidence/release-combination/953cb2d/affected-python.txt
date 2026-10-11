@@ -1,0 +1,71 @@
+test_1_pages_and_config (test_api.FlowTest.test_1_pages_and_config) ... http.response elapsed_ms=14
+ok
+test_2_read_and_judge (test_api.FlowTest.test_2_read_and_judge) ... http.response elapsed_ms=0
+ok
+test_3_submit_approve_generate (test_api.FlowTest.test_3_submit_approve_generate) ... ok
+test_3b_human_ai_arena (test_api.FlowTest.test_3b_human_ai_arena)
+公共真人片段盲测先提炼提示，再生成 AI 对照且不泄露来源。 ... ok
+test_4_human_text_and_results (test_api.FlowTest.test_4_human_text_and_results) ... http.response elapsed_ms=15
+ok
+test_5_export_hides_active (test_api.FlowTest.test_5_export_hides_active) ... ok
+test_6_blocked_generation (test_api.FlowTest.test_6_blocked_generation) ... generation_article error=0e28c074a507
+ok
+test_7_continuation (test_api.FlowTest.test_7_continuation)
+导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。 ... ok
+test_7b_length_and_stale (test_api.FlowTest.test_7b_length_and_stale)
+第 1 项：续写按真人章节字数写；超长章节截到上限；写短会重写一次并标记；情境改了，旧文章算过期。 ... ok
+test_8_access_token (test_api.FlowTest.test_8_access_token) ... http.response elapsed_ms=16
+http.response elapsed_ms=14
+ok
+test_9_banned_draft_backup (test_api.FlowTest.test_9_banned_draft_backup) ... ok
+test_9b_arena (test_api.FlowTest.test_9b_arena)
+擂台：同情境配对、不重复、揭晓、太快不计分、真人锚定 1000 分。 ... http.response elapsed_ms=15
+http.response elapsed_ms=30
+http.response elapsed_ms=14
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+http.response elapsed_ms=31
+http.response elapsed_ms=31
+ok
+test_9bb_no_leak_between_modes (test_api.FlowTest.test_9bb_no_leak_between_modes)
+第 2 项：单篇打分揭晓过的文章不进擂台，擂台揭晓过的文章不进单篇打分；揭晓详细程度可配置；预筛中的写法不进文章池。 ... ok
+test_9c_bradley_terry (test_api.FlowTest.test_9c_bradley_terry) ... ok
+test_9d_summarize_and_models (test_api.FlowTest.test_9d_summarize_and_models)
+读者偏好 → 总结成新写法；管理员编辑 / 复制写法；写法用自己的模型。 ... http.response elapsed_ms=15
+ok
+test_9e_export_train (test_api.FlowTest.test_9e_export_train)
+导出训练数据：训练书 → SFT；评测书跳过；读者的选择 → DPO；高分 AI 文章 → 蒸馏。 ... ok
+test_9z_upgrade_old_db (test_api.FlowTest.test_9z_upgrade_old_db)
+用旧版本建的数据库直接启动：补列、回填字数和指纹，老文章、老票都还在。 ... ok
+test_checkpoint_reuses_pre_upgrade_paid_draft (test_writing_continuation_transport.ContinuationTransport.test_checkpoint_reuses_pre_upgrade_paid_draft) ... ok
+test_continuation_reserves_its_larger_prompt_tokens_before_sending (test_writing_continuation_transport.ContinuationTransport.test_continuation_reserves_its_larger_prompt_tokens_before_sending) ... ok
+test_each_continuation_obeys_site_budget_and_pause (test_writing_continuation_transport.ContinuationTransport.test_each_continuation_obeys_site_budget_and_pause) ... ok
+test_empty_finished_response_is_known_failure_not_unknown (test_writing_continuation_transport.ContinuationTransport.test_empty_finished_response_is_known_failure_not_unknown) ... ok
+test_human_ai_case_budget_prevents_extra_send_and_publication (test_writing_continuation_transport.ContinuationTransport.test_human_ai_case_budget_prevents_extra_send_and_publication) ... ok
+test_human_ai_real_generation_preserves_fragment_and_case_cap (test_writing_continuation_transport.ContinuationTransport.test_human_ai_real_generation_preserves_fragment_and_case_cap) ... ok
+test_human_ai_unknown_continuation_is_not_replayed (test_writing_continuation_transport.ContinuationTransport.test_human_ai_unknown_continuation_is_not_replayed) ... ok
+test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap (test_writing_continuation_transport.ContinuationTransport.test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap) ... human_ai.prepare error=1289fac4c0f9
+ok
+test_json_and_sse_continuation_through_every_decoder_and_legacy (test_writing_continuation_transport.ContinuationTransport.test_json_and_sse_continuation_through_every_decoder_and_legacy) ... ok
+test_long_auto_topic_and_chapter_have_separate_durable_calls (test_writing_continuation_transport.ContinuationTransport.test_long_auto_topic_and_chapter_have_separate_durable_calls) ... ok
+test_long_pause_after_partial_keeps_it_and_resumes_without_replay (test_writing_continuation_transport.ContinuationTransport.test_long_pause_after_partial_keeps_it_and_resumes_without_replay) ... ok
+test_long_round_budget_blocks_continuation_without_replaying_prefix (test_writing_continuation_transport.ContinuationTransport.test_long_round_budget_blocks_continuation_without_replaying_prefix) ... ok
+test_long_unknown_continuation_blocks_restart_until_acknowledged (test_writing_continuation_transport.ContinuationTransport.test_long_unknown_continuation_blocks_restart_until_acknowledged) ... long_context.call error=3f8b021882e0
+ok
+test_missing_finish_reason_is_unknown_even_with_http_success_or_done (test_writing_continuation_transport.ContinuationTransport.test_missing_finish_reason_is_unknown_even_with_http_success_or_done) ... ok
+test_registered_checkpoint_resumes_only_unknown_fragment_after_acknowledgement (test_writing_continuation_transport.ContinuationTransport.test_registered_checkpoint_resumes_only_unknown_fragment_after_acknowledgement) ... model.finish error=07b1a9d4cfa5
+ok
+test_repeated_truncation_is_bounded_and_never_published (test_writing_continuation_transport.ContinuationTransport.test_repeated_truncation_is_bounded_and_never_published) ... ok
+test_strict_calls_reject_partial_even_on_replay (test_writing_continuation_transport.ContinuationTransport.test_strict_calls_reject_partial_even_on_replay) ... ok
+test_address_and_unsupported_reasoning_validation (test_protocols.Protocols.test_address_and_unsupported_reasoning_validation) ... ok
+test_all_protocols_normal_stream_headers_usage_and_paths (test_protocols.Protocols.test_all_protocols_normal_stream_headers_usage_and_paths) ... ok
+test_discovery_pagination (test_protocols.Protocols.test_discovery_pagination) ... ok
+test_errors_sanitized_retry_policy_and_redirect_blocked (test_protocols.Protocols.test_errors_sanitized_retry_policy_and_redirect_blocked) ... ok
+test_truncation_empty_and_uncertain_disconnect (test_protocols.Protocols.test_truncation_empty_and_uncertain_disconnect) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 92.842s
+
+OK

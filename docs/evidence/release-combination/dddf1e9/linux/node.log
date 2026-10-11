@@ -1,0 +1,1036 @@
+TAP version 13
+# Subtest: full-directory search and pagination use server query, with escaped account cells
+ok 1 - full-directory search and pagination use server query, with escaped account cells
+  ---
+  duration_ms: 8.618108
+  type: 'test'
+  ...
+# Subtest: confirmation is required and mutation carries only action, value, revision and confirmation
+ok 2 - confirmation is required and mutation carries only action, value, revision and confirmation
+  ---
+  duration_ms: 4.320114
+  type: 'test'
+  ...
+# Subtest: protected account has no actions and cannot synthesize reset through UI
+ok 3 - protected account has no actions and cannot synthesize reset through UI
+  ---
+  duration_ms: 3.417529
+  type: 'test'
+  ...
+# Subtest: a conflict refreshes details but never retries the mutation
+ok 4 - a conflict refreshes details but never retries the mutation
+  ---
+  duration_ms: 2.540078
+  type: 'test'
+  ...
+# Subtest: manual reset receipt is displayed once, cleared on close, and not revived by refresh
+ok 5 - manual reset receipt is displayed once, cleared on close, and not revived by refresh
+  ---
+  duration_ms: 2.373666
+  type: 'test'
+  ...
+# Subtest: late responses cannot overwrite a newer search or detached page
+ok 6 - late responses cannot overwrite a newer search or detached page
+  ---
+  duration_ms: 2.04363
+  type: 'test'
+  ...
+# Subtest: reset removes URL fragment and posts token only in body, without cookies or referrer
+ok 7 - reset removes URL fragment and posts token only in body, without cookies or referrer
+  ---
+  duration_ms: 2.2366
+  type: 'test'
+  ...
+# Subtest: password mismatch sends nothing; expired ticket shows failure and clears passwords
+ok 8 - password mismatch sends nothing; expired ticket shows failure and clears passwords
+  ---
+  duration_ms: 1.260556
+  type: 'test'
+  ...
+# Subtest: SPA rejects JSON, incomplete HTML and missing revision without replacing the page or reloading into an error
+ok 9 - SPA rejects JSON, incomplete HTML and missing revision without replacing the page or reloading into an error
+  ---
+  duration_ms: 6.499567
+  type: 'test'
+  ...
+# Subtest: maintenance token writes reach the protected host API despite failed session discovery; cookie writes still wait for CSRF
+ok 10 - maintenance token writes reach the protected host API despite failed session discovery; cookie writes still wait for CSRF
+  ---
+  duration_ms: 2.059268
+  type: 'test'
+  ...
+# Subtest: settings catches session rejection; explicit maintenance token can read and recover despite auth/me failure
+ok 11 - settings catches session rejection; explicit maintenance token can read and recover despite auth/me failure
+  ---
+  duration_ms: 13.003922
+  type: 'test'
+  ...
+# Subtest: settings does not expose controls after authentication rejection, and preserves inputs on a retry failure
+ok 12 - settings does not expose controls after authentication rejection, and preserves inputs on a retry failure
+  ---
+  duration_ms: 2.644572
+  type: 'test'
+  ...
+# Subtest: departed settings page ignores late initialization failure
+ok 13 - departed settings page ignores late initialization failure
+  ---
+  duration_ms: 5.571823
+  type: 'test'
+  ...
+# Subtest: explicit identity retry can restore authorized cookie access without a token
+ok 14 - explicit identity retry can restore authorized cookie access without a token
+  ---
+  duration_ms: 3.798339
+  type: 'test'
+  ...
+# Subtest: pending session makes no privileged request; rejection after timeout offers recovery
+ok 15 - pending session makes no privileged request; rejection after timeout offers recovery
+  ---
+  duration_ms: 3.231098
+  type: 'test'
+  ...
+# Subtest: sidebar retry uses the failed settings controller and restores the panel after identity recovery
+ok 16 - sidebar retry uses the failed settings controller and restores the panel after identity recovery
+  ---
+  duration_ms: 5.600878
+  type: 'test'
+  ...
+# Subtest: settings configures key only in memory, clears input and ignores late cookie initialization failure
+ok 17 - settings configures key only in memory, clears input and ignores late cookie initialization failure
+  ---
+  duration_ms: 3.343258
+  type: 'test'
+  ...
+# Subtest: failed key configuration cannot silently fall back to an existing administrator Cookie
+ok 18 - failed key configuration cannot silently fall back to an existing administrator Cookie
+  ---
+  duration_ms: 3.691299
+  type: 'test'
+  ...
+# Subtest: valid usernames are displayed unchanged, with no rename prompt
+ok 19 - valid usernames are displayed unchanged, with no rename prompt
+  ---
+  duration_ms: 2.687603
+  type: 'test'
+  ...
+# Subtest: missing legacy username is saved once and updates the session without changing CSRF
+ok 20 - missing legacy username is saved once and updates the session without changing CSRF
+  ---
+  duration_ms: 1.611622
+  type: 'test'
+  ...
+# Subtest: duplicate name errors keep the input and permit explicit retry
+ok 21 - duplicate name errors keep the input and permit explicit retry
+  ---
+  duration_ms: 1.731065
+  type: 'test'
+  ...
+# Subtest: initial password change remains required before completing a username
+ok 22 - initial password change remains required before completing a username
+  ---
+  duration_ms: 0.909941
+  type: 'test'
+  ...
+# Subtest: key-only writes bypass failed session discovery, raw upload retains binary data, reader identity stays separate
+ok 23 - key-only writes bypass failed session discovery, raw upload retains binary data, reader identity stays separate
+  ---
+  duration_ms: 26.641312
+  type: 'test'
+  ...
+# Subtest: key cannot escape to reader, automation, resources, cross-origin or ambiguous paths
+ok 24 - key cannot escape to reader, automation, resources, cross-origin or ambiguous paths
+  ---
+  duration_ms: 6.895097
+  type: 'test'
+  ...
+# Subtest: explicit wrong key wins over configured key and cookie; no retry, prompt or login navigation
+ok 25 - explicit wrong key wins over configured key and cookie; no retry, prompt or login navigation
+  ---
+  duration_ms: 4.067452
+  type: 'test'
+  ...
+# Subtest: clear, replacement and pagehide invalidate pending validation/results; fresh tab has no credential
+ok 26 - clear, replacement and pagehide invalidate pending validation/results; fresh tab has no credential
+  ---
+  duration_ms: 17.329649
+  type: 'test'
+  ...
+# Subtest: credential rotation only replaces the matching active key
+ok 27 - credential rotation only replaces the matching active key
+  ---
+  duration_ms: 2.114101
+  type: 'test'
+  ...
+# Subtest: SPA key management loads only protected HTML with canonical paths, preserves query and checks every visit
+ok 28 - SPA key management loads only protected HTML with canonical paths, preserves query and checks every visit
+  ---
+  duration_ms: 22.098512
+  type: 'test'
+  ...
+# Subtest: revoked key navigation fails without cookie fallback; public settings remains available for clearing
+ok 29 - revoked key navigation fails without cookie fallback; public settings remains available for clearing
+  ---
+  duration_ms: 3.350051
+  type: 'test'
+  ...
+# Subtest: protected HTML alias preserves target section; normal Cookie navigation still checks session
+ok 30 - protected HTML alias preserves target section; normal Cookie navigation still checks session
+  ---
+  duration_ms: 4.609785
+  type: 'test'
+  ...
+# Subtest: role controls use server capabilities, protect primary admin, and expose no secrets
+ok 31 - role controls use server capabilities, protect primary admin, and expose no secrets
+  ---
+  duration_ms: 15.139124
+  type: 'test'
+  ...
+# Subtest: role change sends only the role field and reports revoked sessions
+ok 32 - role change sends only the role field and reports revoked sessions
+  ---
+  duration_ms: 5.910707
+  type: 'test'
+  ...
+# Subtest: ordinary admins can manage reader status but cannot manage roles
+ok 33 - ordinary admins can manage reader status but cannot manage roles
+  ---
+  duration_ms: 10.327762
+  type: 'test'
+  ...
+# Subtest: failed account loading exposes a keyboard reachable retry
+ok 34 - failed account loading exposes a keyboard reachable retry
+  ---
+  duration_ms: 5.242588
+  type: 'test'
+  ...
+# Subtest: account anchor opens management; filters search loaded identities and combine role and state
+ok 35 - account anchor opens management; filters search loaded identities and combine role and state
+  ---
+  duration_ms: 4.342206
+  type: 'test'
+  ...
+# Subtest: missing capabilities fail closed and synthetic role clicks never send writes
+ok 36 - missing capabilities fail closed and synthetic role clicks never send writes
+  ---
+  duration_ms: 12.995909
+  type: 'test'
+  ...
+# Subtest: list refresh preserves filters; failed mutation and failed reread do not claim confirmed status
+ok 37 - list refresh preserves filters; failed mutation and failed reread do not claim confirmed status
+  ---
+  duration_ms: 6.247086
+  type: 'test'
+  ...
+# Subtest: session failure leaves recovery actions; late session/list completion cannot change a departed page
+ok 38 - session failure leaves recovery actions; late session/list completion cannot change a departed page
+  ---
+  duration_ms: 6.887162
+  type: 'test'
+  ...
+# Subtest: new key is shown once, copied explicitly and cleared on close or page exit
+ok 39 - new key is shown once, copied explicitly and cleared on close or page exit
+  ---
+  duration_ms: 37.847566
+  type: 'test'
+  ...
+# Subtest: double clicks create only one request and late result never reveals a key
+ok 40 - double clicks create only one request and late result never reveals a key
+  ---
+  duration_ms: 1.004778
+  type: 'test'
+  ...
+# Subtest: read-only administrator cannot generate or revoke even when a click is forced
+ok 41 - read-only administrator cannot generate or revoke even when a click is forced
+  ---
+  duration_ms: 1.949844
+  type: 'test'
+  ...
+# Subtest: active key rotation continues with replacement; revocation clears access without another failed GET
+ok 42 - active key rotation continues with replacement; revocation clears access without another failed GET
+  ---
+  duration_ms: 1.648321
+  type: 'test'
+  ...
+# Subtest: session-generated key is activated only by explicit use; close preserves no display plaintext
+ok 43 - session-generated key is activated only by explicit use; close preserves no display plaintext
+  ---
+  duration_ms: 1.100778
+  type: 'test'
+  ...
+# Subtest: failed replacement preserves configured key and hides stale one-time plaintext
+ok 44 - failed replacement preserves configured key and hides stale one-time plaintext
+  ---
+  duration_ms: 1.084908
+  type: 'test'
+  ...
+# Subtest: outage administrator login opens settings even when the requested page is the home page
+ok 45 - outage administrator login opens settings even when the requested page is the home page
+  ---
+  duration_ms: 3.575532
+  type: 'test'
+  ...
+# Subtest: full account sessions route readers and admins to usable pages during a Drive outage
+ok 46 - full account sessions route readers and admins to usable pages during a Drive outage
+  ---
+  duration_ms: 3.117777
+  type: 'test'
+  ...
+# Subtest: only accounts with a missing valid username are guided to complete their existing identity
+ok 47 - only accounts with a missing valid username are guided to complete their existing identity
+  ---
+  duration_ms: 4.736071
+  type: 'test'
+  ...
+# Subtest: registration asks for the one arena username while login still accepts a full email address
+ok 48 - registration asks for the one arena username while login still accepts a full email address
+  ---
+  duration_ms: 0.921041
+  type: 'test'
+  ...
+# Subtest: registration sends the password once; verification omits it even if autofilled
+ok 49 - registration sends the password once; verification omits it even if autofilled
+  ---
+  duration_ms: 1.045695
+  type: 'test'
+  ...
+# Subtest: requesting a reset code only sends email; resetting still sends the new password
+ok 50 - requesting a reset code only sends email; resetting still sends the new password
+  ---
+  duration_ms: 0.984089
+  type: 'test'
+  ...
+# Subtest: login only sends username and password
+ok 51 - login only sends username and password
+  ---
+  duration_ms: 0.903649
+  type: 'test'
+  ...
+# Subtest: registration with verification disabled still clears the password and returns to login
+ok 52 - registration with verification disabled still clears the password and returns to login
+  ---
+  duration_ms: 0.721709
+  type: 'test'
+  ...
+# Subtest: Google and configuration failures keep login and reset usable without exposing provider payloads
+ok 53 - Google and configuration failures keep login and reset usable without exposing provider payloads
+  ---
+  duration_ms: 1.441224
+  type: 'test'
+  ...
+# Subtest: late configuration does not erase a login error or typed credentials
+ok 54 - late configuration does not erase a login error or typed credentials
+  ---
+  duration_ms: 14.683012
+  type: 'test'
+  ...
+# Subtest: double submit is single flight and a late login result cannot redirect after leaving
+ok 55 - double submit is single flight and a late login result cannot redirect after leaving
+  ---
+  duration_ms: 3.418198
+  type: 'test'
+  ...
+# Subtest: paid task save only sends after explicit in-page confirmation; cancelling sends nothing
+ok 56 - paid task save only sends after explicit in-page confirmation; cancelling sends nothing
+  ---
+  duration_ms: 10.792932
+  type: 'test'
+  ...
+# Subtest: unknown retry requires its own explicit acknowledgement and carries it to API
+ok 57 - unknown retry requires its own explicit acknowledgement and carries it to API
+  ---
+  duration_ms: 3.899417
+  type: 'test'
+  ...
+# Subtest: new task retry reuses request key; distinct configurations get distinct keys
+ok 58 - new task retry reuses request key; distinct configurations get distinct keys
+  ---
+  duration_ms: 5.450147
+  type: 'test'
+  ...
+# Subtest: editing whitelists spec and never resubmits server model snapshots
+ok 59 - editing whitelists spec and never resubmits server model snapshots
+  ---
+  duration_ms: 2.737356
+  type: 'test'
+  ...
+# Subtest: sources and overnight window follow backend contract without hidden source leakage
+ok 60 - sources and overnight window follow backend contract without hidden source leakage
+  ---
+  duration_ms: 3.070809
+  type: 'test'
+  ...
+# Subtest: multiple named rows preserve IDs, escape errors and disable editing an unfinished run
+ok 61 - multiple named rows preserve IDs, escape errors and disable editing an unfinished run
+  ---
+  duration_ms: 2.667496
+  type: 'test'
+  ...
+# Subtest: both pages share one lifecycle and ordinary plans retain an explicit add entry
+ok 62 - both pages share one lifecycle and ordinary plans retain an explicit add entry
+  ---
+  duration_ms: 0.927053
+  type: 'test'
+  ...
+# Subtest: task rows expose actionable state, explicit retry acknowledgement and administrator reading
+ok 63 - task rows expose actionable state, explicit retry acknowledgement and administrator reading
+  ---
+  duration_ms: 3.49377
+  type: 'test'
+  ...
+# Subtest: model memory and automatic reader review survive editing with bounded policy
+ok 64 - model memory and automatic reader review survive editing with bounded policy
+  ---
+  duration_ms: 2.575293
+  type: 'test'
+  ...
+# Subtest: simultaneous config reads share a flight, never completed response data
+ok 65 - simultaneous config reads share a flight, never completed response data
+  ---
+  duration_ms: 9.334656
+  type: 'test'
+  ...
+# Subtest: one cancelled config subscriber does not cancel others; failures allow a fresh call
+ok 66 - one cancelled config subscriber does not cancel others; failures allow a fresh call
+  ---
+  duration_ms: 2.574762
+  type: 'test'
+  ...
+# Subtest: private reads, writes and different headers never coalesce
+ok 67 - private reads, writes and different headers never coalesce
+  ---
+  duration_ms: 3.616238
+  type: 'test'
+  ...
+# Subtest: network failures never replay writes or question-issuing GETs
+ok 68 - network failures never replay writes or question-issuing GETs
+  ---
+  duration_ms: 2.756051
+  type: 'test'
+  ...
+# Subtest: deadline covers slow response body and ignores late completion
+ok 69 - deadline covers slow response body and ignores late completion
+  ---
+  duration_ms: 3.9858
+  type: 'test'
+  ...
+# Subtest: aborted pages cancel bodies; cancelled writes never start while awaiting CSRF
+ok 70 - aborted pages cancel bodies; cancelled writes never start while awaiting CSRF
+  ---
+  duration_ms: 2.710536
+  type: 'test'
+  ...
+# Subtest: invalid JSON is an error; Retry-After seconds and dates remain available to pollers
+ok 71 - invalid JSON is an error; Retry-After seconds and dates remain available to pollers
+  ---
+  duration_ms: 2.139719
+  type: 'test'
+  ...
+# Subtest: 503 session lookup remains unconfirmed; a later protected write refreshes auth before sending exactly once
+ok 72 - 503 session lookup remains unconfirmed; a later protected write refreshes auth before sending exactly once
+  ---
+  duration_ms: 2.642108
+  type: 'test'
+  ...
+# Subtest: login write is sent while the initial session lookup is still slow
+ok 73 - login write is sent while the initial session lookup is still slow
+  ---
+  duration_ms: 2.462512
+  type: 'test'
+  ...
+# Subtest: late initial auth lookup cannot erase a newer confirmed navigation session
+ok 74 - late initial auth lookup cannot erase a newer confirmed navigation session
+  ---
+  duration_ms: 2.360832
+  type: 'test'
+  ...
+# Subtest: continuous controls preserve edited settings and escape model names
+ok 75 - continuous controls preserve edited settings and escape model names
+  ---
+  duration_ms: 6.569669
+  type: 'test'
+  ...
+# Subtest: formal publish and uncertain retry need explicit human confirmation
+ok 76 - formal publish and uncertain retry need explicit human confirmation
+  ---
+  duration_ms: 2.90531
+  type: 'test'
+  ...
+# Subtest: dialog cancel and close protect unsaved fields; save clears the leave warning
+ok 77 - dialog cancel and close protect unsaved fields; save clears the leave warning
+  ---
+  duration_ms: 3.054248
+  type: 'test'
+  ...
+# Subtest: discovery polling keeps unsaved edits even after focus moves
+ok 78 - discovery polling keeps unsaved edits even after focus moves
+  ---
+  duration_ms: 2.753606
+  type: 'test'
+  ...
+# Subtest: health does not claim a configured ranking is live; discovery failures are visible
+ok 79 - health does not claim a configured ranking is live; discovery failures are visible
+  ---
+  duration_ms: 2.621319
+  type: 'test'
+  ...
+# Subtest: native ranking results explicitly remain discovery only
+ok 80 - native ranking results explicitly remain discovery only
+  ---
+  duration_ms: 1.164356
+  type: 'test'
+  ...
+# Subtest: download handoff previews only; explicit confirmation imports with the selected parameters
+ok 81 - download handoff previews only; explicit confirmation imports with the selected parameters
+  ---
+  duration_ms: 6.562885
+  type: 'test'
+  ...
+# Subtest: new votes and selected cycle are both required, approval and publication remain separate
+ok 82 - new votes and selected cycle are both required, approval and publication remain separate
+  ---
+  duration_ms: 9.637161
+  type: 'test'
+  ...
+# Subtest: only primary admins can submit, pause, retry, approve or publish
+ok 83 - only primary admins can submit, pause, retry, approve or publish
+  ---
+  duration_ms: 4.385206
+  type: 'test'
+  ...
+# Subtest: distinct holdouts and idempotent create retries prevent accidental duplicate plans
+ok 84 - distinct holdouts and idempotent create retries prevent accidental duplicate plans
+  ---
+  duration_ms: 3.987132
+  type: 'test'
+  ...
+# Subtest: refresh stays single-flight and rapid submits during a read send only once
+ok 85 - refresh stays single-flight and rapid submits during a read send only once
+  ---
+  duration_ms: 2.935045
+  type: 'test'
+  ...
+# Subtest: pause targets only one plan and evidence failures remove stale approval controls
+ok 86 - pause targets only one plan and evidence failures remove stale approval controls
+  ---
+  duration_ms: 3.687262
+  type: 'test'
+  ...
+# Subtest: a proposing cycle without a candidate does not request an invalid candidate endpoint
+ok 87 - a proposing cycle without a candidate does not request an invalid candidate endpoint
+  ---
+  duration_ms: 1.401479
+  type: 'test'
+  ...
+# Subtest: validated administrator key enables plan controls without forging a primary user
+ok 88 - validated administrator key enables plan controls without forging a primary user
+  ---
+  duration_ms: 2.780805
+  type: 'test'
+  ...
+# Subtest: health summary shows capacity, save latency, jobs, budget and recent error numbers as text
+ok 89 - health summary shows capacity, save latency, jobs, budget and recent error numbers as text
+  ---
+  duration_ms: 16.547587
+  type: 'test'
+  ...
+# Subtest: health summary degrades when business data cannot be read and hides without data
+ok 90 - health summary degrades when business data cannot be read and hides without data
+  ---
+  duration_ms: 0.79214
+  type: 'test'
+  ...
+# Subtest: returning readers can switch modes from the battle and exhausted pool
+ok 91 - returning readers can switch modes from the battle and exhausted pool
+  ---
+  duration_ms: 15.058184
+  type: 'test'
+  ...
+# Subtest: generation is single-flight and a second human battle can be voted after reveal
+ok 92 - generation is single-flight and a second human battle can be voted after reveal
+  ---
+  duration_ms: 3.347935
+  type: 'test'
+  ...
+# Subtest: failed generation retains its request key and unlocks retry and mode selection
+ok 93 - failed generation retains its request key and unlocks retry and mode selection
+  ---
+  duration_ms: 3.918112
+  type: 'test'
+  ...
+# Subtest: skip and expired vote return to setup with no stale keyboard vote or reveal state
+ok 94 - skip and expired vote return to setup with no stale keyboard vote or reveal state
+  ---
+  duration_ms: 4.912852
+  type: 'test'
+  ...
+# Subtest: Enter on arena controls does not submit a vote; reading shortcut still does
+ok 95 - Enter on arena controls does not submit a vote; reading shortcut still does
+  ---
+  duration_ms: 2.551239
+  type: 'test'
+  ...
+# Subtest: skip menu focuses its reasons and Escape closes it without voting
+ok 96 - skip menu focuses its reasons and Escape closes it without voting
+  ---
+  duration_ms: 2.74492
+  type: 'test'
+  ...
+# Subtest: mode entry warms once; empty pool polls and claims with the original request key
+ok 97 - mode entry warms once; empty pool polls and claims with the original request key
+  ---
+  duration_ms: 5.537111
+  type: 'test'
+  ...
+# Subtest: failed and uncertain tasks stop polling and expose only permitted recovery
+ok 98 - failed and uncertain tasks stop polling and expose only permitted recovery
+  ---
+  duration_ms: 5.19537
+  type: 'test'
+  ...
+# Subtest: late warm response cannot replace a claimed battle or start stale polling
+ok 99 - late warm response cannot replace a claimed battle or start stale polling
+  ---
+  duration_ms: 4.619113
+  type: 'test'
+  ...
+# Subtest: leaving human mode while polling ignores the late ready response
+ok 100 - leaving human mode while polling ignores the late ready response
+  ---
+  duration_ms: 2.392552
+  type: 'test'
+  ...
+# Subtest: inventory saves explicit audience, typed budgets and optional window
+ok 101 - inventory saves explicit audience, typed budgets and optional window
+  ---
+  duration_ms: 9.676926
+  type: 'test'
+  ...
+# Subtest: failed inventory save preserves edits and restores retry button
+ok 102 - failed inventory save preserves edits and restores retry button
+  ---
+  duration_ms: 2.084276
+  type: 'test'
+  ...
+# Subtest: polling updates stages and escaped errors without overwriting dirty configuration
+ok 103 - polling updates stages and escaped errors without overwriting dirty configuration
+  ---
+  duration_ms: 3.034461
+  type: 'test'
+  ...
+# Subtest: ordinary administrators can observe but cannot submit changes
+ok 104 - ordinary administrators can observe but cannot submit changes
+  ---
+  duration_ms: 2.33185
+  type: 'test'
+  ...
+# Subtest: a status response started before save cannot overwrite the saved configuration
+ok 105 - a status response started before save cannot overwrite the saved configuration
+  ---
+  duration_ms: 1.922954
+  type: 'test'
+  ...
+# Subtest: new plans use POST with stable request key on uncertain save and independent model selectors
+ok 106 - new plans use POST with stable request key on uncertain save and independent model selectors
+  ---
+  duration_ms: 2.111476
+  type: 'test'
+  ...
+# Subtest: cancelled confirmation sends no paid enable or unknown recovery request
+ok 107 - cancelled confirmation sends no paid enable or unknown recovery request
+  ---
+  duration_ms: 2.637579
+  type: 'test'
+  ...
+# Subtest: unknown cancellation warns that budget and account occupation remain
+ok 108 - unknown cancellation warns that budget and account occupation remain
+  ---
+  duration_ms: 3.502526
+  type: 'test'
+  ...
+# Subtest: polling retains edited revision and renders conflict owner without raw markup
+ok 109 - polling retains edited revision and renders conflict owner without raw markup
+  ---
+  duration_ms: 2.60578
+  type: 'test'
+  ...
+# Subtest: reader receives an escaped anonymous pair and sends numeric scores only
+ok 110 - reader receives an escaped anonymous pair and sends numeric scores only
+  ---
+  duration_ms: 6.964858
+  type: 'test'
+  ...
+# Subtest: incomplete scores are rejected locally and failed submit retains the issue for retry
+ok 111 - incomplete scores are rejected locally and failed submit retains the issue for retry
+  ---
+  duration_ms: 2.120513
+  type: 'test'
+  ...
+# Subtest: overall ballot labels and completion describe the complete story
+ok 112 - overall ballot labels and completion describe the complete story
+  ---
+  duration_ms: 2.231441
+  type: 'test'
+  ...
+# Subtest: long context dashboard renders strategy, logic, consistency and recovery metrics
+ok 113 - long context dashboard renders strategy, logic, consistency and recovery metrics
+  ---
+  duration_ms: 0.885826
+  type: 'test'
+  ...
+# Subtest: long context dashboard does not render raw source or model fields
+ok 114 - long context dashboard does not render raw source or model fields
+  ---
+  duration_ms: 0.196888
+  type: 'test'
+  ...
+# Subtest: administrator refresh shows chapter and overall new evidence separately
+ok 115 - administrator refresh shows chapter and overall new evidence separately
+  ---
+  duration_ms: 8.803784
+  type: 'test'
+  ...
+# Subtest: explicit administrator reading route renders saved chapters as text
+ok 116 - explicit administrator reading route renders saved chapters as text
+  ---
+  duration_ms: 3.76134
+  type: 'test'
+  ...
+# Subtest: admin evolution UI states production is unchanged and renders candidates
+ok 117 - admin evolution UI states production is unchanged and renders candidates
+  ---
+  duration_ms: 6.103717
+  type: 'test'
+  ...
+# Subtest: admin evolution UI sends explicit approve action and keeps release wording
+ok 118 - admin evolution UI sends explicit approve action and keeps release wording
+  ---
+  duration_ms: 2.215761
+  type: 'test'
+  ...
+# Subtest: operations documentation covers lifecycle, outage rescue and disabled publishing
+ok 119 - operations documentation covers lifecycle, outage rescue and disabled publishing
+  ---
+  duration_ms: 1.205232
+  type: 'test'
+  ...
+# Subtest: admin UI exposes approval and rollback without a publish action
+ok 120 - admin UI exposes approval and rollback without a publish action
+  ---
+  duration_ms: 0.275124
+  type: 'test'
+  ...
+# Subtest: refresh preserves edited budget fields and renders only returned summary
+ok 121 - refresh preserves edited budget fields and renders only returned summary
+  ---
+  duration_ms: 2.762182
+  type: 'test'
+  ...
+# Subtest: unknown acknowledgement only sends after explicit confirmation
+ok 122 - unknown acknowledgement only sends after explicit confirmation
+  ---
+  duration_ms: 1.633613
+  type: 'test'
+  ...
+# Subtest: invalid limits never send; valid save clears dirty state
+ok 123 - invalid limits never send; valid save clears dirty state
+  ---
+  duration_ms: 1.921661
+  type: 'test'
+  ...
+# Subtest: deleted or unavailable defaults remain explicit instead of silently selecting another model
+ok 124 - deleted or unavailable defaults remain explicit instead of silently selecting another model
+  ---
+  duration_ms: 2.580182
+  type: 'test'
+  ...
+# Subtest: deletion previews impact without mutation and a double confirmation sends one request
+ok 125 - deletion previews impact without mutation and a double confirmation sends one request
+  ---
+  duration_ms: 3.111876
+  type: 'test'
+  ...
+# Subtest: failed deletion keeps the dialog open and preserves unsaved data
+ok 126 - failed deletion keeps the dialog open and preserves unsaved data
+  ---
+  duration_ms: 1.054361
+  type: 'test'
+  ...
+# Subtest: late deletion preview cannot replace a more recently selected target
+ok 127 - late deletion preview cannot replace a more recently selected target
+  ---
+  duration_ms: 1.01701
+  type: 'test'
+  ...
+# Subtest: interruption settles the previous operation and starts from the displayed value
+ok 128 - interruption settles the previous operation and starts from the displayed value
+  ---
+  duration_ms: 2.352056
+  type: 'test'
+  ...
+# Subtest: a modal reopened during exit stays open and closes exactly once on the next exit
+ok 129 - a modal reopened during exit stays open and closes exactly once on the next exit
+  ---
+  duration_ms: 1.759389
+  type: 'test'
+  ...
+# Subtest: leaving the page cancels outstanding effects without firing a delayed modal close
+ok 130 - leaving the page cancels outstanding effects without firing a delayed modal close
+  ---
+  duration_ms: 0.621271
+  type: 'test'
+  ...
+# Subtest: reduced motion strips transforms and limits opacity feedback to 80ms
+ok 131 - reduced motion strips transforms and limits opacity feedback to 80ms
+  ---
+  duration_ms: 0.960736
+  type: 'test'
+  ...
+# Subtest: keyboard and missing animation support complete UI actions immediately
+ok 132 - keyboard and missing animation support complete UI actions immediately
+  ---
+  duration_ms: 0.479817
+  type: 'test'
+  ...
+# Subtest: quick reverse of a disclosure keeps the final requested state
+ok 133 - quick reverse of a disclosure keeps the final requested state
+  ---
+  duration_ms: 0.697794
+  type: 'test'
+  ...
+# Subtest: entering again cancels a pending exit without a stale hide callback
+ok 134 - entering again cancels a pending exit without a stale hide callback
+  ---
+  duration_ms: 0.565327
+  type: 'test'
+  ...
+# Subtest: parent entrance suppresses child entrance but still cancels its pending exit
+ok 135 - parent entrance suppresses child entrance but still cancels its pending exit
+  ---
+  duration_ms: 0.413704
+  type: 'test'
+  ...
+# Subtest: a change to reduced motion completes an in-flight modal exit
+ok 136 - a change to reduced motion completes an in-flight modal exit
+  ---
+  duration_ms: 0.537424
+  type: 'test'
+  ...
+# Subtest: a late callback cannot open a dialog after its page was unloaded
+ok 137 - a late callback cannot open a dialog after its page was unloaded
+  ---
+  duration_ms: 0.527265
+  type: 'test'
+  ...
+# Subtest: a cancelled unsaved-edit guard prevents motion from closing a dialog
+ok 138 - a cancelled unsaved-edit guard prevents motion from closing a dialog
+  ---
+  duration_ms: 1.243354
+  type: 'test'
+  ...
+# Subtest: many dashboard pollers stay single-flight and cancel without timer tail
+ok 139 - many dashboard pollers stay single-flight and cancel without timer tail
+  ---
+  duration_ms: 7.489899
+  type: 'test'
+  ...
+# Subtest: repeated clicks share one pending highlight request and honor the final visibility
+ok 140 - repeated clicks share one pending highlight request and honor the final visibility
+  ---
+  duration_ms: 2.532944
+  type: 'test'
+  ...
+# Subtest: a stale close cannot hide a detail that was reopened
+ok 141 - a stale close cannot hide a detail that was reopened
+  ---
+  duration_ms: 1.76594
+  type: 'test'
+  ...
+# Subtest: filtering away a row while its request is pending creates no detached detail
+ok 142 - filtering away a row while its request is pending creates no detached detail
+  ---
+  duration_ms: 0.862322
+  type: 'test'
+  ...
+# Subtest: manual refresh and many ticks share one flight; next interval starts at completion
+ok 143 - manual refresh and many ticks share one flight; next interval starts at completion
+  ---
+  duration_ms: 7.50728
+  type: 'test'
+  ...
+# Subtest: server Retry-After is not truncated; successful retry resets backoff
+ok 144 - server Retry-After is not truncated; successful retry resets backoff
+  ---
+  duration_ms: 3.070589
+  type: 'test'
+  ...
+# Subtest: hidden pages and editing pause reads, abort stops timers, auth errors stop polling
+ok 145 - hidden pages and editing pause reads, abort stops timers, auth errors stop polling
+  ---
+  duration_ms: 4.795172
+  type: 'test'
+  ...
+# Subtest: long running polling keeps one timer, no historical timer accumulation
+ok 146 - long running polling keeps one timer, no historical timer accumulation
+  ---
+  duration_ms: 45.031755
+  type: 'test'
+  ...
+# Subtest: recovery repeated clicks send one write and ignore late replies after navigation
+ok 147 - recovery repeated clicks send one write and ignore late replies after navigation
+  ---
+  duration_ms: 2.751452
+  type: 'test'
+  ...
+# Subtest: uncertain retry is explicit and rendered provider-looking text is escaped
+ok 148 - uncertain retry is explicit and rendered provider-looking text is escaped
+  ---
+  duration_ms: 2.095978
+  type: 'test'
+  ...
+# Subtest: checkpoint audit renders versions and lengths without snapshot payload
+ok 149 - checkpoint audit renders versions and lengths without snapshot payload
+  ---
+  duration_ms: 1.595472
+  type: 'test'
+  ...
+# Subtest: logs are closed by default, can pause, and advance a cursor instead of redownloading
+ok 150 - logs are closed by default, can pause, and advance a cursor instead of redownloading
+  ---
+  duration_ms: 1.130783
+  type: 'test'
+  ...
+# Subtest: a failed recovery write is not replayed and leaves an actionable status
+ok 151 - a failed recovery write is not replayed and leaves an actionable status
+  ---
+  duration_ms: 0.873973
+  type: 'test'
+  ...
+# Subtest: explicit administrator key reaches all protected writes while cookie discovery is unavailable
+ok 152 - explicit administrator key reaches all protected writes while cookie discovery is unavailable
+  ---
+  duration_ms: 4.294777
+  type: 'test'
+  ...
+# Subtest: explicit invalid key response is surfaced once without cookie fallback or automatic write retry
+ok 153 - explicit invalid key response is surfaced once without cookie fallback or automatic write retry
+  ---
+  duration_ms: 1.17693
+  type: 'test'
+  ...
+# Subtest: ordinary cookie write still requires session discovery
+ok 154 - ordinary cookie write still requires session discovery
+  ---
+  duration_ms: 0.855248
+  type: 'test'
+  ...
+# Subtest: catalog selection reuses saved group and only reports success after model test
+ok 155 - catalog selection reuses saved group and only reports success after model test
+  ---
+  duration_ms: 2.899389
+  type: 'test'
+  ...
+# Subtest: readiness lists what is missing with escaped text and fix links
+ok 156 - readiness lists what is missing with escaped text and fix links
+  ---
+  duration_ms: 2.606843
+  type: 'test'
+  ...
+# Subtest: two-stage quick setup reuses saved group and clears the confirmed key before model selection
+ok 157 - two-stage quick setup reuses saved group and clears the confirmed key before model selection
+  ---
+  duration_ms: 1.519159
+  type: 'test'
+  ...
+# Subtest: second-stage key correction still supplies saved group identity
+ok 158 - second-stage key correction still supplies saved group identity
+  ---
+  duration_ms: 1.024084
+  type: 'test'
+  ...
+# Subtest: key entered while awaiting a response is not erased and double submit is ignored
+ok 159 - key entered while awaiting a response is not erased and double submit is ignored
+  ---
+  duration_ms: 1.002995
+  type: 'test'
+  ...
+# Subtest: quick setup shows server errors as a failed step
+ok 160 - quick setup shows server errors as a failed step
+  ---
+  duration_ms: 0.890535
+  type: 'test'
+  ...
+# Subtest: storage recovery renders safe status, attempts and manual action without refilling inputs
+ok 161 - storage recovery renders safe status, attempts and manual action without refilling inputs
+  ---
+  duration_ms: 16.736209
+  type: 'test'
+  ...
+# Subtest: cancel sends one control write while pending and restores the button
+ok 162 - cancel sends one control write while pending and restores the button
+  ---
+  duration_ms: 1.804663
+  type: 'test'
+  ...
+# Subtest: slow jobs refresh stays single-flight and late replies cannot update a departed page
+ok 163 - slow jobs refresh stays single-flight and late replies cannot update a departed page
+  ---
+  duration_ms: 6.659917
+  type: 'test'
+  ...
+# Subtest: jobs render as soon as their endpoint completes while schedules are slow
+ok 164 - jobs render as soon as their endpoint completes while schedules are slow
+  ---
+  duration_ms: 2.8147
+  type: 'test'
+  ...
+# Subtest: personal key goes only to the reveal field and clears on close and navigation
+ok 165 - personal key goes only to the reveal field and clears on close and navigation
+  ---
+  duration_ms: 17.291918
+  type: 'test'
+  ...
+# Subtest: personal rotation is single-flight and a late result cannot reveal the credential
+ok 166 - personal rotation is single-flight and a late result cannot reveal the credential
+  ---
+  duration_ms: 1.016279
+  type: 'test'
+  ...
+# Subtest: unknown/error/loading keep three categories and actual inventory management entry
+ok 167 - unknown/error/loading keep three categories and actual inventory management entry
+  ---
+  duration_ms: 2.12398
+  type: 'test'
+  ...
+# Subtest: different units, current account uncertainty and multi-plan permissions remain explicit
+ok 168 - different units, current account uncertainty and multi-plan permissions remain explicit
+  ---
+  duration_ms: 14.63896
+  type: 'test'
+  ...
+# Subtest: unintegrated singleton and unknown capabilities are not advertised as multiple plans
+ok 169 - unintegrated singleton and unknown capabilities are not advertised as multiple plans
+  ---
+  duration_ms: 1.725876
+  type: 'test'
+  ...
+# Subtest: inventory refresh is single flight and never writes after leaving the page
+ok 170 - inventory refresh is single flight and never writes after leaving the page
+  ---
+  duration_ms: 9.028071
+  type: 'test'
+  ...
+# Subtest: failed refresh discards stale counts and can be retried without a timer
+ok 171 - failed refresh discards stale counts and can be retried without a timer
+  ---
+  duration_ms: 1.138598
+  type: 'test'
+  ...
+1..171
+# tests 171
+# suites 0
+# pass 171
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2616.568006

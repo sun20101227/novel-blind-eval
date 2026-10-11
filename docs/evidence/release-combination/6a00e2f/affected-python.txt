@@ -1,0 +1,39 @@
+test_cloud_model_test_accepts_settings_and_legacy_urls (test_server_safety.SafetyTest.test_cloud_model_test_accepts_settings_and_legacy_urls) ... ok
+test_cloud_model_test_does_not_hold_database_lock (test_server_safety.SafetyTest.test_cloud_model_test_does_not_hold_database_lock) ... ok
+test_cloud_model_test_keeps_auth_csrf_and_local_ops_boundaries (test_server_safety.SafetyTest.test_cloud_model_test_keeps_auth_csrf_and_local_ops_boundaries) ... http.response elapsed_ms=46
+http.response elapsed_ms=78
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+http.response elapsed_ms=46
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+ok
+test_cloud_model_test_never_sends_if_budget_reservation_is_not_saved (test_server_safety.SafetyTest.test_cloud_model_test_never_sends_if_budget_reservation_is_not_saved) ... drive.commit error=92773795a57e elapsed_ms=0
+http.response elapsed_ms=78
+ok
+test_cloud_model_test_reports_configuration_and_safe_connection_errors (test_server_safety.SafetyTest.test_cloud_model_test_reports_configuration_and_safe_connection_errors) ... http.response elapsed_ms=77
+model_call error=a3588f8eac4e elapsed_ms=0
+model_connection error=3278f9a6a164
+http.response elapsed_ms=125
+ok
+test_credentials_failure_aborts_before_cloud_write (test_server_safety.SafetyTest.test_credentials_failure_aborts_before_cloud_write) ... ok
+test_diagnostics_never_log_exception_payload (test_server_safety.SafetyTest.test_diagnostics_never_log_exception_payload) ... test.failure error=973095d8aba0
+ok
+test_health_does_not_wait_for_drive_lock (test_server_safety.SafetyTest.test_health_does_not_wait_for_drive_lock) ... ok
+test_imported_default_admin_must_change_password (test_server_safety.SafetyTest.test_imported_default_admin_must_change_password) ... http.response elapsed_ms=46
+ok
+test_mail_delivery_releases_database (test_server_safety.SafetyTest.test_mail_delivery_releases_database) ... ok
+test_migration_sanitizes_first_upload_and_preserves_target_credentials (test_server_safety.SafetyTest.test_migration_sanitizes_first_upload_and_preserves_target_credentials) ... ok
+test_password_change_revokes_outstanding_reset (test_server_safety.SafetyTest.test_password_change_revokes_outstanding_reset) ... http.response elapsed_ms=313
+ok
+test_slow_anonymous_body_does_not_lock_readers (test_server_safety.SafetyTest.test_slow_anonymous_body_does_not_lock_readers) ... http.response elapsed_ms=30
+ok
+test_docs_index_lists_every_document (test_readme_version.ReadmeVersionTest.test_docs_index_lists_every_document) ... ok
+test_readme_headline_matches_release_metadata (test_readme_version.ReadmeVersionTest.test_readme_headline_matches_release_metadata) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 27.039s
+
+OK

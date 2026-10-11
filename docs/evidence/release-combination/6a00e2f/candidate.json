@@ -1,0 +1,15 @@
+{
+  "candidate": "6a00e2f9ec679f55f8835980dded37188cdcaad3",
+  "tree": "2926b5b733d4748f0ecbac96bb143ed5bbaef1e7",
+  "previous": "953cb2d738a0d0b6804662a3c5d0bb88b84e5114",
+  "docs_index_fix": "33f3a594aecb588e7c32a7cd3c0809c5784c6ff7",
+  "safety_fixture_fix": "48a25c650695e8ed0e9b2bedb046a7bdc0f771af",
+  "application_and_static_identical_to": "dddf1e9f5c6689f8fb27c3c481fa77e6e2b853b5",
+  "independent_test_blobs": {
+    "tests/test_release_audit_regressions.py": "8b264db3905d647b7f94a78714289df06826697a",
+    "tests/test_release_admin_key_matrix.py": "0ebbd22f31e7a768b2e1d2a31c0be35cc5f251c6",
+    "tests/test_release_admin_key_boundaries.py": "16115c3a233fc2e06eea507b16a38239366c99db",
+    "tests/release-audit-setup.test.cjs": "0dec7853e3beaf3bde23d64048b895dd9d7aa3ba",
+    "tests/release-admin-key-api.test.cjs": "39d86a183d2873e9ece3e2c263b2f48a606eee7c"
+  }
+}

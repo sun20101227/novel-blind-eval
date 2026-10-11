@@ -1,0 +1,128 @@
+{
+  "passed": 7,
+  "checks": [
+    "key validates without Cookie or reader identity",
+    "real budget save/read through app request layer",
+    "actual editor rotation activates replacement; old key returns 401",
+    "clear removes key; protected read fails without fallback",
+    "wrong key sends exactly once and leaves unverified state",
+    "pagehide and fresh context have no key or persisted credential",
+    "actual editor revoke clears active state and server rejects replacement"
+  ],
+  "requests": [
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/model-governance",
+      "method": "PUT",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/model-governance",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key/regenerate",
+      "method": "POST",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/model-governance",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/model-governance",
+      "method": "GET",
+      "status": 401,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/auth/me",
+      "method": "GET",
+      "status": 200,
+      "key_present": false,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "DELETE",
+      "status": 200,
+      "key_present": true,
+      "cookie_present": false
+    },
+    {
+      "path": "/api/admin/system/admin-api-key",
+      "method": "GET",
+      "status": 401,
+      "key_present": true,
+      "cookie_present": false
+    }
+  ],
+  "browser": false,
+  "scope": "Unmodified frontend credential/editor functions in DOM VM + real loopback HTTP; native confirm is synthetic true"
+}

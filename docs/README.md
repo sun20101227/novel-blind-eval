@@ -65,6 +65,7 @@
 
 | 文档 | 内容 |
 |---|---|
+| [RELEASE_COMBINATION_ACCEPTANCE.md](RELEASE_COMBINATION_ACCEPTANCE.md) | 四方固定组合全量、管理员密钥与失败快速配置独立验收 |
 | [ADMIN-ACCOUNT-SECURITY.md](ADMIN-ACCOUNT-SECURITY.md) | 管理员账户管理安全验收 |
 | [ADMIN_KEY_INDEPENDENT_MATRIX.md](ADMIN_KEY_INDEPENDENT_MATRIX.md) | 管理员密钥后端独立矩阵与固定候选复验 |
 | [RELEASE_AUDIT_REGRESSIONS.md](RELEASE_AUDIT_REGRESSIONS.md) | 权限、续写、快速配置与 Drive 独立回归 |

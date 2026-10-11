@@ -1,0 +1,12 @@
+✔ explicit administrator key reaches all protected writes while cookie discovery is unavailable (5.8444ms)
+✔ explicit invalid key response is surfaced once without cookie fallback or automatic write retry (1.9509ms)
+✔ ordinary cookie write still requires session discovery (1.3262ms)
+✔ catalog selection reuses saved group and only reports success after model test (3.2754ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 260.885

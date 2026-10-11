@@ -1,0 +1,292 @@
+{
+  "normalization": "UTF-8 without BOM; LF; trailing whitespace removed; credential patterns redacted. JPEG unchanged.",
+  "files": [
+    {
+      "file": "dddf1e9/candidate.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\candidate.json",
+      "source_sha256": "a4dcd28f41b08f107f0d024d675c82486a5a2d03e1040b3663f4b14bb21c636c",
+      "archived_sha256": "760ced2ff081162d392658330525ed8602342cd22adaf133ec4c98c68cf84d54",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/tree.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\tree.txt",
+      "source_sha256": "a334ef42b257077aefed632000ef4eb822152d90163220e511565be856324804",
+      "archived_sha256": "a334ef42b257077aefed632000ef4eb822152d90163220e511565be856324804",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/independent-python.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\independent-python.txt",
+      "source_sha256": "e6b56b849dd04af26f2890a6a0e0f1a3b390bb16ca0cb57f05513facb3690a52",
+      "archived_sha256": "8319891e2b5ca2ec215005732056a5ff5407cf6b54e541e441d56d2628ab035a",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/independent-node.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\independent-node.txt",
+      "source_sha256": "90c60816ec0893947aed358f2bc257763fe156cca90048d8671e7fe3f4e67ae2",
+      "archived_sha256": "bc4ba91e5920f06728521840e8dca59846a672bd1f98512f21806f4999e06fd0",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/full-node.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\full-node.txt",
+      "source_sha256": "0f6f1e49f01e7ff71467c401578136d000f8dfff1fab31b5e457d09362b4debc",
+      "archived_sha256": "0830b2b05513f9c49dca6eebf53fe9b092fc5838caf39568799025d09da1dca0",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/evolution-gate.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\evolution-gate.txt",
+      "source_sha256": "ddeaa9e2f4e950e0e60da18f0f8e611155ba1569c07eba040e8c26e5244248cf",
+      "archived_sha256": "06dc93becc91f7d1e191a119fc46817f440ba059abe68609b1924a6f5211b7f4",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/api-isolated.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\api-isolated.txt",
+      "source_sha256": "0559a5420d95d57dbe6329d86d8ffd95802d150598ca84edb810cc5f6382437a",
+      "archived_sha256": "1ee5f1fff563b37b88d146616b7c7893b9a933a45e374d6bda6a99d6de161e9a",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/api-baseline-028b6bb.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\api-baseline-028b6bb.txt",
+      "source_sha256": "35b9b3560efb705751b451349d3cd2879ed1d5ca08591b34a4d07bbc11898390",
+      "archived_sha256": "8cdb08edbbd292ffa52269e2fe59608cdc63a7ea7e18a5274db8b9e417a104c6",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/full-python.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\full-python.txt",
+      "source_sha256": "2b1121cf8a4d5ce063de9aff1c9b2c6bf6e6616854d7f17769bf9e2068aa7561",
+      "archived_sha256": "431a7e1fcc499d117c41d9420ce6ba31e269ba9a1f3700ab0978a784163fae56",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/key-http.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\key-http.txt",
+      "source_sha256": "fbbaebb891a7788d791f201e92007e6893cede13585e76d6c0fcf8871f659a5b",
+      "archived_sha256": "ffe4d480e86000af3279e6f65b9d3b5bbe092ca5fdad74feb4eea5d3422dbc62",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser-fixture.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser-fixture.txt",
+      "source_sha256": "f604074b26eac25d6b5118018fa9b87b29ac7a4d0c85ce92204516633959dccb",
+      "archived_sha256": "195fe812b742fd5584ecb6b2fc941d70e11ceefdde00be9b55178570bc899285",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/linux/python.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\linux-artifact\\_temp\\candidate-logs\\python.log",
+      "source_sha256": "c1aee6f65275d802e28585dc2d2bb0501f578a188df34501bffe8625df5e93b9",
+      "archived_sha256": "c1aee6f65275d802e28585dc2d2bb0501f578a188df34501bffe8625df5e93b9",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/linux/node.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\linux-artifact\\_temp\\candidate-logs\\node.log",
+      "source_sha256": "33b6c3bb8eb5306868dac44b711d3836be1c7dac89ed13cc7e6b157d40e74702",
+      "archived_sha256": "33b6c3bb8eb5306868dac44b711d3836be1c7dac89ed13cc7e6b157d40e74702",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/linux/environment.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\linux-artifact\\_temp\\candidate-logs\\environment.log",
+      "source_sha256": "9d2816af3f867a830880647d99e4efa82f7ff4301092ef156ebfc72211e02a7e",
+      "archived_sha256": "9d2816af3f867a830880647d99e4efa82f7ff4301092ef156ebfc72211e02a7e",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/linux/package.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\linux-artifact\\_temp\\candidate-logs\\package.log",
+      "source_sha256": "92fc0d106fd2a1c104cec0d41ecf45e3dc34fe4d75d8f988e5dda72eaaad8387",
+      "archived_sha256": "92fc0d106fd2a1c104cec0d41ecf45e3dc34fe4d75d8f988e5dda72eaaad8387",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/linux/verify.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\linux-artifact\\_temp\\candidate-logs\\verify.log",
+      "source_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "archived_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser/result.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser\\result.json",
+      "source_sha256": "2a08724b939c0c2466ae71357ecee3265f4c039e87da4f8cc84e3234f0a55f02",
+      "archived_sha256": "b60d179b4e8439d8c04f693ef739da7439c6eff0e3a59611e95a90a0fc317956",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser/state.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser\\state.json",
+      "source_sha256": "7d3838350471e4e8a84a45063919041a2ce67d2d93a5e74049763702e014cf84",
+      "archived_sha256": "b7eb6c18918e4400fda273fd1c297003cdbc178385cdd2339b242de8391feab5",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser/key-http.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser\\key-http.json",
+      "source_sha256": "f082792103c82430c2d9cec07683bb25515c8126e917af7b01638eb8f454885e",
+      "archived_sha256": "f082792103c82430c2d9cec07683bb25515c8126e917af7b01638eb8f454885e",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser/shutdown.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser\\shutdown.json",
+      "source_sha256": "26dd968d52416c78572bb94879c68a15701874cf719d1e42862b07cb5a03b564",
+      "archived_sha256": "f1b9c58d9a52e81b77e898b31d1f0d72ebfe3e98e82a08f0eb4a67710fa29c1e",
+      "credential_redactions": 0
+    },
+    {
+      "file": "dddf1e9/browser/quick-failure.jpg",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\outputs\\release-combination-dddf1e9\\browser\\quick-failure.jpg",
+      "source_sha256": "ae9eb1fec77e2465086885e9d4414a96511b1624c2255d3ad1ff56eaaf797ccc",
+      "archived_sha256": "ae9eb1fec77e2465086885e9d4414a96511b1624c2255d3ad1ff56eaaf797ccc",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/candidate.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\candidate.json",
+      "source_sha256": "f9573ba48ded9e38dc6756a78c01e85a68c1420ccdebe9a6392f6448213bfb64",
+      "archived_sha256": "8b051262611b599e65d7edc7e62714cb055b8fc66cd8181865fc2f9f630dd5d5",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/tree.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\tree.txt",
+      "source_sha256": "18889bc6b32d72f0984896682cb59b60bbd9a5879276830fa1c43c20cc27873c",
+      "archived_sha256": "18889bc6b32d72f0984896682cb59b60bbd9a5879276830fa1c43c20cc27873c",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/affected-initial-windows.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\affected-initial-windows.txt",
+      "source_sha256": "0ca0cc169661be6de16838f204aeaff2008666e400bbfa8696890aa903630954",
+      "archived_sha256": "edfdb35d6bcb1ea990c25417dbdbcc0214a8955198b2d813b00b132d677e9413",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/affected-python.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\affected-python.txt",
+      "source_sha256": "89b68eba19e94a82aa0185a76c1f6332e9c2b6e05572a439703e6ce38c25a96c",
+      "archived_sha256": "9db37de6626e12f6336053dda96f47507f83c270e9b3c00c1f22e80b6b2349a9",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/independent-python.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\independent-python.txt",
+      "source_sha256": "84d7fd677325d7d76482a5e609f537bb3af08d020980af2d264592a8846aba59",
+      "archived_sha256": "56b8430facc5bf39e0f36b0aacb119335c8394d523e9151920a3b7bf604f7baa",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/full-node.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\full-node.txt",
+      "source_sha256": "41027508b3e46d815ca12fe3514360fce2b6b2845980e45c15b483f6b0b84543",
+      "archived_sha256": "f3e72d0fef67cb03a76edeeaad240e6d8c3934e406e663b549fe34917cf42c93",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/evolution-gate.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\evolution-gate.txt",
+      "source_sha256": "e5acffe976c8a1c2b899c947ce81f0336d60a2de6a37e51937838f6eaeb5ca3d",
+      "archived_sha256": "35c22987b63fca9f7da5e011c1d525790cc1ab09fa8ac266f4344ba2d959c49f",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/docs-index.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\docs-index.txt",
+      "source_sha256": "4f100c0b1a78f7500e5a0395b0c8639f94c38ee498aeb2db226a550db59d947c",
+      "archived_sha256": "2095f183e951b55ac972e5bbfa0d410d1e9575a20b1876bd0549ebaf4bfea1a0",
+      "credential_redactions": 0
+    },
+    {
+      "file": "953cb2d/linux-failed.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-final\\linux-failed.txt",
+      "source_sha256": "33b67ed1b3ac06e4cb536c6b9071bfdb86dcfcf0335fcdfe8847637b2e4ccf00",
+      "archived_sha256": "91211d67bd747aec05ff62960cb690a7ad30a06dfab940e0dca3b1245d0dbb27",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/candidate.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\candidate.json",
+      "source_sha256": "e769dcd15364e387aadc709425628eebbe1f1409673db6bee8b76627447f4fdb",
+      "archived_sha256": "269404e687c12e1050d963b6ea1ede5c5755a137f6e6c22ff6c44fe5f4ab93c2",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/tree.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\tree.txt",
+      "source_sha256": "4fccb39a83a0bbf2c1db8257fe66680ca7e3a78da6c3c2e9031b5263758ce485",
+      "archived_sha256": "4fccb39a83a0bbf2c1db8257fe66680ca7e3a78da6c3c2e9031b5263758ce485",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/affected-python.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\affected-python.txt",
+      "source_sha256": "e242187fbd13dd21539d8fc28d88f73b2f4f2265ad2311fb3348e5ea1ed914ec",
+      "archived_sha256": "a04439f3cd5277e6786b3b6895892a6e245ee8776e0ccddc397927b55b134130",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/evolution-gate.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\evolution-gate.txt",
+      "source_sha256": "a74a67d63fa21033325adcec74788651cb94a77a137a08f0c54d799202ade4b1",
+      "archived_sha256": "8c6216c0ecfcf9db8682565a739c754cb6d56fd107481fedc2235adcad829933",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/environment.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\_temp\\candidate-logs\\environment.log",
+      "source_sha256": "46fe9a300b177dd1a43ca732a6ebea84aa352fb6b20dfaf367e92313b28cea9e",
+      "archived_sha256": "46fe9a300b177dd1a43ca732a6ebea84aa352fb6b20dfaf367e92313b28cea9e",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/node.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\_temp\\candidate-logs\\node.log",
+      "source_sha256": "4ca5ebd9cbd5c3253273854c1b6b40050616b138de9b5501df613a9180844c9d",
+      "archived_sha256": "4ca5ebd9cbd5c3253273854c1b6b40050616b138de9b5501df613a9180844c9d",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/package.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\_temp\\candidate-logs\\package.log",
+      "source_sha256": "6f0be6fe7cfee430bbb89bd9909762664f9510c4ee01997dbf6233b8666afb2d",
+      "archived_sha256": "6f0be6fe7cfee430bbb89bd9909762664f9510c4ee01997dbf6233b8666afb2d",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/python.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\_temp\\candidate-logs\\python.log",
+      "source_sha256": "f97bc144eac7e4a73e444da3b0846bbdefc61fac0d9c1eccad388c831db64e92",
+      "archived_sha256": "f97bc144eac7e4a73e444da3b0846bbdefc61fac0d9c1eccad388c831db64e92",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/verify.log",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\_temp\\candidate-logs\\verify.log",
+      "source_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "archived_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/linux/CANDIDATE_SHA256SUMS.txt",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\linux-artifact\\novel-blind-eval\\novel-blind-eval\\dist\\CANDIDATE_SHA256SUMS.txt",
+      "source_sha256": "41b6a1db596c0813a41122ffd3f79eeeafff682f88b36241a22b4fabb4e04af4",
+      "archived_sha256": "41b6a1db596c0813a41122ffd3f79eeeafff682f88b36241a22b4fabb4e04af4",
+      "credential_redactions": 0
+    },
+    {
+      "file": "6a00e2f/ci-status.json",
+      "source": "C:\\Users\\ronfu\\.codex\\worktrees\\release-combination-recheck\\novel xunlian\\outputs\\release-combination-6a00e2f\\ci-status.json",
+      "source_sha256": "b329cd72a3f76dcf5c5d42f1b46efcddafaa5137e2d975a72003a0efbde4b72e",
+      "archived_sha256": "f4fb9c36878b2f4cd12f6b6312caa480dd6352ddc68f5f92198fa0f5c836d2ae",
+      "credential_redactions": 0
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+Loopback fixture ready
+http.response elapsed_ms=61
+http.response elapsed_ms=0
+http.response elapsed_ms=47
+http.response elapsed_ms=0
+http.response elapsed_ms=0

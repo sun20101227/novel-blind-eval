@@ -1,0 +1,139 @@
+test_1_pages_and_config (test_api.FlowTest.test_1_pages_and_config) ... http.response elapsed_ms=0
+ok
+test_2_read_and_judge (test_api.FlowTest.test_2_read_and_judge) ... http.response elapsed_ms=14
+ok
+test_3_submit_approve_generate (test_api.FlowTest.test_3_submit_approve_generate) ... generation_article error=bc7c00c3d5e8
+generation_article error=be9f1c8576de
+generation_article error=612614c70738
+FAIL
+test_3b_human_ai_arena (test_api.FlowTest.test_3b_human_ai_arena)
+公共真人片段盲测先提炼提示，再生成 AI 对照且不泄露来源。 ... human_ai.prepare error=40e3b03add28
+FAIL
+test_4_human_text_and_results (test_api.FlowTest.test_4_human_text_and_results) ... http.response elapsed_ms=0
+ok
+test_5_export_hides_active (test_api.FlowTest.test_5_export_hides_active) ... ok
+test_6_blocked_generation (test_api.FlowTest.test_6_blocked_generation) ... generation_article error=fb557a60fc9a
+FAIL
+test_7_continuation (test_api.FlowTest.test_7_continuation)
+导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。 ... novel_import_chapter error=54314eeb4415
+novel_import_chapter error=107bb0c57dff
+novel_import_chapter error=6f539d5ed85c
+novel_import_chapter error=92b6a9968c05
+novel_import_chapter error=33dc42954d7a
+FAIL
+test_7b_length_and_stale (test_api.FlowTest.test_7b_length_and_stale)
+第 1 项：续写按真人章节字数写；超长章节截到上限；写短会重写一次并标记；情境改了，旧文章算过期。 ... novel_import_chapter error=b955893a99b0
+novel_import_chapter error=2fbefdeb327e
+FAIL
+test_8_access_token (test_api.FlowTest.test_8_access_token) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_9_banned_draft_backup (test_api.FlowTest.test_9_banned_draft_backup) ... http.response elapsed_ms=139
+FAIL
+test_9b_arena (test_api.FlowTest.test_9b_arena)
+擂台：同情境配对、不重复、揭晓、太快不计分、真人锚定 1000 分。 ... http.response elapsed_ms=0
+FAIL
+test_9bb_no_leak_between_modes (test_api.FlowTest.test_9bb_no_leak_between_modes)
+第 2 项：单篇打分揭晓过的文章不进擂台，擂台揭晓过的文章不进单篇打分；揭晓详细程度可配置；预筛中的写法不进文章池。 ... ERROR
+test_9c_bradley_terry (test_api.FlowTest.test_9c_bradley_terry) ... ok
+test_9d_summarize_and_models (test_api.FlowTest.test_9d_summarize_and_models)
+读者偏好 → 总结成新写法；管理员编辑 / 复制写法；写法用自己的模型。 ... http.response elapsed_ms=125
+FAIL
+test_9e_export_train (test_api.FlowTest.test_9e_export_train)
+导出训练数据：训练书 → SFT；评测书跳过；读者的选择 → DPO；高分 AI 文章 → 蒸馏。 ... FAIL
+test_9z_upgrade_old_db (test_api.FlowTest.test_9z_upgrade_old_db)
+用旧版本建的数据库直接启动：补列、回填字数和指纹，老文章、老票都还在。 ... ok
+
+======================================================================
+ERROR: test_9bb_no_leak_between_modes (test_api.FlowTest.test_9bb_no_leak_between_modes)
+第 2 项：单篇打分揭晓过的文章不进擂台，擂台揭晓过的文章不进单篇打分；揭晓详细程度可配置；预筛中的写法不进文章池。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 593, in test_9bb_no_leak_between_modes
+    battled |= {r["battle"]["a"]["id"], r["battle"]["b"]["id"]}
+                ~^^^^^^^^^^
+KeyError: 'battle'
+
+======================================================================
+FAIL: test_3_submit_approve_generate (test_api.FlowTest.test_3_submit_approve_generate)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 211, in test_3_submit_approve_generate
+    self.assertEqual(job["done"], 3)
+AssertionError: 0 != 3
+
+======================================================================
+FAIL: test_3b_human_ai_arena (test_api.FlowTest.test_3b_human_ai_arena)
+公共真人片段盲测先提炼提示，再生成 AI 对照且不泄露来源。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 228, in test_3b_human_ai_arena
+    self.assertEqual(s, 200, r)
+AssertionError: 202 != 200 : {'mode': 'human_ai', 'queued': True, 'task': {'id': 'a94d0e9c5d604c488b42bc75be33035e', 'kind': 'human_ai', 'status': 'uncertain', 'stage': 'extracting', 'error': '上次模型结果未知；请管理员核对后确认恢复，系统不会自动重发。', 'error_code': '40e3b03add28', 'retryable': False, 'needs_ack': True, 'claimable': False, 'cancellable': False, 'updated_at': '2026-10-11T08:10:50+00:00'}, 'request_key': 'flow-human-ai'}
+
+======================================================================
+FAIL: test_6_blocked_generation (test_api.FlowTest.test_6_blocked_generation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 314, in test_6_blocked_generation
+    self.assertIn("模型未返回正文", job["message"])
+AssertionError: '模型未返回正文' not found in '模型未确认输出结束，结果未确认（错误编号 fb557a60fc9a）'
+
+======================================================================
+FAIL: test_7_continuation (test_api.FlowTest.test_7_continuation)
+导入小说 → 续写情境 + 真人对照；续写提示词带前文；写完后的修改步骤生效；同情境配对统计。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 323, in test_7_continuation
+    self.assertEqual(novel.import_book(book, 5, "测试", seed=1, log=lambda *a: None), 5)
+AssertionError: 0 != 5
+
+======================================================================
+FAIL: test_7b_length_and_stale (test_api.FlowTest.test_7b_length_and_stale)
+第 1 项：续写按真人章节字数写；超长章节截到上限；写短会重写一次并标记；情境改了，旧文章算过期。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 399, in test_7b_length_and_stale
+    self.assertEqual(novel.import_book(book, 2, "测试", seed=3, log=lambda *a: None), 2)
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_9_banned_draft_backup (test_api.FlowTest.test_9_banned_draft_backup)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 478, in test_9_banned_draft_backup
+    self.assertEqual(s, 200, r)
+AssertionError: 502 != 200 : {'error': '模型未确认输出结束，结果未确认'}
+
+======================================================================
+FAIL: test_9b_arena (test_api.FlowTest.test_9b_arena)
+擂台：同情境配对、不重复、揭晓、太快不计分、真人锚定 1000 分。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 534, in test_9b_arena
+    self.assertGreater(n, 5)
+AssertionError: 1 not greater than 5
+
+======================================================================
+FAIL: test_9d_summarize_and_models (test_api.FlowTest.test_9d_summarize_and_models)
+读者偏好 → 总结成新写法；管理员编辑 / 复制写法；写法用自己的模型。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 673, in test_9d_summarize_and_models
+    self.assertEqual(s, 200, r)
+AssertionError: 502 != 200 : {'error': '模型未确认输出结束，结果未确认'}
+
+======================================================================
+FAIL: test_9e_export_train (test_api.FlowTest.test_9e_export_train)
+导出训练数据：训练书 → SFT；评测书跳过；读者的选择 → DPO；高分 AI 文章 → 蒸馏。
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_api.py", line 714, in test_9e_export_train
+    self.assertEqual(n_beats() - before, 8)                              # 第 3～10 章各概括一次
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 16 != 8
+
+----------------------------------------------------------------------
+Ran 17 tests in 14.568s
+
+FAILED (failures=9, errors=1)

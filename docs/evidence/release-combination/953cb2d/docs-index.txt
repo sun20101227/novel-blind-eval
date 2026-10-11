@@ -1,0 +1,6 @@
+test_docs_index_lists_every_document (test_readme_version.ReadmeVersionTest.test_docs_index_lists_every_document) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.002s
+
+OK

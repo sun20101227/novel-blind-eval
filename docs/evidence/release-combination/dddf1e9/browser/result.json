@@ -1,0 +1,48 @@
+{
+  "candidate": "dddf1e9f5c6689f8fb27c3c481fa77e6e2b853b5",
+  "checks": [
+    {
+      "name": "在设置页配置一次性管理员 key",
+      "result": "pass",
+      "evidence": "页面显示管理员密钥已启用；登录/注册入口仍存在"
+    },
+    {
+      "name": "生成任务 → 人工 AI 库存 → 系统设置跨页",
+      "result": "pass",
+      "evidence": "受保护页面均200，库存保存按钮可用，返回设置仍保持key"
+    },
+    {
+      "name": "纯管理能力保存全站预算",
+      "result": "pass",
+      "evidence": "浏览器987保存成功且重新读取显示987；后续VM联调改为986"
+    },
+    {
+      "name": "快速配置目录后选择模型",
+      "result": "pass",
+      "evidence": "三个实际请求复用同一候选group_id；密钥输入确认后清空"
+    },
+    {
+      "name": "模拟模型失败及再次失败",
+      "result": "pass",
+      "evidence": "原analysis/generation/improvement路由均保留；总共2组2绑定，重复失败未新增"
+    },
+    {
+      "name": "原生确认框完成轮换",
+      "result": "blocked_tool",
+      "evidence": "Input.dispatchMouseEvent及后续Emulation.setFocusEmulationEnabled超时；服务器未收到浏览器轮换写入"
+    },
+    {
+      "name": "浏览器中清除、刷新和错误key提交",
+      "result": "not_completed",
+      "evidence": "确认框阻塞后新标签DOM可读，但点击未实际提交；不计通过"
+    }
+  ],
+  "browser_authenticated_account": false,
+  "browser_cookie_header_present": true,
+  "cookie_scope_note": "浏览器携带先前同源Cookie；本夹具中无已登录账户。严格无Cookie路径由独立HTTP矩阵及VM/HTTP联调验证，不能把本浏览器记录称为无Cookie。",
+  "model_calls_after_seed": 2,
+  "model_call_kind": "synthetic only",
+  "real_model_calls": 0,
+  "supplementary_layer": "原始app.js/admin-key.js函数在小型DOM VM运行，对真实loopback后端执行；原生confirm由true替身处理。7/7，见key-http.json。",
+  "cleanup": "夹具已停止，模型key为合成字符串，临时管理员key已撤销，ready.json已删除；第一个临时IAB标签因确认框控制超时未能主动关闭，未标记保留。"
+}

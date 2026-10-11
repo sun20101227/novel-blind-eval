@@ -1,0 +1,21 @@
+{
+  "candidate": "dddf1e9f5c6689f8fb27c3c481fa77e6e2b853b5",
+  "tree": "149ad0cbcb778f2f9a51a782ed26c18e71527b0f",
+  "inputs": {
+    "main": "028b6bbf85c35149f13a8fcdfab9731341e8ff47",
+    "backend": "17e5821d70663776aafb929b9cda4e2afeb4b6df",
+    "frontend": "749608afceb8a6d3daebaf24ce40647373cda34a",
+    "writing": "ea157ece4338a14d5e5770b2ae882991f5642acd",
+    "drive": "96e25821844e58ee78ca70193c9f32af6412a067",
+    "independent_tests": "87561f2d26011277f2981bad399141038e3d1719"
+  },
+  "independent_test_blobs": {
+    "tests/test_release_audit_regressions.py": "8b264db3905d647b7f94a78714289df06826697a",
+    "tests/test_release_admin_key_matrix.py": "0ebbd22f31e7a768b2e1d2a31c0be35cc5f251c6",
+    "tests/test_release_admin_key_boundaries.py": "16115c3a233fc2e06eea507b16a38239366c99db",
+    "tests/release-audit-setup.test.cjs": "0dec7853e3beaf3bde23d64048b895dd9d7aa3ba",
+    "tests/release-admin-key-api.test.cjs": "39d86a183d2873e9ece3e2c263b2f48a606eee7c"
+  },
+  "merge_conflicts": "Only coordination table conflicts, both sides retained; no functional conflict",
+  "platform": "Windows; bundled Python/Node; STORAGE_BACKEND=local, UTF-8"
+}
