@@ -1,7 +1,7 @@
 # novel-blind-eval（小说盲评平台）
 
 
-服务器 **2.6.12** 修复长篇、人工 vs AI、自动任务在模型连接中断后无法恢复的问题，新增模型快速配置和就绪检查，云盘写入失败时自动核对重试，管理员 API 密钥可管理全站，见 [发布说明](docs/releases/server-v2.6.12.md)；各版本变化见 [docs/releases](docs/releases/)，全部文档按用途整理在 [文档索引](docs/README.md)。用户小说/文本上传与独立个人 API 密钥的说明见 [用户上传与接口说明](docs/USER-UPLOADS.md) 和 [管理员 API 使用说明](docs/ADMIN-API.md)。补丁版本按 `2.6.12 → 2.6.13` 递增，规则见 [RELEASE_RULES.md](RELEASE_RULES.md)。
+服务器 **2.6.13** 修复长篇、人工 vs AI、自动任务在模型连接中断后无法恢复的问题，新增模型快速配置和就绪检查，云盘写入失败时自动核对重试，管理员 API 密钥可管理全站，见 [发布说明](docs/releases/server-v2.6.13.md)；各版本变化见 [docs/releases](docs/releases/)，全部文档按用途整理在 [文档索引](docs/README.md)。用户小说/文本上传与独立个人 API 密钥的说明见 [用户上传与接口说明](docs/USER-UPLOADS.md) 和 [管理员 API 使用说明](docs/ADMIN-API.md)。补丁版本按 `2.6.13 → 2.6.14` 递增，规则见 [RELEASE_RULES.md](RELEASE_RULES.md)。
 一个众包盲测网站：**让真人读者判断小说片段是人写的还是 AI 写的**，用来比较各种“调教 AI 写小说”的写法（提示词），看哪种写得最像人，再根据读者的选择总结出新的写法，循环改进。
 
 服务器 2.3.0 增加[自动文本上传与有限提示词迭代](docs/AUTOMATION.md)：外部程序提交原文到 Drive，经分析、初稿、提示词提炼和再生成后进入真人盲评。POf-L 下载器可通过 [TXT 导出目录桥接](docs/FANQIE-BRIDGE.md) 接入；不包含其私有下载核心或热门榜单抓取。

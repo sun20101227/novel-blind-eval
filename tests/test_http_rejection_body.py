@@ -92,13 +92,14 @@ class RejectionBody(unittest.TestCase):
         self.assert_early_rejection('/api/admin/variants/2', 401, 'API 密钥头重复', delayed_body=False)
 
     def test_delayed_body_keeps_account_management_session_only(self):
-        # Both account routes reject explicit credentials before generic auth.
+        # Both account routes reject bad explicit credentials before generic auth
+        # (duplicate X-API-Key headers are not a valid administrator key).
         for path in ('/api/admin/accounts/2', '/api/admin/users/2'):
-            self.assert_early_rejection(path, 403, '此操作仅允许账户登录会话', delayed_body=True)
+            self.assert_early_rejection(path, 401, '管理员 API 密钥无效', delayed_body=True)
 
     def test_missing_large_body_does_not_hold_account_management_handler(self):
         for path in ('/api/admin/accounts/2', '/api/admin/users/2'):
-            self.assert_early_rejection(path, 403, '此操作仅允许账户登录会话', delayed_body=False)
+            self.assert_early_rejection(path, 401, '管理员 API 密钥无效', delayed_body=False)
 
     def test_cleanup_caps_bytes_and_does_not_parse_untrusted_content(self):
         handler = object.__new__(server.Handler)

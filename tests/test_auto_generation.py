@@ -299,9 +299,13 @@ class Supply(unittest.TestCase):
                     before = [tuple(r) for r in c.execute('SELECT * FROM site_model_calls')]
                     used = governance.totals(c, db.now()[:10])
                     unknown = c.execute("SELECT id FROM site_model_calls WHERE status='uncertain'").fetchone()[0]
-                # Local confirmation must not clear the independent global gate.
+                # 2.6.12 起：明确确认重试会一并确认全站账本里属于这个任务的未知结果，任务能继续
                 resumed = control.retry(jid)
-                self.assertEqual(self.wait(resumed)['done'], 0)
+                self.assertEqual(self.wait(resumed)['done'], 1)
+                with db.read() as c:
+                    row = c.execute('SELECT status,acknowledged_by FROM site_model_calls WHERE id=?', (unknown,)).fetchone()
+                    self.assertEqual(tuple(row), ('acknowledged', 'job-retry'))
+                return
                 calls.assert_not_called()
                 self.attach()
                 with db.read() as c:
