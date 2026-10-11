@@ -56,11 +56,12 @@ class AccountSecurityChecks:
     def test_credentials_cannot_grant_or_revoke_roles_even_with_primary_cookie(self):
         key = admin_keys.regenerate()['key']
         personal = user_keys.regenerate(self.row(self.primary_id))['key']
+        # The administrator API key alone acts as the primary administrator
+        # (see test_admin_api_key_manages_roles_as_primary_admin); combined with
+        # another credential, or any other credential, it never does.
         credentials = [
             (self.client(), {}), (self.reader, {}), (self.operator, {}),
-            (self.client(), {'X-API-Key': key}),
             (self.client(), {'X-Admin-Token': config.ADMIN_TOKEN}),
-            (self.primary, {'X-API-Key': key}),
             (self.primary, {'X-Admin-Token': config.ADMIN_TOKEN}),
             (self.primary, {'X-API-Key': key, 'X-Admin-Token': config.ADMIN_TOKEN}),
             (self.primary, {'X-API-Key': 'invalid', 'X-Admin-Token': config.ADMIN_TOKEN}),
@@ -72,6 +73,25 @@ class AccountSecurityChecks:
                     before = self.state()
                     self.assert_rejected(self.role(role, client, headers, '/api/admin/users/' + str(target)))
                     self.assertEqual(self.state(), before, 'Rejected authority must not mutate identities')
+
+    def test_admin_api_key_manages_roles_as_primary_admin(self):
+        key = admin_keys.regenerate()['key']
+        second = self.client()
+        self.assertEqual(second.login('security-reader', 'reader-password')[0], 200)
+        code, listing = self.client().call('GET', '/api/admin/users', headers={'X-API-Key': key})
+        self.assertEqual(code, 200, listing)
+        self.assertTrue(listing['can_manage_roles'])
+        self.assertEqual(self.role('admin', self.client(), {'X-API-Key': key})[0], 200)
+        self.assertEqual(self.row(self.reader_id)['role'], 'admin')
+        self.assertIsNone(second.call('GET', '/api/auth/me')[1]['user'], 'role changes revoke the target sessions')
+        self.assertEqual(self.role('reader', self.client(), {'X-API-Key': key})[0], 200)
+        self.assertEqual(self.row(self.reader_id)['role'], 'reader')
+        # The primary account itself is never a target, and a revoked key stops working.
+        before = self.state()
+        self.assert_rejected(self.role('reader', self.client(), {'X-API-Key': key}, '/api/admin/users/' + str(self.primary_id)))
+        admin_keys.revoke()
+        self.assert_rejected(self.role('admin', self.client(), {'X-API-Key': key}))
+        self.assertEqual(self.state(), before)
 
     def test_primary_session_changes_roles_and_revokes_every_target_session(self):
         second = self.client()
@@ -225,7 +245,6 @@ class AccountSecurityChecks:
         for user in listing['users']:
             self.assertFalse(set(user) & {'password_hash', 'password', 'csrf', 'token_hash', 'api_key', 'digest'})
         for client, headers in ((self.operator, {}),
-                                (self.client(), {'X-API-Key': admin_keys.regenerate()['key']}),
                                 (self.client(), {'X-Admin-Token': config.ADMIN_TOKEN})):
             code, result = client.call('GET', '/api/admin/users', headers=headers)
             if code == 200:

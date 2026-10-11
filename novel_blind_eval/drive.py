@@ -17,6 +17,7 @@ from . import credentials
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 API = "https://www.googleapis.com/drive/v3"
 MAX_FILE = 128 * 1024 * 1024
+WRITE_ATTEMPTS = 3      # 写入失败时最多发 3 次；每次重发前先核对上一次是否已经写进去
 
 
 class DriveError(Exception):
@@ -290,18 +291,64 @@ class Client:
             self.file_id = made["id"]
             self.read_primary()
             return
-        raw, _ = self.call(f"https://www.googleapis.com/upload/drive/v2/files/{self.file_id}?uploadType=media&fields=id,etag",
-                           method="PUT", data=data, headers={"Content-Type": "application/octet-stream", "If-Match": self.etag})
-        self.etag = json.loads(raw)["etag"]
+        digest = hashlib.md5(data).hexdigest()
+        for attempt in range(WRITE_ATTEMPTS):
+            try:
+                raw, _ = self.call(f"https://www.googleapis.com/upload/drive/v2/files/{self.file_id}?uploadType=media&fields=id,etag",
+                                   method="PUT", data=data, headers={"Content-Type": "application/octet-stream", "If-Match": self.etag})
+                self.etag = json.loads(raw)["etag"]
+                return
+            except Conflict:
+                # 重发时的 412 可能只是因为上一次“没收到回复”的上传其实已经写进去了
+                if attempt and self._reconcile_primary(digest) == "applied":
+                    return
+                raise
+            except DriveError as exc:
+                if not (exc.uncertain or exc.retryable) or attempt + 1 == WRITE_ATTEMPTS:
+                    raise
+                # 断网或 5xx 时不知道写没写进去：按文件指纹核对，已写入就算成功，确定没写入才重发。
+                # If-Match 保证重发不会覆盖其他实例的修改。
+                if self._reconcile_primary(digest) == "applied":
+                    return
+                self._backoff(attempt, exc)
+
+    def _reconcile_primary(self, digest):
+        """核对云端主库：'applied' 已是这次的内容；'unchanged' 还是上一版，可以安全重发。"""
+        meta = self.json(f"https://www.googleapis.com/drive/v2/files/{self.file_id}?fields=id,etag,md5Checksum")
+        if meta.get("md5Checksum") == digest:
+            self.etag = meta["etag"]
+            return "applied"
+        if meta.get("etag") == self.etag:
+            return "unchanged"
+        raise Conflict("云盘数据已被其他实例修改，请重新连接；不要同时运行两台服务器")
+
+    def _backoff(self, attempt, exc):
+        delay = min(8, max(random.uniform(.5, 1) * 2 ** attempt, exc.retry_after or 0))
+        if self.cancel is not None:
+            if self.cancel.wait(delay):
+                raise Cancelled()
+        else:
+            time.sleep(delay)
 
     def create(self, name, data, kind, properties=None):
+        # 每次新建带一个随机编号：回复丢了也能按编号找回已建好的文件，重发不会造出重复文件
+        upload_id = secrets.token_hex(16)
         boundary = "novel-blind-eval_" + secrets.token_hex(16)
-        metadata = json.dumps(dict(name=name, parents=[self.folder], appProperties={**(properties or {}), "kind": kind}), ensure_ascii=False).encode()
+        metadata = json.dumps(dict(name=name, parents=[self.folder], appProperties={**(properties or {}), "kind": kind, "upload_id": upload_id}), ensure_ascii=False).encode()
         body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode() + metadata +
                 f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{boundary}--\r\n".encode())
-        raw, _ = self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
-                           method="POST", data=body, headers={"Content-Type": f"multipart/related; boundary={boundary}"})
-        return json.loads(raw)
+        for attempt in range(WRITE_ATTEMPTS):
+            try:
+                raw, _ = self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
+                                   method="POST", data=body, headers={"Content-Type": f"multipart/related; boundary={boundary}"})
+                return json.loads(raw)
+            except DriveError as exc:
+                if not (exc.uncertain or exc.retryable) or attempt + 1 == WRITE_ATTEMPTS:
+                    raise
+                found = self.find(f"'{self.folder}' in parents and appProperties has {{ key='upload_id' and value='{upload_id}' }}")
+                if found:
+                    return dict(id=found[0]["id"], name=found[0].get("name", name))
+                self._backoff(attempt, exc)
 
     def files(self, kind):
         if kind not in ("backup", "auto-backup", "export", "raw"):

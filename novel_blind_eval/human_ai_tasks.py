@@ -211,6 +211,9 @@ def control(owner, task_id, action, *, acknowledge=False, admin=False):
             blind.require(not unknown or (admin and acknowledge is True), '上次调用结果未知，需要管理员核对并确认可能重复计费', 409)
             if unknown:
                 c.execute("UPDATE blind_calls SET status='acknowledged' WHERE case_id=? AND status IN ('sending','uncertain')", (row['case_id'],))
+            if admin and acknowledge is True:
+                from . import model_governance
+                model_governance.acknowledge_task(c, 'human_ai', [task_id], 'human-ai-retry')
             c.execute("UPDATE human_ai_tasks SET status='queued',stage='queued',error='',error_code='',updated_at=? WHERE id=?", (db.now(), task_id))
             db.set_meta(c, 'human_ai_inventory_optout:' + row['owner'], '0')
     kick()

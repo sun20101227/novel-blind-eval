@@ -23,7 +23,7 @@
 1. 先 `git fetch --tags origin`，取远端数字最大的 `server-v*` 标签作为当前版本，不以本地旧标签或最近创建的标签为准。
 2. 按补丁优先规则计算下一个版本；不能跳过当前次版本的补丁号。
 3. 同步更新根目录 `.novel-blind-eval-release.json` 的 `version`。
-4. 新增对应的 `docs/releases/server-vX.Y.Z.md` 发布说明。
+4. 新增对应的 `docs/releases/server-vX.Y.Z.md` 发布说明，并把 `README.md` 开头的「服务器 **X.Y.Z**」和发布说明链接改成新版本（`tests/test_readme_version.py` 会检查）。
 5. 运行 Python 测试和页面测试，确认发布包能通过校验。
 6. 创建并推送 `server-vX.Y.Z` 标签；标签、发布说明和元数据中的版本必须完全一致。
 

@@ -13,7 +13,7 @@ import uuid
 import math
 from contextlib import nullcontext
 
-from . import db, llm, models, textutil, blind_protocol, generation_control, runtime
+from . import db, llm, logs, models, textutil, blind_protocol, generation_control, runtime
 
 MAX_SOURCE_CHARS = 20000
 MAX_CONTEXT_CHARS = 8000
@@ -276,8 +276,11 @@ def model_call(run_id, turn, req, prompt, ep, *, structured=False):
             with scope:
                 raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
         except Exception as exc:
+            logs.event('long_context.call', error=exc, stage='memory' if structured else 'topic' if turn == -1 else 'chapter')
+            from .model_governance import Uncertain as LedgerUncertain
             with db.write(), db.connect() as c:
-                state = ('not_sent' if isinstance(exc, (generation_control.Paused, runtime.Busy)) else
+                # 全站账本在发送前拒绝（上一次结果未知）时这次根本没发出去，不能再记成新的未知结果
+                state = ('not_sent' if isinstance(exc, (generation_control.Paused, runtime.Busy, LedgerUncertain)) else
                          'rejected' if getattr(exc, 'uncertain', True) is False else 'uncertain')
                 c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
             raise
@@ -431,6 +434,9 @@ def retry(c, run_id, acknowledge_uncertain=False):
     with db.tx(c):
         if pending:
             c.execute("UPDATE long_context_calls SET status='acknowledged',acknowledged_at=? WHERE run_id=? AND status IN ('sending','uncertain')", (db.now(), int(run_id)))
+        if acknowledge_uncertain is True:
+            from . import model_governance
+            model_governance.acknowledge_task(c, 'long_context', [str(int(run_id))], 'long-context-retry')
         c.execute("UPDATE long_context_runs SET status='queued',retry_count=COALESCE(retry_count,0)+1,updated_at=? WHERE id=?", (db.now(), int(run_id)))
     return {'id': int(run_id), 'status': 'queued'}
 

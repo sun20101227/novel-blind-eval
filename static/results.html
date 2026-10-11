@@ -243,7 +243,7 @@ function paintArena(){
     const rank = v.rank_range ? (v.rank_range[0] === v.rank_range[1] ? v.rank_range[0] : `${v.rank_range[0]}–${v.rank_range[1]}`) : order.get(v.id);
     const tip = `${v.name}：${Math.round(v.rating)} 分` + (v.ci ? `，95% 范围 ${Math.round(v.ci[0])}–${Math.round(v.ci[1])}` : "，读者还不够，没有范围");
     return `<tr class="${v.kind === "human" ? "human" : ""}"><td class="rk num">${rank}</td>
-      <td class="nm"><b>${esc(v.name)}</b>${v.kind === "human" ? ' <span class="pill human">基准</span>' : ""}</td>
+      <td class="nm"><b>${esc(v.name)}</b>${v.kind === "human" ? ' <span class="pill human">基准</span>' : v.ci ? "" : ' <span class="pill" title="相关有效读者或对战不足，分数只能看个大概">暂无结论</span>'}</td>
       <td class="sc num" data-label="分数">${Math.round(v.rating)}</td>
       <td class="br">${forest(x, v.rating, v.ci, 1000, tip)}${v.ci ? `<span class="cin">${Math.round(v.ci[0])}–${Math.round(v.ci[1])}</span>` : ""}</td>
       <td class="num st" data-label="对真人胜率">${v.kind === "human" ? "50%" : pct(v.p_beat_human)}</td>

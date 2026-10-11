@@ -18,6 +18,7 @@
 .small-label{font-size:11px;color:var(--muted)}
 .settings-section h3{font-size:13px;font-weight:500;margin:29px 0 12px}
 .status{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:var(--muted)}
+.health-summary{margin:18px 0;padding:14px 16px;border:1px solid var(--rule);border-radius:10px}.health-summary h3{margin:0 0 8px}.health-summary .status{margin:0;line-height:1.8}.health-summary[data-level="warning"],.health-summary[data-level="danger"]{border-color:currentColor}
 .drive-link{font-size:12px;margin:8px 0}
 .drive-link a{text-decoration:none}
 .save-modes{display:grid;gap:10px}
@@ -79,3 +80,7 @@
 .download-task[data-state="failed"],.download-task[data-state="interrupted"]{border-left:3px solid #b17440}.download-task[data-state="saved"]{border-left:3px solid #56806a}
 .download-url{color:var(--muted);font-size:11px;font-family:var(--mono)}.download-preview{margin-top:26px}.download-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:460px;overflow:auto}
 @media(max-width:600px){.download-flow{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.download-task{padding:15px}.download-actions button{flex:1;min-height:42px}.download-task-heading{align-items:flex-start}}
+
+.setup-steps{margin:14px 0 0;padding-left:0;list-style:none;font-size:13px;line-height:1.9}.setup-steps li[data-ok="false"]{color:var(--bad)}
+.readiness-feature{padding:10px 0;border-top:1px solid var(--rule)}.readiness-feature:first-child{border-top:0}.readiness-feature h4{margin:0 0 4px;font-size:14px}
+.readiness-feature ul{margin:0;padding:0;list-style:none;font-size:13px;line-height:1.8}.readiness-feature li[data-level="error"]{color:var(--bad)}.readiness-feature li[data-level="warning"]{color:var(--muted)}

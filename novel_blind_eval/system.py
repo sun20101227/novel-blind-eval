@@ -45,9 +45,11 @@ def handle(handler, method, path):
                     settings = cloud.settings.public()
             except cloud.Unavailable as exc:
                 settings_error = str(exc)
+        from . import health
+        read = (lambda: cloud.store.read(timeout=0)) if config.STORAGE_BACKEND == 'drive' else db.connect
         return dict(storage=status, settings=settings, settings_error=settings_error,
                     google_client_id=credentials.get("google_client_id"), redirect_uri=redirect_uri(),
-                    updates=updater.status())
+                    updates=updater.status(), health=health.summary(status, read))
     need(config.STORAGE_BACKEND == "drive", "这些操作需要 Drive 存储模式")
     if method == "POST" and path == "/api/admin/system/oauth/start":
         url, browser = drive.oauth.start(str(b.get("client_id") or credentials.get("google_client_id")).strip(),

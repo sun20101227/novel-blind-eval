@@ -204,7 +204,9 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
         with scope:
             raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
     except Exception as exc:
-        unknown = getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
+        from .model_governance import Uncertain as LedgerUncertain
+        # 全站账本在发送前拒绝时这次没有发出去
+        unknown = not isinstance(exc, LedgerUncertain) and getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
         with db.write(), db.connect() as c:
             c.execute("UPDATE blind_calls SET status=? WHERE id=?", ('uncertain' if unknown else 'failed', call_id))
         raise auth.AuthError('模型调用未完成，已保留服务端记录，请检查任务状态', 502) from None

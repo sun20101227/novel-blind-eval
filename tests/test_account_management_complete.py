@@ -138,9 +138,11 @@ class ManagementChecks:
         body = dict(action='reset_password', delivery='manual', revision=self.target()['revision'], confirm=True)
         for headers in ({'X-CSRF-Token': ''}, {'Origin': 'https://other.example.test'},
                         {'Origin': self.base.replace('http:', 'ftp:')},
-                        {'X-API-Key': 'invalid'}, {'X-Admin-Token': config.ADMIN_TOKEN},
+                        {'X-Admin-Token': config.ADMIN_TOKEN},
                         {'Authorization': 'Bearer synthetic'}):
             self.assertEqual(self.primary.call('PUT', self.path, body, headers)[0], 403)
+        # An invalid administrator API key is rejected outright, never falling back to the cookie.
+        self.assertEqual(self.primary.call('PUT', self.path, body, {'X-API-Key': 'invalid'})[0], 401)
         for column in ('must_change_password', 'disabled'):
             with self.identity() as c:
                 c.execute('UPDATE users SET ' + column + '=1 WHERE id=?', (self.operator_id,))

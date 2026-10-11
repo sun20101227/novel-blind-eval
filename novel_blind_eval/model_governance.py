@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS site_model_calls(
  subsystem TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL,
  reserved_tokens INTEGER NOT NULL, actual_tokens INTEGER,
  result TEXT NOT NULL DEFAULT '', metadata TEXT NOT NULL DEFAULT '{}',
- created_at TEXT NOT NULL, acknowledged_by TEXT NOT NULL DEFAULT '');
+ created_at TEXT NOT NULL, acknowledged_by TEXT NOT NULL DEFAULT '', task_key TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_site_model_operation ON site_model_calls(operation,created_at);
 CREATE INDEX IF NOT EXISTS ix_site_model_day ON site_model_calls(day,status);
 """
@@ -115,8 +115,9 @@ def begin(scope, fingerprint, tokens):
         if used['calls'] >= cfg['daily_calls'] or used['tokens'] + tokens > cfg['daily_tokens']:
             raise Budget('今日全站模型调用或 token 预留额度已用完，UTC 次日恢复')
         cid = uuid.uuid4().hex
-        c.execute("INSERT INTO site_model_calls(id,operation,fingerprint,subsystem,day,status,reserved_tokens,created_at) "
-                  "VALUES(?,?,?,?,?,'sending',?,?)", (cid, operation, fingerprint, scope['subsystem'], day, tokens, db.now()))
+        c.execute("INSERT INTO site_model_calls(id,operation,fingerprint,subsystem,day,status,reserved_tokens,created_at,task_key) "
+                  "VALUES(?,?,?,?,?,'sending',?,?,?)", (cid, operation, fingerprint, scope['subsystem'], day, tokens, db.now(),
+                                                      task_key(scope['subsystem'], scope['task_id'])))
     return cid, None
 
 
@@ -137,6 +138,28 @@ def finish(cid, result=None, *, uncertain=False, not_sent=False):
         c.execute('UPDATE site_model_calls SET status=?,result=?,metadata=?,actual_tokens=? WHERE id=? AND status=\'sending\'',
                   ('succeeded' if result is not None else 'not_sent' if not_sent else 'uncertain' if uncertain else 'failed',
                    result.text if result is not None else '', encode(metadata), actual_usage(result.usage) if result is not None else None, cid))
+
+
+def task_key(subsystem, task_id):
+    return f'{subsystem}:{task_id}'
+
+
+def acknowledge_task(c, subsystem, task_ids, actor):
+    """任务自己的“确认并重试”同时确认全站账本里属于这个任务的未知结果。
+
+    两本账各记各的：只确认任务那一本时，全站账本仍会拦下重发，而那次拦截又被记成新的未知结果，
+    任务就永远卡住。本进程里仍在执行的请求不确认。"""
+    keys = [task_key(subsystem, t) for t in task_ids]
+    if not keys:
+        return 0
+    with _active_lock:
+        active = set(_active)
+    marks = ','.join('?' * len(keys))
+    rows = [r[0] for r in c.execute(f"SELECT id FROM site_model_calls WHERE task_key IN ({marks}) AND status IN ('sending','uncertain')", keys)
+            if r[0] not in active]
+    for cid in rows:
+        c.execute("UPDATE site_model_calls SET status='acknowledged',acknowledged_by=? WHERE id=? AND status IN ('sending','uncertain')", (str(actor), cid))
+    return len(rows)
 
 
 def acknowledge(c, cid, actor, confirmed):

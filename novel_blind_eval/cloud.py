@@ -9,6 +9,7 @@ import os
 import sqlite3
 import time
 import threading
+from collections import deque
 from datetime import datetime, timezone
 
 from . import config, credentials, drive, logs, db
@@ -16,6 +17,26 @@ from . import config, credentials, drive, logs, db
 
 class Unavailable(Exception):
     pass
+
+
+CAPACITY_WARNING = 0.5      # 主库超过上限的一半提醒，超过 3/4 告警：每次写入都要整库上传
+CAPACITY_DANGER = 0.75
+
+
+def capacity(size, limit=None):
+    limit = limit or drive.MAX_FILE
+    ratio = size / limit
+    level = "danger" if ratio >= CAPACITY_DANGER else "warning" if ratio >= CAPACITY_WARNING else "ok"
+    return dict(bytes=size, limit_bytes=limit, ratio=round(ratio, 4), level=level)
+
+
+def commit_summary(elapsed, failures):
+    """最近若干次云盘确认保存的耗时（毫秒）。只统计成功的保存，失败另计。"""
+    times = sorted(elapsed)
+    def at(q):
+        return int(times[min(len(times) - 1, int(q * len(times)))] * 1000) if times else None
+    return dict(count=len(times), p50_ms=at(0.5), p95_ms=at(0.95), max_ms=at(1.0) if times else None,
+                last_ms=int(elapsed[-1] * 1000) if elapsed else None, failures=failures)
 
 
 class Store:
@@ -42,6 +63,8 @@ class Store:
         self.account_baseline = None
         self.connections = 0
         self.pending_write = None
+        self.commit_elapsed = deque(maxlen=200)
+        self.commit_failures = 0
         from .storage_recovery import Coordinator
         self.recovery = Coordinator(self)
 
@@ -235,8 +258,11 @@ class Store:
                        file_id=getattr(self.client, 'file_id', ''))
         try:
             self.client.save_primary(data)
-            logs.event("drive.commit", elapsed=time.monotonic() - started)
+            elapsed = time.monotonic() - started
+            self.commit_elapsed.append(elapsed)
+            logs.event("drive.commit", elapsed=elapsed)
         except Exception as exc:
+            self.commit_failures += 1
             number = logs.event("drive.commit", error=exc, elapsed=time.monotonic() - started)
             self.restore_memory()
             self.pending_write = pending
@@ -282,7 +308,8 @@ class Store:
                     backup_error=self.backup_error, last_backup=self.last_backup,
                     recovery_available=bool(client and client.folder), active_tasks=self.active_tasks,
                     folder_url=(f"https://drive.google.com/drive/folders/{client.folder}" if client else ""),
-                    authorized=bool(credentials.get("google_refresh_token")), recovery=self.recovery.snapshot())
+                    authorized=bool(credentials.get("google_refresh_token")), recovery=self.recovery.snapshot(),
+                    capacity=capacity(len(data)), commits=commit_summary(list(self.commit_elapsed), self.commit_failures))
 
     def ready(self):
         """Lock contention is ordinary work, not an outage or maintenance mode."""

@@ -334,7 +334,9 @@ def call(item, stage, messages, validator=lambda value: value, temperature=None)
             # No proof of a rejected request means a retry may charge again.
             from .generation_control import Paused
             from .runtime import Busy
-            unknown = getattr(exc, 'uncertain', not isinstance(exc, (llm.LLMError, llm.Blocked, Paused, Busy)))
+            from .model_governance import Uncertain as LedgerUncertain
+            # 全站账本在发送前拒绝时这次没有发出去
+            unknown = not isinstance(exc, LedgerUncertain) and getattr(exc, 'uncertain', not isinstance(exc, (llm.LLMError, llm.Blocked, Paused, Busy)))
             with db.write(), db.connect() as c:
                 c.execute('UPDATE automation_calls SET status=? WHERE id=?', ('uncertain' if unknown else 'failed', cid))
             if unknown:
@@ -569,6 +571,9 @@ def action(sid, name, *, confirm_retry=False):
                 require(not unknown or confirm_retry is True, '模型结果未确认；请确认可能重复计费后再续跑', 409)
                 if unknown:
                     c.execute("UPDATE automation_calls SET status='acknowledged' WHERE input_id=? AND status IN ('reserved','uncertain')", (sid,))
+                if confirm_retry is True:
+                    from . import model_governance
+                    model_governance.acknowledge_task(c, 'automation', [str(sid)], 'automation-retry')
             c.execute('UPDATE automation_inputs SET status=?,message=?,updated_at=? WHERE id=?',
                       ('queued' if name == 'retry' else 'paused', '等待续跑' if name == 'retry' else '已暂停，进行中的模型请求可能仍计费', db.now(), sid))
         _wake.set()

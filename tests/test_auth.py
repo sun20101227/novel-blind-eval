@@ -41,7 +41,7 @@ class Client:
 
     def manage_user(self, path, fields, headers=None):
         """Explicit confirmed management action; failure tests still use call()."""
-        code, detail = self.call('GET', path)
+        code, detail = self.call('GET', path, headers=headers)
         revision = detail['user']['revision'] if code == 200 else 1
         action, value = next(iter(fields.items()))
         return self.call('PUT', path, dict(action=action, value=value,

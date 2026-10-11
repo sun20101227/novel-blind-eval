@@ -108,6 +108,19 @@ class AdminKeys(unittest.TestCase):
         self.assertEqual(len(self.f.remote.files),1)
         self.assertFalse(config.DATA_DIR.exists())
 
+    def test_key_has_primary_administrator_authority(self):
+        header={'X-API-Key':self.create()}
+        code,status=self.client.call('GET','/api/admin/model-governance',headers=header)
+        self.assertEqual(code,200,status);self.assertTrue(status['can_manage'])
+        code,saved=self.client.call('PUT','/api/admin/model-governance',{'daily_calls':12},header)
+        self.assertEqual(code,200,saved);self.assertEqual(saved['daily_calls'],12)
+        code,inventory=self.client.call('GET','/api/admin/human-ai/inventory',headers=header)
+        self.assertEqual(code,200,inventory);self.assertTrue(inventory['can_edit'])
+        code,ready=self.client.call('GET','/api/admin/setup/readiness',headers=header)
+        self.assertEqual(code,200,ready);self.assertTrue(ready['features'])
+        # The legacy site token keeps its narrower authority.
+        self.assertEqual(self.client.call('PUT','/api/admin/model-governance',{'daily_calls':13},self.legacy)[0],403)
+
     def test_invalid_keys_are_rate_limited(self):
         with patch.object(config,'RATE_LIMIT_PER_MIN',2):
             codes=[self.client.call('GET',ROOT,headers={'X-API-Key':'wrong'})[0] for _ in range(3)]

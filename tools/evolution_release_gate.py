@@ -92,7 +92,8 @@ def _changed_files() -> set[str]:
 def _policy_gate() -> None:
     print("[gate] offline policy and release metadata")
     evolution = (ROOT / "novel_blind_eval" / "self_evolution.py").read_text(encoding="utf-8")
-    server = (ROOT / "novel_blind_eval" / "server.py").read_text(encoding="utf-8")
+    # 管理路由从 server.py 拆到了 admin_http.py，两处一起检查
+    server = "\n".join((ROOT / "novel_blind_eval" / name).read_text(encoding="utf-8") for name in ("server.py", "admin_http.py"))
 
     required = ("max_calls", "max_tokens", "reserved_calls", "reserved_tokens", "_model_snapshot")
     missing = [name for name in required if name not in evolution]

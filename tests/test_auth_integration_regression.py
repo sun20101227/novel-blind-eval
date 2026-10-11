@@ -111,8 +111,7 @@ class AuthIntegrationRegression(unittest.TestCase):
         key = admin_keys.regenerate()['key']
         clients = [(self.operator, {}, 403), (self.reader, {}, 403),
                    (self.primary, {'X-Admin-Token': config.ADMIN_TOKEN}, 403),
-                   (self.primary, {'X-API-Key': key}, 403),
-                   (test_auth.Client(self.base), {'X-API-Key': key}, 403),
+                   (self.primary, {'X-API-Key': 'nbe_admin_' + 'x' * 43}, 401),
                    (test_auth.Client(self.base), {'Authorization': 'Bearer ' + automation.rotate_token()}, 401)]
         paths = [self.publish_path, f'/api/admin/evolution/candidates/{self.candidate_id}/approve',
                  '/api/admin/evolution/releases/1/rollback', '/api/admin/evolution/datasets/holdout',
@@ -125,6 +124,16 @@ class AuthIntegrationRegression(unittest.TestCase):
             status, result = client.call('PUT', '/api/admin/evolution/continuous', {'enabled': True}, headers)
             self.assertEqual(status, expected, result)
         self.assertEqual(before, self.business_state())
+
+    def test_admin_api_key_reaches_primary_admin_evolution_actions(self):
+        key = admin_keys.regenerate()['key']
+        client = test_auth.Client(self.base)
+        status, result = client.call('POST', f'/api/admin/evolution/candidates/{self.candidate_id}/approve', {}, {'X-API-Key': key})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result['status'], 'approved')
+        # Authorized, so the remaining checks are the ordinary business validations.
+        status, result = client.call('POST', '/api/admin/evolution/releases/1/rollback', {}, {'X-API-Key': key})
+        self.assertEqual(status, 400, result)
 
     def test_evolution_reads_require_an_admin(self):
         for client, expected in ((test_auth.Client(self.base), 401), (self.reader, 403),

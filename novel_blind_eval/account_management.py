@@ -60,7 +60,23 @@ def ensure_schema(c):
                       f'SET revision=revision+1 WHERE user_id={row}.user_id; END')
 
 
+class _ApiKey:
+    """管理员 API 密钥：代主管理员执行账户管理，不需要登录会话和 CSRF。"""
+
+
+API_KEY = _ApiKey()
+
+
 def actor(c, token, csrf=None):
+    if token is API_KEY:
+        try:
+            uid, participant = json.loads(db.get_meta(c, 'primary_admin_identity') or 'null')
+        except (TypeError, ValueError):
+            uid = participant = None
+        current = c.execute('SELECT * FROM users WHERE id=? AND participant_id=?', (uid, participant)).fetchone() if uid else None
+        require(current and current['role'] == 'admin' and not current['disabled'],
+                '主管理员账户不可用，管理员 API 密钥无法代为管理账户', 409)
+        return current
     current = auth.session(c, token)
     require(current, '请重新登录', 401)
     require(current['role'] == 'admin', '需要管理员账户', 403)
