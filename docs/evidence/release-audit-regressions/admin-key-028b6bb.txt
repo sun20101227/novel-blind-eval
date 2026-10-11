@@ -1,0 +1,172 @@
+test_drive_download_update_actions_are_offline_and_require_confirmation (test_release_admin_key_matrix.AdminKeyMatrix.test_drive_download_update_actions_are_offline_and_require_confirmation) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_host_management_and_key_lifecycle_remain_reachable_during_drive_outage (test_release_admin_key_matrix.AdminKeyMatrix.test_host_management_and_key_lifecycle_remain_reachable_during_drive_outage) ... ok
+test_invalid_duplicate_revoked_and_personal_keys_never_fall_back_to_cookie (test_release_admin_key_matrix.AdminKeyMatrix.test_invalid_duplicate_revoked_and_personal_keys_never_fall_back_to_cookie) ... http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_key_can_reach_task_actions_and_confirm_only_target_unknown (test_release_admin_key_matrix.AdminKeyMatrix.test_key_can_reach_task_actions_and_confirm_only_target_unknown) ... http.response elapsed_ms=61
+ok
+test_key_reads_every_task_and_settings_family_without_cookie (test_release_admin_key_matrix.AdminKeyMatrix.test_key_reads_every_task_and_settings_family_without_cookie) ... ok
+test_key_revoked_after_account_body_read_cannot_commit (test_release_admin_key_matrix.AdminKeyMatrix.test_key_revoked_after_account_body_read_cannot_commit) ... FAIL
+test_key_rotated_during_password_hash_cannot_reset_account (test_release_admin_key_matrix.AdminKeyMatrix.test_key_rotated_during_password_hash_cannot_reset_account) ... FAIL
+test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) ...
+  test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='/regenerate', credential='secondary') ... FAIL
+  test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='/regenerate', credential='legacy') ... FAIL
+  test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='', credential='secondary') ... FAIL
+  test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='', credential='legacy') ... FAIL
+test_rotation_revoke_and_secret_storage (test_release_admin_key_matrix.AdminKeyMatrix.test_rotation_revoke_and_secret_storage) ... http.response elapsed_ms=0
+ok
+test_settings_account_revision_and_budget_writes_keep_business_guards (test_release_admin_key_matrix.AdminKeyMatrix.test_settings_account_revision_and_budget_writes_keep_business_guards) ... ERROR
+test_legacy_install_token_connects_drive_then_primary_session_mints_first_key (test_release_admin_key_matrix.InitialKeyBootstrap.test_legacy_install_token_connects_drive_then_primary_session_mints_first_key) ... FAIL
+
+======================================================================
+ERROR: test_settings_account_revision_and_budget_writes_keep_business_guards (test_release_admin_key_matrix.AdminKeyMatrix.test_settings_account_revision_and_budget_writes_keep_business_guards)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 110, in test_settings_account_revision_and_budget_writes_keep_business_guards
+    self.assertEqual(self.expect('GET', '/api/admin/model-governance')['daily_calls'], 17)
+                     ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+KeyError: 'daily_calls'
+
+======================================================================
+FAIL: test_key_revoked_after_account_body_read_cannot_commit (test_release_admin_key_matrix.AdminKeyMatrix.test_key_revoked_after_account_body_read_cannot_commit)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 134, in test_key_revoked_after_account_body_read_cannot_commit
+    self.expect('PUT', path, dict(action='disabled', value=True, revision=revision, confirm=True), code=401)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 62, in expect
+    self.assertEqual(status, code, (method, path, result))
+AssertionError: 200 != 401 : ('PUT', '/api/admin/accounts/3', {'ok': True, 'changed': True})
+
+======================================================================
+FAIL: test_key_rotated_during_password_hash_cannot_reset_account (test_release_admin_key_matrix.AdminKeyMatrix.test_key_rotated_during_password_hash_cannot_reset_account)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 153, in test_key_rotated_during_password_hash_cannot_reset_account
+    self.assertEqual(status, 401, body)
+AssertionError: 200 != 401 : {'ok': True, 'changed': True, 'expires_in': 900, 'delivery': 'manual', 'reset_url': 'http://localhost:8000/reset-password#token=TEST_REDACTED', 'message': '\u65e7\u51ed\u636e\u5df2\u64a4\u9500\u3002\u94fe\u63a5\u53ea\u663e\u793a\u8fd9\u4e00\u6b21\uff0c15 \u5206\u949f\u5185\u6709\u6548\uff1b\u8bf7\u901a\u8fc7\u53ef\u4fe1\u6e20\u9053\u4ea4\u7ed9\u672c\u4eba\u3002'}
+
+======================================================================
+FAIL: test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='/regenerate', credential='secondary')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 91, in test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke
+    self.expect(method, KEY_ROOT + action, {} if method == 'POST' else None, code=403, headers=headers)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 62, in expect
+    self.assertEqual(status, code, (method, path, result))
+AssertionError: 200 != 403 : ('POST', '/api/admin/system/admin-api-key/regenerate', {'key': 'nbe_admin_TEST_REDACTED', 'exists': True, 'masked_key': 'nbe_admin_�rI_Q', 'created_at': '2026-10-11T07:33:42+00:00'})
+
+======================================================================
+FAIL: test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='/regenerate', credential='legacy')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 91, in test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke
+    self.expect(method, KEY_ROOT + action, {} if method == 'POST' else None, code=403, headers=headers)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 62, in expect
+    self.assertEqual(status, code, (method, path, result))
+AssertionError: 200 != 403 : ('POST', '/api/admin/system/admin-api-key/regenerate', {'key': 'nbe_admin_TEST_REDACTED', 'exists': True, 'masked_key': 'nbe_admin_�s_CU', 'created_at': '2026-10-11T07:33:42+00:00'})
+
+======================================================================
+FAIL: test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='', credential='secondary')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 91, in test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke
+    self.expect(method, KEY_ROOT + action, {} if method == 'POST' else None, code=403, headers=headers)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 62, in expect
+    self.assertEqual(status, code, (method, path, result))
+AssertionError: 200 != 403 : ('DELETE', '/api/admin/system/admin-api-key', {'ok': True})
+
+======================================================================
+FAIL: test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) (action='', credential='legacy')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 91, in test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke
+    self.expect(method, KEY_ROOT + action, {} if method == 'POST' else None, code=403, headers=headers)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 62, in expect
+    self.assertEqual(status, code, (method, path, result))
+AssertionError: 200 != 403 : ('DELETE', '/api/admin/system/admin-api-key', {'ok': True})
+
+======================================================================
+FAIL: test_legacy_install_token_connects_drive_then_primary_session_mints_first_key (test_release_admin_key_matrix.InitialKeyBootstrap.test_legacy_install_token_connects_drive_then_primary_session_mints_first_key)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_admin_key_matrix.py", line 238, in test_legacy_install_token_connects_drive_then_primary_session_mints_first_key
+    self.assertEqual(client.call('POST', KEY_ROOT + '/regenerate', {}, legacy)[0], 403)
+AssertionError: 200 != 403
+
+----------------------------------------------------------------------
+Ran 11 tests in 37.201s
+
+FAILED (failures=7, errors=1)

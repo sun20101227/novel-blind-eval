@@ -1,0 +1,54 @@
+TAP version 13
+# Subtest: explicit administrator key reaches all protected writes while cookie discovery is unavailable
+not ok 1 - explicit administrator key reaches all protected writes while cookie discovery is unavailable
+  ---
+  duration_ms: 5.3144
+  type: 'test'
+  location: 'C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\tests\\release-admin-key-api.test.cjs:21:1'
+  failureType: 'testCodeFailure'
+  error: 'session service unavailable'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    refreshSession (C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\release-admin-key-api.test.cjs:13:51)
+    Object.requestApi [as request] (evalmachine.<anonymous>:10:72)
+    TestContext.<anonymous> (C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\release-admin-key-api.test.cjs:28:13)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.start (node:internal/test_runner/test:944:17)
+    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+  ...
+# Subtest: explicit invalid key response is surfaced once without cookie fallback or automatic write retry
+not ok 2 - explicit invalid key response is surfaced once without cookie fallback or automatic write retry
+  ---
+  duration_ms: 2.6864
+  type: 'test'
+  location: 'C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\tests\\release-admin-key-api.test.cjs:35:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The validation function is expected to return "true". Received false
+
+    Caught error:
+
+    Error: session service unavailable
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  stack: |-
+    async TestContext.<anonymous> (C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\release-admin-key-api.test.cjs:37:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: ordinary cookie write still requires session discovery
+ok 3 - ordinary cookie write still requires session discovery
+  ---
+  duration_ms: 3.5468
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 1
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 221.5008

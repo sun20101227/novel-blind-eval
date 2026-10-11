@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/release-audit-regressions | 管理员key独立矩阵：18类管理GET、72组读凭据负例、48组写负例、实际确认/revision/账本；生命周期越权、读body撤销/哈希轮换、初装与Drive故障主机管理、公共前端key传递；见ADMIN_KEY_INDEPENDENT_MATRIX.md | 基线Python13方法分批最终覆盖9过4缺陷方法未过，Node1/3；保留首轮自身fixture层级错误及修正增量证据，不称单轮全绿。仅测试/文档，依赖权限和前端固定修复；无真实服务/生产/版本/tag/Release/main操作 | Codex 独立验收 |
 | codex/release-audit-regressions | 028b6bb独立回归：主管理员未知确认权限、真实transport截断续写及checkpoint、失败快速配置路由、两阶段UI分组、Drive延迟创建与重启；恢复旧return跳过的CSRF/隔离/预算断言，24个旧失败分类见RELEASE_AUDIT_REGRESSIONS.md；只新增测试/证据/文档，依赖四个修复分支 | 基线Python8方法2通过6未通过（含子测试failures=6/errors=2），Node1失败，迁移相关原测试3/3通过；五类缺陷保持红灯，固定合并候选待验；合成模型/Drive与本机HTTP，无真实模型/生产/版本/标签/Release/main操作 | Codex 独立验收 |
 | codex/account-management-complete | 6b46ad3候选最小阻塞修复：/users及静态别名复用HTML登录跳转与受控账户恢复页，补入统一管理员页面门禁；API仍严格JSON鉴权，不改密码重置逻辑 | 原样review_account_outage_candidate.py 5/5（24.731秒），新增页面权限本地/Drive 4/4（19.670秒）；固定候选独立重置邮件失败/手动fallback/个人key失效/新旧端点权限探针6/6（34.411秒）。真实SMTP未验，仅部署限制；无生产/版本/标签/Release/main改动 | Codex |
 | codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |

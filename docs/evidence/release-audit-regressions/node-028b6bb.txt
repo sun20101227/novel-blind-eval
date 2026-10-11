@@ -9,10 +9,10 @@ not ok 1 - catalog selection reuses saved group and only reports success after m
   error: |-
     Expected values to be strictly equal:
     + actual - expected
-    
+
     + undefined
     - 'saved-group'
-    
+
   code: 'ERR_ASSERTION'
   name: 'AssertionError'
   expected: 'saved-group'
