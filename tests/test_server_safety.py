@@ -127,7 +127,7 @@ class SafetyTest(unittest.TestCase):
             c=self.fixture.store.database(self.fixture.remote.data)
             try:saved.append([dict(r) for r in c.execute('SELECT * FROM site_model_calls ORDER BY rowid')])
             finally:c.close()
-        reply = json.dumps({'choices': [{'message': {'content': 'OK'}}]}).encode()
+        reply = json.dumps({'choices': [{'message': {'content': 'OK'}, 'finish_reason': 'stop'}]}).encode()
         sent=[]
         def respond(*args, **kwargs):
             self.assertEqual(saved[-1][-1]['status'],'sending')

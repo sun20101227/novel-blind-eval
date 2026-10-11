@@ -152,6 +152,8 @@
 | codex/drive-create-idempotency | 069d8465eefbf22349b8dfc35df7bb4655b2d079：新建文件先预分配Google文件ID并以目录If-Match在云盘记录，重试/重启沿用原ID；原主库永久编号、连续不可见保留unknown、末次应答核对、不同上传不覆盖未确认槽位；不新增本地业务状态。首次安装目录metadata-only创建另属旧路径未解决，见DRIVE_CREATE_IDEMPOTENCY.md | 固定功能候选相关Python101/101、零跳过；独立8032260 DelayedDriveCreate原样1/1（database/raw两场景），测试hash见交接；语法及diff-check通过。合成Google/模型、未生产或全量发布；未改版本/tag/Release/main | Codex |
 | codex/release-audit-regressions | 固定权限实现17e5821d70663776aafb929b9cda4e2afeb4b6df（父028b6bb）隔离独立复验；原样8032260权限/账本3项与735672b密钥13项，补页面白名单/故障壳、延后撤销及恢复前轮换；见ADMIN_KEY_INDEPENDENT_MATRIX.md | 原样16/16（61.656秒），补充3/3（10.373秒）；归档693文件逐字节不变，固定测试blob一致。首次解压未就绪的导入错误单独保留；仅后端专项通过，前端组合/全仓待验；仅测试证据文档，无真实外部/版本/标签/Release/main操作 | Codex 独立验收 |
 
+| codex/truncated-writing-continuation | 安全测试独立小补丁：仅给 settings/ops 模型测试正常成功模拟 choice 补 finish_reason=stop，原 78 处断言不变；核对本分支及953cb2d组合全部协议/结果夹具，未发现其他成功结束标记遗漏，保留缺标记/断流/截断反例。详见 TRUNCATED_WRITING_CONTINUATION.md；不改业务和文档索引 | 原 server_safety 13 + API 17 + 协议5 + 续写17共52/52（131.003秒）；原样87561f2独立相关4/4（12.884秒）；零跳过。模拟模型/Drive、无生产；最终组合全量交独立验收。未改版本/标签/Release/main | Codex 写作 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

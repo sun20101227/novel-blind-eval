@@ -59,3 +59,23 @@ python -B -m unittest -v \
 本次追加补丁只改测试：给已完成的模拟 choice 显式 `finish_reason=stop` 和 JSON Content-Type；“禁词”空正文用例改为明确结束的空 content，仍执行原“模型未返回正文”和不发布断言。17 个 API 方法及其断言未修改。新增真实 loopback JSON/SSE × native/legacy 反例，缺结束原因（包括 SSE 有 `[DONE]`）仍记 unknown、零续写且禁止重发；明确结束的空正文是已知失败，不能发布。未修改应用代码。
 
 修复后完整 `python -B -m unittest discover -s tests -p test_api.py -v`：**17/17**，51.189 秒。真实续写专项和协议回归 `test_writing_continuation_transport test_protocols`：**22/22**，43.564 秒。独立测试保持原样；新组合及全量由验收方重新固定验证，不以本功能分支结果替代组合结论。
+
+## 安全测试成功夹具与协议扫描
+
+只读核对旧组合 `dddf1e9` 的 Linux 日志后，确认 `test_cloud_model_test_accepts_settings_and_legacy_urls` 的两条路由均因模拟响应缺 `finish_reason` 返回 502；第三条失败是持久状态序列为 `sending/uncertain`，并非调用次数断言失败。本补丁只给该正常成功 choice 增加 `finish_reason=stop`，保留全部 13 个安全测试、权限/CSRF、正文、两次发送及独立计费身份、四次 Drive 持久写入和仅账本表变更的断言。
+
+扫描本分支全部 `tests/`、`tools/` 的协议字段、HTTP 替身和传输结果构造，并只读对照组合 `953cb2d` 同范围：
+
+| 夹具 | 完成证据与检查结果 |
+| --- | --- |
+| `test_api.py`、`test_model_http_safety.py`、`test_server_workflows.py` | 成功 OpenAI/legacy JSON 或 SSE 末帧均已有 `finish_reason=stop`；API 的所有正常分支统一写入该字段。 |
+| `test_protocols.py`、`test_writing_continuation_transport.py` | OpenAI 为 `stop`；Responses 为 `status=completed` / `response.completed`；Anthropic 为 `stop_reason=end_turn` / `message_delta` 后 `message_stop`；Gemini 为 `finishReason=STOP`。未把一种协议的字段补到另一种协议。 |
+| 组合中的 `test_release_audit_regressions.py` | 两个 wire 替身的末段均明确 `stop`，首段截断明确 `length`，原样保留。 |
+| 8 个测试文件中的 16 处 `model_transport.Result`（含别名）及 `tools/load_test.py` | AST 核对全部 Result 的第四参数为 `stop`；负载工具的结果对象也显式标记 `stop`。这些是解码后的业务替身，未伪称真实协议验证。 |
+| 缺标记的流式中间帧与失败夹具 | reasoning/content delta 中间帧不要求终止字段；断流、缺终止原因、只有 `[DONE]`、明确截断和空正文的反例保持原样。`test_setup_and_recovery.py` 的直接元数据替身也保持既有结束/截断分支。 |
+
+在上述固定范围内未发现其他正常成功响应遗漏终止证据。真正缺结束标记的模型响应仍为 unknown，不续写、不自动重发；未修改任何应用、schema、路由、版本或发布文件。文档索引和最终组合全量由验收对话处理。
+
+本次验证：`python -B -m unittest -v test_server_safety test_api test_protocols test_writing_continuation_transport` **52/52，131.003 秒，exit 0**，分别为 13、17、5、17 项，零跳过。包含 native/legacy JSON/SSE 缺终止标记（即使有 `[DONE]`）仍 unknown、不续写不重发，以及明确结束但空正文的已知失败回归。AST 对照确认 `test_server_safety.py` 原 78 处断言调用未变。
+
+独立来源 `87561f2d26011277f2981bad399141038e3d1719:tests/test_release_audit_regressions.py` 原样导出到临时目录，SHA256 为 `96013c39f2b554bb2e334d2aaf538720097f5370ee9c2536e5fae9fbefe9f77f`；运行 `WireAndSetup` 两种续写方法及 `GenerationAccounting`：**4/4，12.884 秒，exit 0**。断言、来源文件及其他工作区均未修改。日志分别保存在本机 `outputs/safety-finish-fixture/affected-windows.txt` 和 `independent-windows.txt`。仅本地 HTTP、临时库与模拟 Drive/模型；本次未跑全仓和页面，不据此宣布最终组合可发布。
