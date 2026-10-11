@@ -56,6 +56,17 @@ class LLMError(Exception):
     pass
 
 
+class Truncated(LLMError):
+    """Confirmed partial output is retained, but is not a finished manuscript."""
+    uncertain = False
+
+
+def _accepted_text(text, metadata, accept_truncated):
+    if metadata.get('finish_reason') in LENGTH_STOPS and not accept_truncated:
+        raise Truncated('模型输出达到上限，正文未完成；已保留确认片段')
+    return text
+
+
 class ConfigurationChanged(ValueError):
     """Published generations require a new variant for changed model settings."""
 
@@ -142,7 +153,7 @@ def _response_text(response, deadline):
     return ''.join(chunks), finish, usage
 
 
-def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
+def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None, accept_truncated=False):
     """model：只换模型名；ep：整个接口（地址、key、模型），见 endpoint()。都不给就用 .env 里的默认模型。"""
     from . import model_transport
     ep = ep or endpoint({"model": model} if model else None)
@@ -163,8 +174,14 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
             _usage.last_result = dict(model=ep['model'], usage=usage, finish_reason=finish or 'stop', request_id='')
             text = re.sub(r"<think>.*?</think>", "", content, flags=re.S).strip()
             logs.event("model_call", elapsed=time.monotonic() - started)
-            if finish in ('length', 'max_tokens'):
-                raise LLMError('模型输出达到上限，结果未完成；请降低思考强度或缩短生成篇幅')
+            if finish in LENGTH_STOPS and not accept_truncated:
+                raise Truncated('模型输出达到上限，结果未完成；请降低思考强度或缩短生成篇幅')
+            if finish in ('content_filter', 'refusal'):
+                raise Blocked('模型未提供可用正文（内容被拦截）')
+            if finish not in ('stop', *LENGTH_STOPS):
+                error = LLMError('模型未确认输出结束，结果未确认')
+                error.uncertain = True
+                raise error
             if not text:
                 raise Blocked("模型未返回正文")
             return text
@@ -193,7 +210,7 @@ def _legacy_chat(messages, temperature=None, max_tokens=8000, model=None, ep=Non
     raise LLMError("模型调用失败")
 
 
-def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None):
+def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeout=None, attempts=3, stream=None, *, accept_truncated=False):
     from . import models, model_transport, model_governance as governance, generation_control as control
     ep = ep or endpoint({"model": model} if model else None)
     legacy = not ep.get('protocol')
@@ -208,14 +225,14 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
     previous = control.previous(digest) if not legacy else None
     if previous:
         _usage.last_result = previous[1]
-        return previous[0]
+        return _accepted_text(previous[0], previous[1], accept_truncated)
     scope = control.model_scope(digest)
     fingerprint = governance.request_fingerprint(ep, messages, max_tokens, temperature, stream)
     tokens = governance.reservation(ep, messages, max_tokens)
     saved = governance.previous(scope, fingerprint)
     if saved is not None:
         _usage.last_result = {k: v for k, v in saved.items() if k != 'text'}
-        return saved['text']
+        return _accepted_text(saved['text'], saved, accept_truncated)
     if not legacy:
         model_transport.request_body(ep, messages, max_tokens, temperature, stream)
     for attempt in range(min(3, max(1, attempts))):
@@ -237,18 +254,22 @@ def chat(messages, temperature=None, max_tokens=8000, model=None, ep=None, timeo
                 wire_started = True
                 if legacy:
                     _usage.last_result = {}
-                    text = _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, 1, stream)
+                    text = _legacy_chat(messages, temperature, max_tokens, model, ep, timeout, 1, stream, True)
                     meta = getattr(_usage, 'last_result', {})
                     return model_transport.Result(text, meta.get('model', ep['model']), meta.get('usage', {}), meta.get('finish_reason', 'stop'))
                 _usage.calls = getattr(_usage, "calls", 0) + 1
-                return model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview)
+                return model_transport.complete(ep, messages, max_tokens, temperature, timeout, stream, control.preview, True)
             try:
                 result, replay = governance.execute(scope, fingerprint, tokens, send, before_send)
                 control.finish(cid, result)
                 if not legacy and not replay:
                     _usage.tokens = getattr(_usage, "tokens", 0) + int((result.usage or {}).get("total_tokens") or 0)
                 _usage.last_result = dict(model=result.model, usage=result.usage, finish_reason=result.finish_reason, request_id=result.request_id)
-                return result.text
+                return _accepted_text(result.text, _usage.last_result, accept_truncated)
+            except Truncated:
+                # The response and usage were confirmed and saved above. Business
+                # rejection must not overwrite that paid checkpoint as a failure.
+                raise
             except (model_transport.ModelError, LLMError) as exc:
                 uncertain = wire_started and getattr(exc, 'uncertain', False)
                 control.finish(cid, uncertain=uncertain, error=exc)
@@ -325,23 +346,71 @@ def _continuation(raw):
     return textutil.normalize("\n\n".join(lines))
 
 
-def write_to_length(messages, n, max_tokens, *, continuations=2, **opts):
-    """写一篇正文。模型因为篇幅上限停下、又明显写短时，让它接着最后一句往下写，而不是整篇重写：
-    重写还是同样的上限，多半又在同样的地方被截断，费用却翻倍。"""
-    text = textutil.clean(chat(messages, max_tokens=max_tokens, **opts))
-    for _ in range(continuations):
-        finish = (getattr(_usage, "last_result", None) or {}).get("finish_reason")
-        if not text or finish not in LENGTH_STOPS or textutil.nchars(text) >= n * SHORT_RATIO:
-            break
-        left = n - textutil.nchars(text)
-        more = _continuation(chat(messages + [{"role": "assistant", "content": text},
-                                              {"role": "user", "content": CONTINUE.format(left=left)}],
-                                  max_tokens=max_tokens, **opts))
+def write_to_length(messages, n, max_tokens, *, continuations=2, part_call=None, **opts):
+    """Bounded prose continuation. Each part has its own durable paid identity.
+
+    Lanes with their own budget ledger supply part_call(index, messages). It must
+    save each confirmed response and restore last_result on replay, including
+    finish_reason. An unknown result is never a continuation trigger.
+    """
+    from . import generation_control as control
+    base = control.model_scope(hashlib.sha256(json.dumps(messages, sort_keys=True).encode()).hexdigest())
+    def default_call(index, request):
+        if not index:
+            return chat(request, max_tokens=max_tokens, accept_truncated=True, **opts)
+        operation = hashlib.sha256((base['operation_id'] + ':continue:' + str(index)).encode()).hexdigest()
+        with control.request_scope(subsystem=base['subsystem'], task_id=base['task_id'],
+                                   operation_id=operation, owner_id=base['owner_id'], priority=base['priority']):
+            return chat(request, max_tokens=max_tokens, accept_truncated=True, **opts)
+    call = part_call or default_call
+    text, request = '', messages
+    for index in range(continuations + 1):
+        control.guard()
+        _usage.last_result = {}
+        raw = call(index, request)
+        more = _continuation(raw) if index else textutil.clean(raw)
+        finish = (getattr(_usage, 'last_result', None) or {}).get('finish_reason')
         if not more:
-            break
-        # 截断处常常在半句话中间：接着写的开头直接接上，不另起一段
-        text += ("\n\n" if text.endswith(tuple(textutil.END_PUNCT)) else "") + more
-    return text
+            raise Blocked('模型未返回可续写的正文')
+        text += ('\n\n' if index and text.endswith(tuple(textutil.END_PUNCT)) else '') + more
+        if finish not in LENGTH_STOPS:
+            return text
+        if index == continuations:
+            raise Truncated('有限续写后正文仍达到上限，确认片段已保留，未发布正文')
+        continuation = (CONTINUE.format(left=max(100, n - textutil.nchars(text))) if n is not None else
+                        '接着上面的正文，从最后一句继续往下写，不要重复、总结或加说明；遵守原始篇幅要求并完整收尾。')
+        request = messages + [dict(role='assistant', content=text),
+                              dict(role='user', content=continuation)]
+
+
+def write_checkpointed(v, stage, messages, n, max_tokens, **opts):
+    """Store finish metadata beside each fragment, then checkpoint the full prose."""
+    from . import generation_control as control
+    def part(index, request):
+        def send():
+            # Reuse pre-upgrade paid draft/revision records if the process died
+            # before the manuscript checkpoint; only new fragments get new IDs.
+            previous_stage = getattr(control.local, 'stage', '')
+            if not index:
+                control.local.stage = stage
+            try:
+                raw = chat(request, max_tokens=max_tokens, accept_truncated=True, **opts)
+            finally:
+                control.local.stage = previous_stage
+            return json.dumps(dict(text=raw, metadata=getattr(_usage, 'last_result', {})), ensure_ascii=False)
+        if not index:
+            # Ordinary completed replies retain the existing one-checkpoint-per-
+            # stage layout. A partial first reply already has a paid model_calls
+            # checkpoint; record its fragment only when continuation is needed.
+            saved = json.loads(send())
+            if saved['metadata'].get('finish_reason') in LENGTH_STOPS:
+                encoded = json.dumps(saved, ensure_ascii=False)
+                saved = json.loads(control.step(v, f'{stage}:part:0', lambda: encoded))
+        else:
+            saved = json.loads(control.step(v, f'{stage}:part:{index}', send))
+        _usage.last_result = saved['metadata']
+        return saved['text']
+    return control.step(v, stage, lambda: write_to_length(messages, n, max_tokens, part_call=part), textutil.clean)
 
 
 def generate(variant, premise):
@@ -375,8 +444,8 @@ def generate(variant, premise):
     full = best
     # 写完后的修改步骤：每一步都是独立的新对话，只看得到情境和上一步的稿子
     for step in variant.get("post_steps") or []:
-        revised = textutil.clean(chat([{"role": "user", "content": _fill(
-            step, premise=block, draft=full, **ph)}], temperature=0.5, max_tokens=mt, ep=opts["ep"], stream=opts['stream']))
+        revised = write_to_length([{"role": "user", "content": _fill(
+            step, premise=block, draft=full, **ph)}], n, mt, temperature=0.5, ep=opts["ep"], stream=opts['stream'])
         if textutil.nchars(revised) >= textutil.nchars(full) * 0.6:   # 改得太短多半是出错了，保留原稿
             full = revised
     return textutil.excerpt(full, config.EXCERPT_CHARS), full, textutil.nchars(full) < n * SHORT_RATIO
@@ -395,10 +464,10 @@ def generate_checkpointed(v, p):
         result = control.step(v, f'prepare-{i+1}', lambda: chat(messages, **opts))
         messages.append(dict(role='assistant', content=result))
     messages.append(dict(role='user', content=_fill(v.get('final_prefix') or '', **ph)+task_message(p)))
-    full = control.step(v, 'draft', lambda: chat(messages, **opts), textutil.clean)
+    full = write_checkpointed(v, 'draft', messages, target_chars(p), **opts)
     for i, prompt in enumerate(v.get('post_steps') or []):
         request = [dict(role='user', content=_fill(prompt, draft=full, **ph))]
-        full = control.step(v, f'revise-{i+1}', lambda: chat(request, **opts), textutil.clean)
+        full = write_checkpointed(v, f'revise-{i+1}', request, target_chars(p), **opts)
     minimum = max(target_chars(p)*SHORT_RATIO, min(p.get('_excerpt_chars', config.EXCERPT_CHARS), target_chars(p)*SHORT_RATIO))
     if textutil.nchars(full) < minimum:
         from .writing import Rejected

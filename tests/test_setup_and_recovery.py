@@ -141,13 +141,13 @@ class ContinueWriting(unittest.TestCase):
         self.assertEqual(self.seen[1][-2]["role"], "assistant")
         self.assertIn("继续往下写", self.seen[1][-1]["content"])
 
-    def test_finished_or_long_enough_drafts_are_not_continued(self):
+    def test_only_finished_drafts_are_accepted_even_when_long_enough(self):
         with self.reply(("短短一段。", "stop")):
             llm.write_to_length([{"role": "user", "content": "写"}], 300, 100)
         self.assertEqual(len(self.seen), 1)
-        with self.reply(("够长了。" * 80, "length")):
+        with self.reply(("够长了。" * 80, "length"), ("故事终于结束。", "stop")):
             llm.write_to_length([{"role": "user", "content": "写"}], 300, 100)
-        self.assertEqual(len(self.seen), 1)
+        self.assertEqual(len(self.seen), 2)
 
     def test_unclosed_reasoning_is_not_kept_as_prose(self):
         from novel_blind_eval import textutil

@@ -324,6 +324,16 @@ class Result:
     elapsed: float = 0
 
 
+LENGTH_STOPS = frozenset(('length', 'max_tokens', 'MAX_TOKENS'))
+
+
+def response_finish(data):
+    if data.get('status') == 'incomplete':
+        reason = (data.get('incomplete_details') or {}).get('reason')
+        return 'max_tokens' if reason == 'max_output_tokens' else reason or 'incomplete'
+    return data.get('status')
+
+
 def unpack(data, protocol):
     if data.get("error"):
         raise ModelError("模型返回错误，请检查协议和参数")
@@ -333,7 +343,7 @@ def unpack(data, protocol):
     if protocol == "responses":
         text = "".join(p.get("text", "") for item in data.get("output", []) if item.get("type") == "message"
                        for p in item.get("content", []) if p.get("type") == "output_text")
-        return text, data.get("status"), data.get("usage") or {}
+        return text, response_finish(data), data.get("usage") or {}
     if protocol == "anthropic":
         return "".join(p.get("text", "") for p in data.get("content", []) if p.get("type") == "text"), data.get("stop_reason"), data.get("usage") or {}
     candidate = (data.get("candidates") or [{}])[0]
@@ -365,7 +375,7 @@ def stream_result(response, protocol, deadline, on_delta=None):
                 result = data.get("response", {})
                 usage.update(result.get("usage") or {})
                 model = result.get("model", model)
-                finish, ended = result.get("status", kind.removeprefix("response.")), True
+                finish, ended = response_finish(result) or kind.removeprefix("response."), True
         elif protocol == "anthropic":
             if kind == "message_start":
                 message = data.get("message", {})
@@ -412,7 +422,7 @@ def stream_result(response, protocol, deadline, on_delta=None):
     return "".join(chunks), finish, usage, model
 
 
-def complete(ep, messages, max_tokens=8000, temperature=.9, timeout=300, stream=True, on_delta=None):
+def complete(ep, messages, max_tokens=8000, temperature=.9, timeout=300, stream=True, on_delta=None, accept_truncated=False):
     started = time.monotonic()
     protocol = ep.get("protocol", "openai")
     url, body = request_body(ep, messages, max_tokens, temperature, stream)
@@ -433,14 +443,14 @@ def complete(ep, messages, max_tokens=8000, temperature=.9, timeout=300, stream=
         raise ModelError("模型响应中断，结果未确认", uncertain=True) from None
     except (ValueError, KeyError, TypeError, AttributeError):
         raise ModelError("模型响应格式不正确，请检查协议") from None
-    if finish in ("length", "max_tokens", "MAX_TOKENS", "incomplete"):
+    if finish in LENGTH_STOPS and not accept_truncated:
         raise ModelError("输出达到上限，正文未完成")
     if finish in ("content_filter", "refusal", "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"):
         raise ModelError("模型未提供可用正文（内容被拦截）")
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
     if not text:
         raise ModelError("模型未返回正文")
-    if finish not in ("stop", "completed", "end_turn", "stop_sequence", "STOP"):
+    if finish not in ("stop", "completed", "end_turn", "stop_sequence", "STOP") and finish not in LENGTH_STOPS:
         raise ModelError("模型未确认输出结束，结果未确认", uncertain=True)
     if "total_tokens" not in usage and "input_tokens" in usage and "output_tokens" in usage:
         usage["total_tokens"] = usage["input_tokens"] + usage["output_tokens"]
