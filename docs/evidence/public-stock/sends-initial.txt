@@ -1,0 +1,51 @@
+test_disabled_long_plan_and_out_of_window_tick_never_send (__main__.SendBoundary.test_disabled_long_plan_and_out_of_window_tick_never_send) ... ok
+test_human_actual_slot_wait_crossing_21_sends_nothing (__main__.SendBoundary.test_human_actual_slot_wait_crossing_21_sends_nothing) ... human_ai.prepare error=5459a015acf2
+FAIL
+test_human_extraction_finishes_outside_window_then_resumes_without_replay (__main__.SendBoundary.test_human_extraction_finishes_outside_window_then_resumes_without_replay) ... human_ai.prepare error=1029d3ac21f7
+ok
+test_human_final_sent_generation_can_save_ready_after_21 (__main__.SendBoundary.test_human_final_sent_generation_can_save_ready_after_21) ... human_ai.prepare error=17db39849df3
+FAIL
+test_human_normal_two_steps_use_only_confirmed_model_binding (__main__.SendBoundary.test_human_normal_two_steps_use_only_confirmed_model_binding) ... ok
+test_human_pause_after_durable_reservation_preserves_budget_wait (__main__.SendBoundary.test_human_pause_after_durable_reservation_preserves_budget_wait) ... human_ai.prepare error=824ddc9746c1
+FAIL
+test_long_confirmed_topic_saved_and_chapter_waits_for_window (__main__.SendBoundary.test_long_confirmed_topic_saved_and_chapter_waits_for_window) ... ok
+test_long_model_topic_slot_crossing_21_prevents_send (__main__.SendBoundary.test_long_model_topic_slot_crossing_21_prevents_send) ... long_context.call error=2ee8f3d15e2e
+ok
+
+======================================================================
+FAIL: test_human_actual_slot_wait_crossing_21_sends_nothing (__main__.SendBoundary.test_human_actual_slot_wait_crossing_21_sends_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_sends.py", line 130, in test_human_actual_slot_wait_crossing_21_sends_nothing
+    self.assertEqual(self.row(tid)['status'], 'budget_wait', 'time-window Paused must stay resumable, not become failed')
+AssertionError: 'failed' != 'budget_wait'
+- failed
++ budget_wait
+ : time-window Paused must stay resumable, not become failed
+
+======================================================================
+FAIL: test_human_final_sent_generation_can_save_ready_after_21 (__main__.SendBoundary.test_human_final_sent_generation_can_save_ready_after_21)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_sends.py", line 178, in test_human_final_sent_generation_can_save_ready_after_21
+    self.assertEqual(self.row(tid)['status'], 'ready', 'Window closing cannot hide a fully confirmed public result')
+AssertionError: 'budget_wait' != 'ready'
+- budget_wait
++ ready
+ : Window closing cannot hide a fully confirmed public result
+
+======================================================================
+FAIL: test_human_pause_after_durable_reservation_preserves_budget_wait (__main__.SendBoundary.test_human_pause_after_durable_reservation_preserves_budget_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_sends.py", line 147, in test_human_pause_after_durable_reservation_preserves_budget_wait
+    self.assertEqual(self.row(tid)['status'], 'budget_wait')
+AssertionError: 'failed' != 'budget_wait'
+- failed
++ budget_wait
+
+
+----------------------------------------------------------------------
+Ran 8 tests in 21.338s
+
+FAILED (failures=3)

@@ -12,6 +12,18 @@
       "file": "baseline-8ef9a51.txt",
       "source_sha256": "e61f0aba8e19672e3659c4595eeeb7d9c9e310996ca74484f8a62f96cb7cbe03",
       "archived_sha256": "1e29be9e0a0b20919ad3b1e65a3741cdceb3640412a69b1a61c15cb4627656b1"
+    },
+    {
+      "source": "sends-initial.json",
+      "file": "sends-initial.json",
+      "source_sha256": "2a2522e77e730692d24f3486557816e310a3340929bad1bbe3733e845b3de7c4",
+      "archived_sha256": "620ca09e9db28f9f6bbf901ad9cd0d7bd9f442e5b06921e5d12d7bcd52605fd8"
+    },
+    {
+      "source": "sends-initial.txt",
+      "file": "sends-initial.txt",
+      "source_sha256": "f0dda4fa0e9cccf06b49e812f4b68755a05b5fd280dfaf94035cce2c2e95bc47",
+      "archived_sha256": "e192515227b61b373987cd245184c8e7b554f1cf048d3a36186f972bf5f34060"
     }
   ]
 }

@@ -64,6 +64,29 @@ python -B tools/review_public_stock.py --output outputs/public-stock-baseline/re
 
 这两个红灯是本轮公共化目标与现有实现的差距，不表示已发布2.6.14违反它原先的私人库存契约。新方案改了配置/API后，可以按已确定契约调整独立夹具的准备入口，但必须保留旧基线工具/日志，并保持共享、迁移、预算与未知保护的行为断言。
 
+## 实际模型 HTTP 与发送边界基线
+
+[`tools/review_public_stock_sends.py`](../tools/review_public_stock_sends.py) 保持真实 `llm.chat`、`models.slot`、全站 governance 和任务请求检查，向临时本机模型 HTTP 发送合成请求。只替换凭据读取为合成字符串及 `schedules.datetime` 时钟；模型 ID 为 `gpt-6-astra`，绑定在临时库创建，不是线上 profile。用实际等待队列确认争用槽位，再切时钟至21:00，不能用跳过guard的假槽位通过。
+
+首轮8项在 `9f3c2e6`（应用仍为8ef9a51）上执行，**5过3失败，21.338秒，零错误/跳过**，见 [JSON](evidence/public-stock/sends-initial.json)、[日志](evidence/public-stock/sends-initial.txt)。原8项脚本 SHA256 为 `339e00aae82fcac4a18c9aaf2ccde624de6a2218b426a19c80dff9413a060f8b`。
+
+| 方法（`SendBoundary`） | 首轮结果 |
+|---|---|
+| `test_human_normal_two_steps_use_only_confirmed_model_binding` | 通过，提炼+正文两个真实HTTP均gpt-6-astra、站点账本两条succeeded |
+| `test_human_actual_slot_wait_crossing_21_sends_nothing` | 失败：真实排队后跨21，发送0、无槽位泄漏，但task=failed，应budget_wait |
+| `test_human_pause_after_durable_reservation_preserves_budget_wait` | 失败：真实全站预留后跨21，发送0、site=not_sent、收费调用计数0，无槽位泄漏；task=failed，应budget_wait |
+| `test_human_extraction_finishes_outside_window_then_resumes_without_replay` | 通过，窗口外保存提炼，下一次窗口只发正文，原提炼不重放 |
+| `test_human_final_sent_generation_can_save_ready_after_21` | 失败：最后正文已发并成功，output=1、两条site succeeded，但task=budget_wait，应保存为ready |
+| `test_long_model_topic_slot_crossing_21_prevents_send` | 通过，长篇自动选题真实排队跨21，发送0 |
+| `test_long_confirmed_topic_saved_and_chapter_waits_for_window` | 通过，选题窗口外保存，下次窗口只发章节 |
+| `test_disabled_long_plan_and_out_of_window_tick_never_send` | 通过，禁用保持禁用，窗口外tick发送0 |
+
+```powershell
+python -B tools/review_public_stock_sends.py --output outputs/public-stock-sends/result.json
+```
+
+已向总控交接三项失败。后端已说明初稿修复方向为 `blind_protocol.call` 记账后原样传播 `Paused`、最后正文保存时区分发送与已确认结果检查；尚未拿到固定SHA，不能据作者专项通过关闭独立红灯。
+
 待后端提交契约后增加新旧数据库跨版本迁移、claimed 安全公共化、最后一个槽位并发、持续失败退避/预算、模型冻结及发送时段组合；前端固定 SHA 到位后运行原页面回归及两账号真实浏览器链路。每轮记录应用 SHA/tree、测试 blob/工具 hash、全部失败与最终通过，不改旧夹具来求绿。
 
 ## 交付依赖与当前状态
