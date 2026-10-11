@@ -109,7 +109,7 @@ body .bar .in{max-width:calc(84rem - 72px); gap:.6rem}
     <div id="humanIntro" hidden>
       <p class="meta">服务端会从已批准的公共真人书库随机抽取你尚未看过的片段。来源、上传者和内部提示词不会发给浏览器；模型先在服务端提炼剧情提示，再生成内容相似的 AI 对照篇。</p>
       <p class="meta" id="humanHint">两侧展示真人片段与 AI 对照篇，来源与内部提示词不展示，结果不进入公开排行榜。</p>
-      <p class="meta">进入本模式会为当前账号后台准备一场，领取后补充一场，可能产生模型费用；可随时取消准备。</p>
+      <p class="meta">优先领取全站公共内容，不同读者独立记录阅读与投票。同一份内容不会被某个账号独占；缺少可读内容时，后台准备可能产生模型费用，共享任务由管理员维护。</p>
       <p id="humanTaskStatus" role="status" aria-live="polite"></p>
       <button type="button" id="humanCancel" hidden>取消准备</button>
       <button type="button" id="humanRetry" hidden>恢复准备</button>
@@ -228,8 +228,9 @@ function humanStatus(r){
   if(!humanTask) return;
   const state=humanTask.status==='budget_wait'?'等待计划时段或预算，服务端会继续检查':humanTask.status==='failed'?'准备失败':humanTask.status==='uncertain'?'结果待确认，需要主管理员核对':(humanStages[humanTask.stage] || '正在准备');
   $('#humanTaskStatus').textContent = state + (humanTask.error ? ' · '+humanTask.error : '') + (humanTask.error_code ? '（编号 '+humanTask.error_code+'）' : '');
-  $('#humanCancel').hidden = !humanTask.cancellable;
-  $('#humanRetry').hidden = !humanTask.retryable;
+  const canControl=humanTask.scope!=='server_public'&&humanTask.can_control!==false;
+  $('#humanCancel').hidden = !canControl||!humanTask.cancellable;
+  $('#humanRetry').hidden = !canControl||!humanTask.retryable;
 }
 function humanSchedule(){
   if(humanPoll || !humanTask || !['queued','running'].includes(humanTask.status)) return;
@@ -259,7 +260,7 @@ async function humanClaim(){
   }finally{humanClaiming=false;}
 }
 async function warmHuman(){
-  if(humanWarm || !CFG.llm) return;
+  if(humanWarm) return;
   humanWarm=true;
   const version=humanVersion;
   try{
@@ -270,13 +271,13 @@ async function warmHuman(){
   finally{humanWarm=false;}
 }
 $('#humanCancel').addEventListener('click',async()=>{
-  if(!humanTask || humanClaiming) return;
+  if(!humanTask || humanClaiming || humanTask.scope==='server_public' || humanTask.can_control===false || !humanTask.cancellable) return;
   ++humanVersion;
   try{humanStatus(await api('/api/human-ai/tasks/'+encodeURIComponent(humanTask.id)+'/cancel',{method:'POST',body:{}}));humanWaiting=false;}
   catch(e){toast(e.message);}
 });
 $('#humanRetry').addEventListener('click',async()=>{
-  if(!humanTask || humanClaiming) return;
+  if(!humanTask || humanClaiming || humanTask.scope==='server_public' || humanTask.can_control===false || !humanTask.retryable) return;
   ++humanVersion;
   try{humanStatus(await api('/api/human-ai/tasks/'+encodeURIComponent(humanTask.id)+'/retry',{method:'POST',body:{}}));humanSchedule();}
   catch(e){$('#humanTaskStatus').textContent=e.message;}
@@ -533,7 +534,6 @@ for(const id of ["#modeBtn", "#modeDone"]) $(id).addEventListener("click", () =>
 $("#start").addEventListener("click", async () => {
   if(loading || sending || $("#start").disabled) return;
   if(MODE === "human_ai"){
-    if(!CFG.llm){ toast("还没有配置大模型，暂时不能生成 AI 对照篇"); return; }
   }
   const start = $("#start"); start.disabled = true; loading = true;
   document.querySelectorAll("[data-mode]").forEach(b => b.disabled = true);
