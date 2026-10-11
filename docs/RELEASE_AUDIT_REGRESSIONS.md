@@ -81,3 +81,19 @@ python -B -m unittest test_release_audit_regressions.GenerationAccounting.test_u
 ```
 
 本机使用 Codex bundled Python，Node 使用本机安装版本。测试仅使用合成内容/凭据、内存模型响应、模拟 Drive 和 127.0.0.1 HTTP，禁止真实模型请求的默认补丁会在意外请求时直接报错。
+
+## Drive 固定候选独立复验
+
+实现提交 **`069d8465eefbf22349b8dfc35df7bb4655b2d079`**，唯一父提交为 **`028b6bbf85c35149f13a8fcdfab9731341e8ff47`**。该提交相对基线仅改 `drive.py`、模拟 Cloud/Drive 测试和 Drive 交接文档，不依赖另外三组功能修复。
+
+本对话通过 `git archive` 导出隔离目录，不在负责人或总控工作树运行/修改文件。先运行独立测试提交 **`8032260b307e5473e1d5c7c20b70331049b4e472`** 的原样 `DelayedDriveCreate`：**1/1 通过，0.016 秒**。测试复制前后 SHA256 均为 `7d3caf725db577ff8171134b734fe496d7934ddbcd22cee2a70507bd1165bc24`。这是真正的本对话复跑，不引用作者自测作为通过依据。
+
+随后新增 `PrimaryDriveCAS` 两个独立用例，与上述类在同一固定实现快照运行：**3/3 通过，0.030 秒**。该次测试文件复制前后 SHA256 均为 `96013c39f2b554bb2e334d2aaf538720097f5370ee9c2536e5fae9fbefe9f77f`；两条原始日志为 `drive-fixed-069d846.txt`、`drive-fixed-cas-069d846.txt`。
+
+已独立验证的边界：
+
+- database/raw 的首 POST 已被接受但不可见；连续查询为空且应答丢失时保留 unknown，远端仅有一个文件身份。
+- 丢弃 Client 对象并新建 Client 后复用远端持久身份；原写入最终可见后返回原文件，不再 POST。此处是客户端内存重建，不冒充新的 Python 进程测试。
+- 主库 PUT 携带原 `If-Match`；丢回应但内容已应用时更新 ETag 且不重发；若核对时已经被其他 writer 修改，抛 Conflict，不能覆盖或接受另一写入。
+
+范围内未发现未关闭阻断；**首次安装“工作目录本身”的不确定创建不在本修复范围**，其 metadata-only POST 路径仍需另行处理。未验证真实 Google 时序、权限、配额或生产数据。权限/续写/快速配置/UI 在仅含 Drive 修复的候选上仍有已知其他分支依赖，本次未混跑或修改这些功能，原基线红灯记录保留。最终整合候选和 Linux 全量仍交总控。

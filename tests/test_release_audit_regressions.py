@@ -323,5 +323,40 @@ class DelayedDriveCreate(unittest.TestCase):
                 self.assertEqual(len(remote.posts), sent, 'Recovery must reuse the confirmed original file')
 
 
+class PrimaryDriveCAS(unittest.TestCase):
+    def reconcile_lost_put(self, concurrent_writer):
+        client = drive.Client({})
+        client.file_id, client.etag = 'audit-primary', 'confirmed-before'
+        puts = []
+        data = b'our confirmed candidate'
+        remote = dict(id=client.file_id, etag='confirmed-after', md5Checksum=hashlib.md5(data).hexdigest())
+        if concurrent_writer:
+            remote.update(etag='another-writer', md5Checksum=hashlib.md5(b'another writer').hexdigest())
+        def call(path, *, method='GET', data=None, headers=None):
+            if method == 'PUT':
+                puts.append(headers.copy())
+                self.assertEqual(headers['If-Match'], 'confirmed-before')
+                self.assertEqual(len(puts), 1, 'Never overwrite a later writer or resend already applied content')
+                raise drive.DriveError('lost primary reply', uncertain=True, retryable=True)
+            self.assertEqual(method, 'GET')
+            self.assertIn('/files/audit-primary', path)
+            return json.dumps(remote).encode(), {}
+        with patch.object(client, 'call', side_effect=call), patch.object(client, '_backoff'):
+            if concurrent_writer:
+                with self.assertRaises(drive.Conflict):
+                    client.save_primary(data)
+                self.assertEqual(client.etag, 'confirmed-before')
+            else:
+                client.save_primary(data)
+                self.assertEqual(client.etag, 'confirmed-after')
+        self.assertEqual(len(puts), 1)
+
+    def test_lost_reply_applied_primary_is_not_resent(self):
+        self.reconcile_lost_put(False)
+
+    def test_lost_reply_then_another_writer_is_not_overwritten(self):
+        self.reconcile_lost_put(True)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
