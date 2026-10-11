@@ -62,6 +62,9 @@ class ContinuationTransport(unittest.TestCase):
                 else:
                     response = dict(choices=[dict(message=dict(content=text), finish_reason=finish)], usage=usage)
                     events = [dict(choices=[dict(delta=dict(content=text), finish_reason=finish)], usage=usage), '[DONE]']
+                    if finish is None:
+                        response['choices'][0].pop('finish_reason')
+                        events[0]['choices'][0].pop('finish_reason')
                 if finish == 'disconnect':
                     stream = True
                     events = [dict(choices=[dict(delta=dict(content=text))])]
@@ -132,6 +135,32 @@ class ContinuationTransport(unittest.TestCase):
                         llm.chat([], ep=self.endpoint(protocol))
         self.assertEqual(len(self.seen), 2)
         self.assertEqual(self.statuses(), ['succeeded']*2)
+
+    def test_missing_finish_reason_is_unknown_even_with_http_success_or_done(self):
+        for protocol in ('openai', 'legacy'):
+            for stream in (False, True):
+                with self.subTest(protocol=protocol, stream=stream), self.scope(protocol+str(stream)):
+                    before = len(self.seen)
+                    self.reply('不能确认是否完整的正文。', None)
+                    ep = self.endpoint(protocol, stream)
+                    with self.assertRaises(llm.LLMError) as caught:
+                        llm.write_to_length([dict(role='user', content='写小说')], 100, 100, ep=ep)
+                    self.assertTrue(caught.exception.uncertain)
+                    with self.assertRaises(governance.Uncertain):
+                        llm.write_to_length([dict(role='user', content='写小说')], 100, 100, ep=ep)
+                    self.assertEqual(len(self.seen)-before, 1, 'Unknown output must neither continue nor resend')
+        self.assertEqual(self.statuses(), ['uncertain']*4)
+
+    def test_empty_finished_response_is_known_failure_not_unknown(self):
+        for protocol in ('openai', 'legacy'):
+            with self.subTest(protocol=protocol), self.scope(protocol):
+                self.reply('', 'stop')
+                with self.assertRaises((llm.LLMError, llm.Blocked)) as caught:
+                    llm.chat([], ep=self.endpoint(protocol))
+                self.assertFalse(getattr(caught.exception, 'uncertain', False))
+                self.assertIn('模型未返回正文', str(caught.exception))
+        self.assertEqual(len(self.seen), 2)
+        self.assertEqual(self.statuses(), ['failed']*2)
 
     def test_repeated_truncation_is_bounded_and_never_published(self):
         for _ in range(3):

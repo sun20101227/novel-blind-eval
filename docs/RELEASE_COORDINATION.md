@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/truncated-writing-continuation | 组合 dddf1e9 发布阻塞的小补丁：仅补 API MockLLM 已完成响应的 finish_reason/JSON 类型，空正文改为明确结束的空 content；新增真实 JSON/SSE native/legacy 缺终止标记仍 unknown、不续写不重发及已知空正文失败回归。所有既有 API 断言保持；不改应用/授权路由 | 本分支完整 test_api 17/17；续写＋协议 22/22；diff-check 通过。组合原9失败1错误与028b6bb对照17/17日志已只读核实；新组合/全量待独立验收。未调用真实模型或生产，未改版本/标签/Release/main | Codex 写作 |
 | codex/truncated-writing-continuation | 5e7bbf7：真实 transport/legacy 保留截断正文及终止原因；正文显式有限续写，普通断点、reviewed、长篇选题/章节、人工 AI 接入；每片段独立预算与幂等身份，unknown/暂停/额度边界保留。详见 TRUNCATED_WRITING_CONTINUATION.md；无 schema/授权路由改动 | 固定候选 5e7bbf7374961c46bb28a34513472f36124ae2f0 上原样独立验收 8032260b 的相关 4/4；最终自动生成/真实续写/协议 43/43（新增专项 15/15）。另 25/25、19/19 及治理 37/37 有重叠；扩展旧检查点断言失败已修并定向复验。不称全量；本地 HTTP、临时库/模拟 Drive，无真实模型/生产操作；未改版本/标签/Release，未推 main | Codex 写作 |
 | codex/account-management-complete | 6b46ad3候选最小阻塞修复：/users及静态别名复用HTML登录跳转与受控账户恢复页，补入统一管理员页面门禁；API仍严格JSON鉴权，不改密码重置逻辑 | 原样review_account_outage_candidate.py 5/5（24.731秒），新增页面权限本地/Drive 4/4（19.670秒）；固定候选独立重置邮件失败/手动fallback/个人key失效/新旧端点权限探针6/6（34.411秒）。真实SMTP未验，仅部署限制；无生产/版本/标签/Release/main改动 | Codex |
 | codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |
