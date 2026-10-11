@@ -493,6 +493,9 @@ def init():
         _upgrade(c)
         from . import auth
         auth.init(c)
+        from . import public_inventory
+        with tx(c):
+            public_inventory.migrate(c)
 
 
 def get_meta(c, key):

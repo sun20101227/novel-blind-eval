@@ -24,12 +24,12 @@ class InventoryTest(unittest.TestCase):
 
     def row(self, owner=None):
         with db.read() as c:
-            return dict(c.execute('SELECT * FROM human_ai_tasks WHERE owner=? ORDER BY created_at DESC,id DESC LIMIT 1', (owner or self.client.pid,)).fetchone())
+            return dict(c.execute('SELECT * FROM human_ai_tasks ORDER BY rowid DESC LIMIT 1').fetchone())
 
-    def test_default_off_explicit_targets_and_round_robin_without_browser(self):
+    def test_default_off_global_target_without_browser_or_reader_ownership(self):
         self.assertFalse(self.tick())
         second = self.reader()
-        self.plan([self.client.pid, second.pid], max_pending=1)
+        self.plan([self.client.pid, second.pid], max_pending=1, target_inventory=1)
         self.assertTrue(self.tick())
         first = self.row()
         self.assertFalse(self.tick())
@@ -38,15 +38,15 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual(self.row()['status'], 'ready')
             self.assertFalse(self.tick())
             self.assertEqual(chat.call_count, 2)
-        # No browser POST was needed to prepare this stock. Only claiming makes room.
+        # Claiming does not consume public stock or trigger another paid copy.
         code, result = self.client.call('POST', '/api/human-ai', {'request_key': 'stock'})
         self.assertEqual(code, 200, result)
-        self.assertTrue(self.tick())
-        self.assertEqual(self.row(second.pid)['status'], 'queued')
+        self.assertFalse(self.tick())
+        self.assertEqual(second.call('POST', '/api/human-ai', {'request_key': 'same-stock'})[0], 200)
         with db.read() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0], 1)
 
-    def test_remove_target_while_waiting_slot_prevents_send(self):
+    def test_disable_plan_while_waiting_slot_prevents_send(self):
         second = self.reader()
         self.plan(); self.tick(); tid = self.row()['id']
         entered, sent = threading.Event(), []
@@ -60,7 +60,7 @@ class InventoryTest(unittest.TestCase):
                 thread = threading.Thread(target=tasks.process, args=(tid,)); thread.start()
                 try:
                     self.assertTrue(entered.wait(3))
-                    self.plan([second.pid])
+                    with db.connect() as c: inventory.save(c, {'enabled':False})
                     thread.join(3)
                     self.assertFalse(thread.is_alive())
                 finally:
@@ -68,11 +68,12 @@ class InventoryTest(unittest.TestCase):
         self.assertFalse(sent)
         self.assertEqual(self.row()['status'], 'cancelled')
 
-    def test_reader_cancellation_suspends_automatic_refill(self):
+    def test_reader_cannot_cancel_shared_inventory_and_admin_can_pause(self):
         self.plan(); self.tick(); tid = self.row()['id']
-        tasks.control(self.client.pid, tid, 'cancel')
-        self.assertFalse(self.tick())
-        tasks.control(self.client.pid, tid, 'retry')
+        with self.assertRaises(auth.AuthError) as rejected: tasks.control(self.client.pid, tid, 'cancel')
+        self.assertEqual(rejected.exception.status,403)
+        tasks.control('', tid, 'cancel', admin=True)
+        tasks.control('', tid, 'retry', admin=True)
         self.assertEqual(self.row()['status'], 'queued')
         with db.connect() as c:
             inventory.save(c, {'enabled': False})
@@ -119,8 +120,11 @@ class InventoryTest(unittest.TestCase):
 
     def test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers(self):
         second = self.reader()
-        self.plan([self.client.pid, second.pid]); self.tick(); self.tick()
-        ready, unknown = self.row(), self.row(second.pid)
+        with db.connect() as c:
+            source=c.execute('SELECT * FROM texts WHERE content=?',(fixture.SOURCE,)).fetchone()
+            c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
+                      (source['premise_id'],source['variant_id'],'第二份'+fixture.SOURCE,'第二份'+fixture.SOURCE,len(fixture.SOURCE)+3))
+        self.plan([self.client.pid, second.pid]); self.tick(); ready=self.row(); self.tick(); unknown=self.row()
         with patch.object(llm, 'chat', side_effect=[fixture.PROMPT, fixture.DRAFT, TimeoutError('private provider body')]):
             tasks.process(ready['id']); tasks.process(unknown['id'])
         with db.read() as c:

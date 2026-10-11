@@ -45,7 +45,8 @@ class InventoryTest(unittest.TestCase):
 
     def human(self, tid, owner='me', state='ready', content=True, **kw):
         self.c.execute("INSERT INTO human_ai_tasks(id,owner,status,stage,target,case_id,created_at,updated_at) VALUES(?,?,?,'stage','{}',?,'now','now')", (tid, owner, state, tid))
-        self.c.execute("INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,source_file_id,protocol,prompt_version,context_version,generator) VALUES(?,?,?,99,'hash',?,'SECRET',0,'SECRET',?,'p','p','c','private-model')", (tid, owner, tid, kw.get('source', 'book#1'), kw.get('file_id', 'cloud-file')))
+        self.c.execute("INSERT INTO human_ai_public_tasks VALUES(?,'legacy','')", (tid,))
+        self.c.execute("INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,source_file_id,protocol,prompt_version,context_version,generator) VALUES(?,?,?,99,'hash',?,'SECRET',0,'SECRET',?,'public-blind-v1','p','c','private-model')", (tid, owner, tid, kw.get('source', 'book#1'), kw.get('file_id', 'cloud-file')))
         if content:
             self.c.execute("INSERT INTO blind_outputs VALUES(?,?,'{}','SECRET','now')", (tid, tid))
 
@@ -87,7 +88,7 @@ class InventoryTest(unittest.TestCase):
         self.c.execute("INSERT INTO skips(participant_id,premise_id,text_a,text_b,reason) VALUES('me',1,1,3,'情境看不懂')")
         self.assertEqual(self.read()['standard']['personal']['articles'], 0)
 
-    def test_human_prepared_is_not_claimed_or_automatically_readable(self):
+    def test_human_claimed_stays_public_but_not_automatically_readable(self):
         self.human('a'); self.human('b', 'private-owner')
         self.human('missing-output', content=False)
         self.human('claimed', state='claimed')
@@ -96,8 +97,8 @@ class InventoryTest(unittest.TestCase):
         for state in ('queued', 'running', 'failed', 'uncertain', 'budget_wait', 'cancelled', 'future'):
             self.human(state, state=state)
         data = self.read()['human_ai']
-        self.assertEqual(data['prepared'], 2)
-        self.assertEqual(data['personal']['prepared'], 1)
+        self.assertEqual(data['prepared'], 4)
+        self.assertEqual(data['personal']['prepared'], 4)
         self.assertIsNone(data['personal']['available'])
         self.assertEqual(data['tasks']['generating'], 2)
         self.assertEqual(data['tasks']['unknown'], 1)
@@ -120,13 +121,13 @@ class InventoryTest(unittest.TestCase):
             self.human(tid)
             self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES(?,1,'now')", (tid,))
         self.human('warm')
-        # Counts now use task identity, including distinct legacy tasks/case reuse.
+        # One saved case counts once, even if legacy tasks reference it twice.
         self.c.execute("INSERT INTO human_ai_tasks SELECT 'duplicate',owner,status,stage,target,case_id,error,error_code,created_at,updated_at,started FROM human_ai_tasks WHERE id='plan-0'")
         self.human('already-claimed', state='claimed')
         self.c.execute("INSERT INTO human_ai_inventory_tasks VALUES('already-claimed',1,'now')")
         data = self.read()['human_ai']
         self.assertEqual(data['plan_mode'], 'singleton')
-        self.assertEqual((data['prepared'], data['plan_prepared'], data['other_prepared']), (53, 51, 2))
+        self.assertEqual((data['prepared'], data['plan_prepared'], data['other_prepared']), (53, 52, 1))
         self.assertEqual(data['personal']['prepared'], 53)
 
     def test_multiple_plans_count_tasks_not_overlapping_audiences_or_default(self):
@@ -146,9 +147,9 @@ class InventoryTest(unittest.TestCase):
         data = self.read()['human_ai']
         self.assertEqual(data['plan_mode'], 'multiple')
         self.assertEqual((data['plan_count'], data['archived_plan_count']), (3, 1))
-        self.assertEqual((data['prepared'], data['plan_prepared'], data['default_plan_prepared'], data['other_prepared']), (3, 2, 0, 1))
-        self.assertEqual(data['personal']['prepared'], 3)
-        self.assertEqual(self.read('other')['human_ai']['personal']['prepared'], 0)
+        self.assertEqual((data['prepared'], data['plan_prepared'], data['default_plan_prepared'], data['other_prepared']), (4, 3, 1, 1))
+        self.assertEqual(data['personal']['prepared'], 4)
+        self.assertEqual(self.read('other')['human_ai']['personal']['prepared'], 4)
         self.c.execute('DROP TABLE human_ai_plans')
         self.assertEqual(self.read()['human_ai'], {'state': 'unavailable'})
 

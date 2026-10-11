@@ -102,12 +102,9 @@ def unseen(c, participant, row):
 
 
 def reserved(c, participant, source_hash):
-    """Keep completed or uncertain cases exclusive, but allow rejected runs to retry."""
-    return c.execute(
-        "SELECT 1 FROM blind_cases bc WHERE bc.owner=? AND bc.source_hash=? AND "
-        "(EXISTS (SELECT 1 FROM blind_battles bb WHERE bb.case_id=bc.id) OR "
-        "EXISTS (SELECT 1 FROM blind_calls cl WHERE cl.case_id=bc.id AND cl.status IN ('sending','uncertain'))) "
-        "LIMIT 1", (participant, source_hash)).fetchone()
+    """Generation reservations are global; participant is retained for callers."""
+    from . import public_inventory
+    return public_inventory.reserved(c, source_hash)
 
 
 def choose(c, owner, request_key, generator, external=None):
@@ -145,9 +142,6 @@ def choose(c, owner, request_key, generator, external=None):
         except (TypeError, json.JSONDecodeError):
             uploader = {}
         uploader = uploader if isinstance(uploader, dict) else {}
-        account = c.execute('SELECT id FROM users WHERE participant_id=?', (owner,)).fetchone()
-        if account and (uploader.get('user_id') == account[0] or uploader.get('uploader_user_id') == str(account[0])):
-            continue
         body = row['body'][:20000]
         if textutil.nchars(body) < 200:
             continue
@@ -167,7 +161,7 @@ def choose(c, owner, request_key, generator, external=None):
     cid = uuid.uuid4().hex
     c.execute('INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,source_file_id,source_uploader,protocol,prompt_version,context_version,generator,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
               (cid, owner, request_key, row['id'], sha, row['source'], body, start, fragment,
-               str(external.get('file_id') or '') if external else '', row.get('uploaded_by', '{}') if external else '{}',
+               str(external.get('file_id') or '') if external else '', row['uploaded_by'] or '{}',
                VERSION, PROMPT_VERSION, CONTEXT_VERSION, encode(generator), db.now()))
     return dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (cid,)).fetchone())
 
@@ -211,6 +205,8 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
         unknown = not isinstance(exc, LedgerUncertain) and getattr(exc, 'uncertain', not isinstance(exc, generation_control.Paused))
         with db.write(), db.connect() as c:
             c.execute("UPDATE blind_calls SET status=? WHERE id=?", ('uncertain' if unknown else 'failed', call_id))
+        if isinstance(exc, generation_control.Paused):
+            raise
         raise auth.AuthError('模型调用未完成，已保留服务端记录，请检查任务状态', 502) from None
     try:
         value = validate(raw)
@@ -308,10 +304,23 @@ def human_battle(case_id, participant, target):
         return _human_battle(case_id, participant, target)
 
 
+_publication_lock = threading.RLock()
+
+
 def _human_battle(case_id, participant, target, *, prepared=False, task_id=None):
+    with _publication_lock:
+        return _issue_human_battle(case_id, participant, target, prepared=prepared, task_id=task_id)
+
+
+def _issue_human_battle(case_id, participant, target, *, prepared=False, task_id=None):
+    from . import human_ai_tasks, public_inventory
     with db.read() as c:
         case = dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (case_id,)).fetchone())
         old = c.execute('SELECT * FROM blind_battles WHERE case_id=?', (case_id,)).fetchone()
+        require(case['protocol'] == VERSION or case['owner'] == participant, '此内容不属于公共库存', 404)
+    human_ai_tasks.validate_remote(dict(case_id=case_id))
+    with db.read() as c:
+        human_ai_tasks.validate_source(c, dict(case_id=case_id))
     if not old:
         if prepared:
             with db.read() as c:
@@ -321,9 +330,8 @@ def _human_battle(case_id, participant, target, *, prepared=False, task_id=None)
             output = generate(case, target, max_calls=4)
         with db.write(), db.connect() as c:
             if task_id:
-                from . import human_ai_tasks
                 task = human_ai_tasks.get(c, participant, task_id)
-                require(task['status'] == 'ready', '准备任务已取消或暂停', 409)
+                require(task['status'] in ('ready', 'claimed'), '准备任务已取消或暂停', 409)
                 human_ai_tasks.validate_source(c, task)
             # Keep the private premise active so the normal issued-battle
             # validation can accept its texts; arena issuance still
@@ -339,10 +347,27 @@ def _human_battle(case_id, participant, target, *, prepared=False, task_id=None)
             ids = [c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars,created_at) VALUES(?,?,?,?,?,?)',
                              (premise, vid, text, text, textutil.nchars(text), db.now())).lastrowid for vid, text in pair]
             secrets.SystemRandom().shuffle(ids)
-            db.issue(c, participant, 'battle', *ids)
             c.execute('INSERT INTO blind_battles VALUES(?,?,?,?,?)', (case_id, participant, premise, *ids))
+            old = dict(text_a=ids[0], text_b=ids[1], participant_id=participant)
+    with db.write(), db.connect() as c:
+        human_ai_tasks.validate_source(c, dict(case_id=case_id))
+        if task_id:
+            require(human_ai_tasks.get(c, participant, task_id)['status'] in ('ready', 'claimed'), '准备任务已取消或暂停', 409)
+        issued = c.execute('SELECT text_a,text_b FROM human_ai_public_issues WHERE case_id=? AND participant_id=?',
+                           (case_id, participant)).fetchone()
+        if not issued:
+            # A legacy first reader retains their exact issued ordering. New
+            # readers receive their own ticket against the same saved texts.
+            legacy = old['participant_id'] == participant
+            require(legacy or unseen(c, participant, case), '这份公共内容已经读过，请换一份', 409)
+            ids = [old['text_a'], old['text_b']]
+            if not legacy:
+                secrets.SystemRandom().shuffle(ids)
+            c.execute('INSERT INTO human_ai_public_issues VALUES(?,?,?,?)', (case_id, participant, *ids))
+            db.issue(c, participant, 'battle', *ids)
             c.execute('INSERT OR IGNORE INTO blind_exposures VALUES(?,?,?,?,?)', (participant, case['source_id'], case['source_hash'], case_id, db.now()))
-            old = dict(text_a=ids[0], text_b=ids[1])
+            issued = dict(text_a=ids[0], text_b=ids[1])
+        old = issued
     with db.read() as c:
         texts = {r['id']: r['content'] for r in c.execute('SELECT id,content FROM texts WHERE id IN (?,?)', (old['text_a'], old['text_b']))}
         played = c.execute('SELECT COUNT(*) FROM battles WHERE participant_id=?', (participant,)).fetchone()[0]

@@ -1169,7 +1169,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------------------ 擂台
     def api_human_ai(self, c, parts, q):
-        """Create a private human-vs-AI battle from a server-selected public fragment."""
+        """Issue shared human/AI stock with a private reading/voting history."""
         pid = self.participant(c)
         b = self.body()
         from . import human_ai_tasks
@@ -1182,13 +1182,10 @@ class Handler(BaseHTTPRequestHandler):
         need(isinstance(b, dict) and set(b) <= {"mode", "request_key"}, "盲测协议不接受用户文本或来源字段")
         need(b.get('mode', 'shared') == 'shared', "人工 AI 擂台只支持公共书库盲测")
         need(self._batch_id is None, "人工对战请从擂台首页发起，不属于实验批次")
-        need(llm.enabled(), "还没有配置大模型，暂时不能生成 AI 对照篇")
-        from . import blind_protocol
-        generator = blind_protocol.snapshot(llm.endpoint())
         key = b.get("request_key") or uuid.uuid4().hex
         need(isinstance(key, str), "request_key格式不正确")
         need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
-        return Deferred(lambda: human_ai_tasks.request(pid, generator, key if parts == ['human-ai'] else None), track=False)
+        return Deferred(lambda: human_ai_tasks.request(pid, None, key if parts == ['human-ai'] else None), track=False)
 
     def api_battle_next(self, c, parts, q):
         pid = self.participant(c)
