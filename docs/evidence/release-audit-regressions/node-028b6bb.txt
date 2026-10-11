@@ -1,0 +1,33 @@
+TAP version 13
+# Subtest: catalog selection reuses saved group and only reports success after model test
+not ok 1 - catalog selection reuses saved group and only reports success after model test
+  ---
+  duration_ms: 4.6942
+  type: 'test'
+  location: 'C:\\Users\\ronfu\\.codex\\worktrees\\dcf3\\novel xunlian\\tests\\release-audit-setup.test.cjs:30:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    + actual - expected
+    
+    + undefined
+    - 'saved-group'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 'saved-group'
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\release-audit-setup.test.cjs:39:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 179.4194
