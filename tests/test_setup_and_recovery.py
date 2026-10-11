@@ -33,7 +33,7 @@ class Setup(unittest.TestCase):
             self.assertIn("模型 ID", first["steps"][-1]["message"])
             out = models.quick_setup(dict(group_id=first["group_id"], model="relay-writer"))
         self.assertTrue(out["ok"], out)
-        self.assertEqual([s["step"] for s in out["steps"]], ["group", "catalog", "model", "bind", "test"])
+        self.assertEqual([s["step"] for s in out["steps"]], ["group", "catalog", "model", "bind", "test", "routing"])
         with db.connect() as c:
             routes = json.loads(db.get_meta(c, "model_routing"))
             self.assertEqual({routes["generation"], routes["analysis"], routes["improvement"]}, {out["profile_id"]})
