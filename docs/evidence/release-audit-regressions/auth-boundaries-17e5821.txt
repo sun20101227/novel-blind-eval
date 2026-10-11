@@ -1,0 +1,19 @@
+test_page_whitelist_and_aliases_work_offline_without_cookie (test_release_admin_key_boundaries.AdminKeyBoundaries.test_page_whitelist_and_aliases_work_offline_without_cookie) ... http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_restore_after_slow_backup_read_revalidates_rotated_key (test_release_admin_key_boundaries.AdminKeyBoundaries.test_restore_after_slow_backup_read_revalidates_rotated_key) ... http.response elapsed_ms=15
+ok
+test_revocation_after_dispatch_blocks_deferred_action_and_frees_drive_claims (test_release_admin_key_boundaries.AdminKeyBoundaries.test_revocation_after_dispatch_blocks_deferred_action_and_frees_drive_claims) ... http.response elapsed_ms=93
+http.response elapsed_ms=77
+ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 10.373s
+
+OK

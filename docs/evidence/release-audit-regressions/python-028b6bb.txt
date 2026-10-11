@@ -1,0 +1,115 @@
+test_empty_lookup_does_not_prove_timed_out_create_was_absent (test_release_audit_regressions.DelayedDriveCreate.test_empty_lookup_does_not_prove_timed_out_create_was_absent) ...
+  test_empty_lookup_does_not_prove_timed_out_create_was_absent (test_release_audit_regressions.DelayedDriveCreate.test_empty_lookup_does_not_prove_timed_out_create_was_absent) (kind='database') ... FAIL
+  test_empty_lookup_does_not_prove_timed_out_create_was_absent (test_release_audit_regressions.DelayedDriveCreate.test_empty_lookup_does_not_prove_timed_out_create_was_absent) (kind='raw') ... FAIL
+test_checkpointed_generation_continues_through_real_transport (test_release_audit_regressions.GenerationAccounting.test_checkpointed_generation_continues_through_real_transport) ... model.finish error=995023fd5108
+generation_article error=67fb90444548
+FAIL
+test_unknown_charge_survives_reconnect_and_confirmed_retry_counts_all_steps (test_release_audit_regressions.GenerationAccounting.test_unknown_charge_survives_reconnect_and_confirmed_retry_counts_all_steps) ... model.finish error=e4976bebe827
+generation_article error=9e9badf98527
+http.response elapsed_ms=110
+http.response elapsed_ms=61
+ok
+test_direct_confirmation_preserves_csrf_origin_isolation_and_charges (test_release_audit_regressions.RetryAuthority.test_direct_confirmation_preserves_csrf_origin_isolation_and_charges) ... http.response elapsed_ms=78
+http.response elapsed_ms=63
+http.response elapsed_ms=0
+http.response elapsed_ms=93
+http.response elapsed_ms=61
+ok
+test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) ... http.response elapsed_ms=93
+
+  test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) (action='retry') ... FAIL
+http.response elapsed_ms=94
+  test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) (action='resume') ... FAIL
+test_failed_quick_setup_keeps_all_working_routes (test_release_audit_regressions.WireAndSetup.test_failed_quick_setup_keeps_all_working_routes) ... FAIL
+test_legacy_transport_continues_and_accounts_both_requests (test_release_audit_regressions.WireAndSetup.test_legacy_transport_continues_and_accounts_both_requests) ... ERROR
+test_registered_transport_continues_and_accounts_both_requests (test_release_audit_regressions.WireAndSetup.test_registered_transport_continues_and_accounts_both_requests) ... ERROR
+
+======================================================================
+ERROR: test_legacy_transport_continues_and_accounts_both_requests (test_release_audit_regressions.WireAndSetup.test_legacy_transport_continues_and_accounts_both_requests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 235, in test_legacy_transport_continues_and_accounts_both_requests
+    self.continue_wire(True)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 218, in continue_wire
+    text = llm.write_to_length(messages, 300, 100, ep=ep, stream=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\novel_blind_eval\llm.py", line 331, in write_to_length
+    text = textutil.clean(chat(messages, max_tokens=max_tokens, **opts))
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\novel_blind_eval\llm.py", line 259, in chat
+    raise error from None
+novel_blind_eval.llm.LLMError: \u6a21\u578b\u8f93\u51fa\u8fbe\u5230\u4e0a\u9650\uff0c\u7ed3\u679c\u672a\u5b8c\u6210\uff1b\u8bf7\u964d\u4f4e\u601d\u8003\u5f3a\u5ea6\u6216\u7f29\u77ed\u751f\u6210\u7bc7\u5e45
+
+======================================================================
+ERROR: test_registered_transport_continues_and_accounts_both_requests (test_release_audit_regressions.WireAndSetup.test_registered_transport_continues_and_accounts_both_requests)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 232, in test_registered_transport_continues_and_accounts_both_requests
+    self.continue_wire(False)
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 218, in continue_wire
+    text = llm.write_to_length(messages, 300, 100, ep=ep, stream=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\novel_blind_eval\llm.py", line 331, in write_to_length
+    text = textutil.clean(chat(messages, max_tokens=max_tokens, **opts))
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\novel_blind_eval\llm.py", line 259, in chat
+    raise error from None
+novel_blind_eval.llm.LLMError: \u8f93\u51fa\u8fbe\u5230\u4e0a\u9650\uff0c\u6b63\u6587\u672a\u5b8c\u6210
+
+======================================================================
+FAIL: test_empty_lookup_does_not_prove_timed_out_create_was_absent (test_release_audit_regressions.DelayedDriveCreate.test_empty_lookup_does_not_prove_timed_out_create_was_absent) (kind='database')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 313, in test_empty_lookup_does_not_prove_timed_out_create_was_absent
+    self.assertEqual(len(remote.accepted), 1,
+AssertionError: 3 != 1 : Pending POSTs commit later; duplicate files after restart=0
+
+======================================================================
+FAIL: test_empty_lookup_does_not_prove_timed_out_create_was_absent (test_release_audit_regressions.DelayedDriveCreate.test_empty_lookup_does_not_prove_timed_out_create_was_absent) (kind='raw')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 313, in test_empty_lookup_does_not_prove_timed_out_create_was_absent
+    self.assertEqual(len(remote.accepted), 1,
+AssertionError: 3 != 1 : Pending POSTs commit later; duplicate files after restart=0
+
+======================================================================
+FAIL: test_checkpointed_generation_continues_through_real_transport (test_release_audit_regressions.GenerationAccounting.test_checkpointed_generation_continues_through_real_transport)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 171, in test_checkpointed_generation_continues_through_real_transport
+    self.assertEqual(job['done'], 1, job)
+AssertionError: 0 != 1 : {'id': 1, 'variant_id': 13, 'status': 'failed', 'total': 1, 'done': 0, 'failed': 1, 'calls': 2, 'tokens': 7, 'message': '\u8f93\u51fa\u8fbe\u5230\u4e0a\u9650\uff0c\u6b63\u6587\u672a\u5b8c\u6210\uff08\u9519\u8bef\u7f16\u53f7 67fb90444548\uff09', 'created_at': '2026-10-11T07:28:30+00:00', 'updated_at': '2026-10-11T07:28:31+00:00', 'request': '{"variant_id": 13, "premise_ids": [12], "samples": 1, "mode": "fill", "batch_id": null, "schedule_run_id": null}', 'schedule_run_id': None, 'cancelled': 0}
+
+======================================================================
+FAIL: test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) (action='retry')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 71, in test_secondary_admin_cannot_acknowledge_via_retry_or_resume
+    self.assertEqual(code, 403, body)
+AssertionError: 200 != 403 : {'id': 1, 'status': 'queued'}
+
+======================================================================
+FAIL: test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) (action='resume')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 71, in test_secondary_admin_cannot_acknowledge_via_retry_or_resume
+    self.assertEqual(code, 403, body)
+AssertionError: 200 != 403 : {'id': 2, 'status': 'queued'}
+
+======================================================================
+FAIL: test_failed_quick_setup_keeps_all_working_routes (test_release_audit_regressions.WireAndSetup.test_failed_quick_setup_keeps_all_working_routes)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tests\test_release_audit_regressions.py", line 248, in test_failed_quick_setup_keeps_all_working_routes
+    self.assertEqual(db.get_meta(c, 'model_routing'), before)
+AssertionError: '{"an[53 chars]n":"643145f59c664585b6851f083ca9bf1f","improve[37 chars]e3"}' != '{"an[53 chars]n":"6a6536247d954e1189279d0054edcee3","improve[37 chars]e3"}'
+- {"analysis":"6a6536247d954e1189279d0054edcee3","generation":"643145f59c664585b6851f083ca9bf1f","improvement":"6a6536247d954e1189279d0054edcee3"}
+?                                                                 -----------------------------
++ {"analysis":"6a6536247d954e1189279d0054edcee3","generation":"6a6536247d954e1189279d0054edcee3","improvement":"6a6536247d954e1189279d0054edcee3"}
+?                                                               ++++++ +++++++++++++++++++++++
+
+
+----------------------------------------------------------------------
+Ran 8 tests in 19.220s
+
+FAILED (failures=6, errors=2)
