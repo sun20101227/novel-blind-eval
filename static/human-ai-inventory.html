@@ -1,10 +1,73 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>人工 AI 自动库存</title><link rel="stylesheet" href="/static/app.css"><style>.inventory{max-width:62rem;margin:auto;padding:1.5rem}.inventory form{display:grid;gap:1rem}.inventory .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(13rem,1fr));gap:1rem}.inventory label{display:grid;gap:.35rem}.inventory #inventoryAccounts{display:flex;flex-wrap:wrap;gap:1rem}.inventory #inventoryAccounts label{display:flex;align-items:center}.inventory input[type=checkbox]{width:auto}.inventory pre{white-space:pre-wrap;overflow-wrap:anywhere}</style></head>
-<body><main class="inventory"><h1>人工 AI 库存计划</h1><p><a href="/long-context">返回长篇评测</a></p><p>每个计划独立配置模型、目标账号、时段、库存和预算。主管理员明确启用后，服务器无需浏览器也会为所选账号各准备一份。领取后按计划轮转补充；提炼与生成会产生模型费用。同一账号在全站只占一份库存，失败或未知结果须核验处理，不能通过新增计划绕过。</p>
-<p id="inventoryPermission">正在确认配置权限……</p><div class="fields"><label>选择计划<select id="inventoryPlan"></select></label><button type="button" id="inventoryNew" disabled>新增独立计划</button><button type="button" id="inventoryDiscard">放弃编辑并重新读取</button></div><p id="inventoryStatus" role="status" aria-live="polite">正在读取……</p><p id="inventoryService"></p><form id="inventoryForm"><fieldset id="inventoryFields" disabled><legend>配置当前计划</legend><label>计划名称<input name="name" maxlength="80" required></label>
-<label>计划状态<select name="enabled"><option value="no">停用</option><option value="yes">启用</option></select></label>
-<fieldset><legend>明确选择目标账号</legend><div id="inventoryAccounts"></div></fieldset>
-<div class="fields"><label>计划最多活动库存<input name="max_pending" type="number" min="1" max="12" required></label><label>两次补货最短间隔（秒）<input name="interval_seconds" type="number" min="1" max="86400" required></label><label>每日模型调用上限<input name="daily_calls" type="number" min="1" max="100" required></label><label>每日预留 token 上限<input name="daily_tokens" type="number" min="1000" max="500000" required></label><label>生成模型绑定<select name="profile_id"></select></label><label>运行时间<select name="window"><option value="all">全天</option><option value="scheduled">限定时段</option></select></label><label>开始时间<input name="start" type="time" value="09:00"></label><label>结束时间<input name="end" type="time" value="21:00"></label><label>UTC 时差（分钟）<input name="utc_offset" type="number" min="-720" max="840" value="480"></label><label>星期（0周一至6周日，逗号分隔）<input name="weekdays" value="0,1,2,3,4,5,6"></label></div>
-<label>提炼模型绑定<select name="extraction_profile_id"></select></label><p id="inventoryModelError" role="status"></p><p id="inventoryModels"></p><p>保存时分别冻结生成与提炼模型，只用于后续新任务。已有准备任务、已完成库存及未知结果保留原模型，不会因保存配置重新生成。仅启停不会重选模型。</p>
-<p>每计划最多 12 份占用库存，人工 AI 总活动容量 24 份；计划预算还受人工 AI 总预算及全站资源限制。禁用或移除目标会停止后续发送，已发请求无法撤回。取消准备后暂停该账号自动补货；重新保存目标集合表示管理员重新启用这些账号。归档保留账本与历史任务。</p></fieldset><div><button class="solid" id="inventorySave" disabled>保存计划</button> <button type="button" id="inventoryToggle" disabled>启停计划</button> <button type="button" id="inventoryArchive" disabled>归档计划</button> <button type="button" id="inventoryRefresh">刷新状态（保留未保存编辑）</button></div></form>
-<h2>已确认库存与预算</h2><pre id="inventorySummary"></pre><h2>账号库存归属与等待原因</h2><div id="inventoryConflicts"></div><h2>当前计划最近 50 份准备任务</h2><div id="inventoryTasks" aria-live="polite"></div></main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/human-ai-inventory.js"></script></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>人工 AI 自动库存</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/studio.css">
+  <style>
+    .inventory{max-width:62rem;margin:auto;padding:1.5rem;overflow-wrap:anywhere}
+    .inventory form,.inventory #inventoryFields{display:grid;gap:1rem;min-width:0}
+    .inventory .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+    .inventory label{display:grid;gap:.35rem;min-width:0}
+    .inventory #inventoryFields{border:1px solid var(--rule);border-radius:12px;padding:1.2rem;background:var(--sheet)}
+    .inventory button{max-width:100%;white-space:normal}
+    .inventory select,.inventory input{min-width:0;width:100%}
+    .inventory small{color:var(--muted)}
+    .inventory pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+    .inventory #inventoryTasks article{padding:1rem 0;border-top:1px solid var(--rule)}
+    .inventory #inventoryTasks article>div{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+    .inventory #inventoryService{white-space:pre-wrap}
+    .inventory-stock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
+    .inventory-stock>div{padding:1rem;border:1px solid var(--rule);border-radius:12px;min-width:0}
+    .inventory-stock dd{font-size:1.7rem;font-variant-numeric:tabular-nums;margin:.35rem 0 0}
+    @media(max-width:700px){.inventory{padding:1rem}.inventory .fields{grid-template-columns:1fr}.inventory-stock{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  </style>
+</head>
+<body><main class="inventory">
+  <h1>人工 AI 库存计划</h1>
+  <p><a href="/long-context">返回长篇评测</a></p>
+  <p>每个计划独立配置模型、全站公共库存目标、生成并发上限、时段和预算。启用后由服务器持续检查并补充公共内容，提炼与生成会产生模型费用。同一份内容可供不同读者独立评价；账号只用于阅读和投票去重，领取不会消耗全站库存。</p>
+  <p id="inventoryPermission">正在确认配置权限……</p>
+  <div class="fields">
+    <label>选择计划<select id="inventoryPlan"></select></label>
+    <div class="studio-actions"><button type="button" class="ghost" id="inventoryNew" disabled>新增独立计划</button><button type="button" class="ghost" id="inventoryDiscard">放弃编辑并重新读取</button></div>
+  </div>
+  <p id="inventoryStatus" role="status" aria-live="polite">正在读取……</p>
+  <p id="inventoryService"></p>
+  <h2>全站公共库存</h2>
+  <div id="inventoryPublic">正在核对公共库存……</div>
+  <p id="inventoryLegacy"></p>
+  <form id="inventoryForm">
+    <fieldset id="inventoryFields" disabled>
+      <legend>配置当前计划</legend>
+      <div class="fields">
+        <label>计划名称<input name="name" maxlength="80" required></label>
+        <label>计划状态<select name="enabled"><option value="no">停用</option><option value="yes">启用</option></select></label>
+        <label>全站公共库存目标（份）<input name="target_inventory" type="number" min="1" max="1000" required><small>按全站成品及在途预留补缺；不同计划的目标不会简单相加。</small></label>
+        <label>本计划生成并发上限（份）<input name="max_pending" type="number" min="1" max="12" required><small>限制同时准备的任务数，与公共内容目标分开配置。</small></label>
+        <label>两次补货最短间隔（秒）<input name="interval_seconds" type="number" min="1" max="86400" required></label>
+        <label>每日模型调用上限<input name="daily_calls" type="number" min="1" max="100" required></label>
+        <label>每日预留 token 上限<input name="daily_tokens" type="number" min="1000" max="500000" required></label>
+        <label>生成模型绑定<select name="profile_id"></select></label>
+        <label>提炼模型绑定<select name="extraction_profile_id"></select></label>
+        <label>运行时间<select name="window"><option value="all">全天</option><option value="scheduled">限定时段</option></select></label>
+        <label>开始时间<input name="start" type="time" value="09:00"></label>
+        <label>结束时间<input name="end" type="time" value="21:00"></label>
+        <label>UTC 时差（分钟）<input name="utc_offset" type="number" min="-720" max="840" value="480"></label>
+        <label>星期（0周一至6周日，逗号分隔）<input name="weekdays" value="0,1,2,3,4,5,6"></label>
+      </div>
+      <p>时段按所选 UTC 时差执行；北京时间为 UTC+8（480 分钟）。窗口结束后不再发送新请求，已发送请求可完成保存。</p>
+      <p id="inventoryModelError" role="status"></p><p id="inventoryModels"></p>
+      <p>保存时分别冻结生成与提炼模型，只用于后续新任务。已有准备任务、已完成库存及未知结果保留原模型，不会因保存配置重新生成。仅启停不会重选模型。</p>
+      <p id="inventoryLimits"></p>
+      <p>失败和结果未知不计入健康库存。未知请求保留计费账本，需明确核验后处理，不会自动重发。停用或归档会停止后续发送，已发请求无法撤回；归档保留账本与历史任务。</p>
+    </fieldset>
+    <div class="studio-actions"><button class="solid" id="inventorySave" disabled>保存计划</button><button type="button" class="ghost" id="inventoryToggle" disabled>启停计划</button><button type="button" class="ghost" id="inventoryArchive" disabled>归档计划</button><button type="button" class="ghost" id="inventoryRefresh">刷新状态（保留未保存编辑）</button></div>
+  </form>
+  <h2>本计划库存与预算</h2><pre id="inventorySummary"></pre>
+  <h2>待核验任务与等待原因</h2><div id="inventoryConflicts"></div>
+  <h2>当前计划最近 50 份准备任务</h2><div id="inventoryTasks" aria-live="polite"></div>
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/human-ai-inventory.js"></script></body>
+</html>
