@@ -1,0 +1,10 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>桌面授权 · novel-blind-eval</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<main class="wrap narrow"><p class="eyebrow">YOUR SPACE</p><h1>桌面客户端授权</h1><p class="lead" id="desktopIdentity">正在核验网站登录状态…</p>
+<section class="card"><h2>连接写作工作台</h2><p>只允许读取你有权查看的正式发布提示词。不会授权管理账号、读取私有稿件或调用模型。</p>
+<p class="note warn">只输入你刚刚在自己的工作台中发起连接后看到的授权码。不要替他人授权。退出本次网站登录、改密或撤销会话后，桌面端需要重新授权。</p>
+<form id="desktopApprove" hidden><label class="f"><span>桌面显示的授权码</span><input id="desktopCode" autocomplete="off" spellcheck="false" maxlength="9" pattern="[A-Z2-9]{4}-[A-Z2-9]{4}" placeholder="XXXX-XXXX" required></label>
+<label class="f"><span><input type="checkbox" id="desktopConsent" required> 我确认这是自己的工作台，并同意只读授权（最多30天）</span></label>
+<div class="actions"><button class="solid" id="desktopAllow">确认授权</button><button class="ghost" type="button" id="desktopDeny">拒绝</button></div></form>
+<p id="desktopStatus" role="status" aria-live="polite"></p><a class="ghost" href="/login?next=/desktop-connect">登录网站账号</a> <a class="ghost" href="/account">返回账户</a></section>
+<section class="card"><div class="section-heading"><h2>我的桌面授权</h2><button class="ghost" id="desktopRefresh" type="button">刷新</button></div><div id="desktopGrants"></div></section>
+</main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/desktop-connect.js"></script></body></html>

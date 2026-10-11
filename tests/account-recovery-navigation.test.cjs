@@ -70,7 +70,7 @@ function settings(respond, {session, token = '', refreshSession} = {}) {
     location:{hash:'',reload(){},assign(){}},window:{},
     document:{createElement:()=>node('generated'),querySelectorAll:()=>[],addEventListener:(name,fn)=>handlers[name]=fn},
     api:async (url,opts)=>{calls.push({url,opts});return respond(url,opts);},
-    MailSettingsEditor:class{},ModelServicesEditor:class{},AdminKeyEditor:class {clear(){}},ModelGovernanceEditor:class{},
+    MailSettingsEditor:class{},ModelServicesEditor:class{},SetupAssistant:class{},AdminKeyEditor:class {clear(){}},ModelGovernanceEditor:class{},
     App:{mount:fn=>fn(context),motion:{enter(){}}},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/settings.js'),'utf8'),context);

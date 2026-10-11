@@ -88,9 +88,20 @@ class FakeDrive:
 class CloudTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.remote = Remote()
         self.store = cloud.Store()
+        store = self.store
+        def close_connection(name):
+            connection = getattr(store, name)
+            if connection is not None:
+                try:
+                    connection.close()
+                finally:
+                    setattr(store, name, None)
+        self.addCleanup(close_connection, 'memory')
+        self.addCleanup(close_connection, 'read_memory')
         self.patches = [patch.dict(config.__dict__, STORAGE_BACKEND="drive", ADMIN_TOKEN="test-token", PUBLIC_URL="http://localhost:8000",
                                     DATA_DIR=self.root / "never-created", DB_PATH=self.root / "never-created" / "database.db", PRIVATE=False),
                         patch.object(cloud, "store", self.store), patch.object(credentials, "path", return_value=self.root / "secrets" / "credentials.json"),
@@ -100,15 +111,12 @@ class CloudTest(unittest.TestCase):
                         patch.object(updater, "directory", return_value=self.root / "code-updates")]
         for p in self.patches:
             p.start()
+            self.addCleanup(p.stop)
 
     def tearDown(self):
-        if self.store.read_memory:
-            self.store.read_memory.close()
-        if self.store.memory:
-            self.store.memory.close()
-        for p in reversed(self.patches):
-            p.stop()
-        self.temp.cleanup()
+        # Older composed fixtures call tearDown directly; drain the same stack
+        # once so unittest's subsequent doCleanups cannot close resources twice.
+        self.doCleanups()
 
     def attach(self):
         self.store.attach(FakeDrive(self.remote))

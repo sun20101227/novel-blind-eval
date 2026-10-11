@@ -10,7 +10,7 @@ window.AdminKeyEditor ||= class {
     if(this.signal.aborted)return;
     this.exists=data.exists;
     this.root.innerHTML=`<div class="section-heading"><div><h2>管理员 API 密钥</h2><p class="section-caption">让脚本和管理工具安全连接你的站点。</p></div><span class="mini-badge">${data.exists?'已启用':'未启用'}</span></div>
-      <p>此密钥可调用全部管理接口，包括模型、生成任务、云盘和更新。它独立于登录密码与自动上传令牌。</p>
+      <p>此密钥权限等同主管理员，可调用全部管理接口，包括账户、模型与全站预算、生成任务、云盘和更新。它独立于登录密码与自动上传令牌，请像主管理员密码一样保管。</p>
       <p class="meta">${data.exists?`${esc(data.masked_key)} · 创建于 ${esc(new Date(data.created_at).toLocaleString())}`:'尚未生成密钥。生成后只显示一次完整内容。'}</p>
       <p class="meta">调用时使用请求头 <code>X-API-Key: &lt;管理员 API 密钥&gt;</code>，接口地址以 <code>/api/admin/</code> 开头。</p>
       <div class="actions"><button class="solid" data-key-generate>${data.exists?'重置密钥':'生成密钥'}</button><button class="ghost danger" data-key-revoke ${data.exists?'':'disabled'}>撤销密钥</button></div>

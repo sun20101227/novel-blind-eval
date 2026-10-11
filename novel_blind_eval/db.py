@@ -335,6 +335,8 @@ MIGRATIONS = [
     ("model_profiles", "test_elapsed", "REAL"),
     ("model_groups", "endpoint_revision", "INTEGER NOT NULL DEFAULT 1"),
     ("model_groups", "deleted_at", "TEXT NOT NULL DEFAULT ''"),
+    ("model_groups", "manual_models", "TEXT NOT NULL DEFAULT '[]'"),
+    ("site_model_calls", "task_key", "TEXT NOT NULL DEFAULT ''"),
     ("model_profiles", "deleted_at", "TEXT NOT NULL DEFAULT ''"),
     ("variants", "strategy_id", "TEXT"),
     ("variants", "strategy_version_id", "TEXT"),

@@ -6,9 +6,10 @@ const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
 const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal);
 const governanceEditor = new ModelGovernanceEditor($('#modelGovernance'), api, on, signal);
+const setupAssistant = new SetupAssistant($('#setupAssistant'), adminApi, on, signal, ()=>modelEditor.load(false));
 const panelLoads=new Map();
 function loadPanel(name,force=false){
-  const loaders={model:async()=>{await modelEditor.load(false);await governanceEditor.load();},mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
+  const loaders={model:async()=>{await Promise.all([setupAssistant.load(),modelEditor.load(false)]);await governanceEditor.load();},mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
   if(!loaders[name])return Promise.resolve();
   if(force)panelLoads.delete(name);
   if(!panelLoads.has(name)){const task=loaders[name]().catch(e=>{panelLoads.delete(name);throw e;});panelLoads.set(name,task);}
@@ -174,11 +175,30 @@ function renderStorage(s){
   $('#cancelStorageRecovery').hidden=!r||!['waiting','probing'].includes(r.state);
 }
 
+const mib=n=>((n||0)/1024/1024).toFixed(1)+' MiB';
+function renderHealth(h){
+  const box=$('#healthSummary');
+  if(!h){box.hidden=true;return;}
+  const s=h.storage||{}, cap=s.capacity, w=s.commits, b=h.business, e=h.errors||{count:0,latest:[]};
+  const lines=[];
+  if(cap)lines.push(`主库容量：${mib(cap.bytes)} / ${mib(cap.limit_bytes)}（${Math.round(cap.ratio*100)}%）${cap.level==='danger'?' · 接近上限，每次保存都要整库上传，请尽快清理或归档':cap.level==='warning'?' · 已过半，请留意增长':''}`);
+  if(w)lines.push(w.count?`云盘保存耗时：中位 ${w.p50_ms} ms · 95% ${w.p95_ms} ms · 最慢 ${w.max_ms} ms（最近 ${w.count} 次）${w.failures?` · 未确认 ${w.failures} 次`:''}`:`云盘保存耗时：本次启动后尚无保存${w.failures?` · 未确认 ${w.failures} 次`:''}`);
+  if(b){
+    lines.push(`运行中的生成任务：${b.running_jobs} · 后台任务：${s.active_tasks||0}`);
+    const g=b.budget;lines.push(`今日模型预算（${g.day} UTC）：调用 ${g.used.calls} / ${g.daily_calls} · 令牌 ${g.used.tokens} / ${g.daily_tokens}${g.paused?' · 已暂停':''}`);
+  }else if(h.business_error)lines.push('任务与预算：'+h.business_error);
+  lines.push(e.count?`最近一小时错误：${e.count} 次`+e.latest.map(x=>`\n  ${x.timestamp?new Date(x.timestamp).toLocaleString():''} ${x.operation||''} · 编号 ${x.error_id||'-'}${x.summary?' · '+x.summary:''}`).join(''):'最近一小时错误：无');
+  $('#healthStatus').textContent=lines.join('\n');
+  box.dataset.level=cap?.level||'ok';
+  box.hidden=false;
+}
+
 async function load(){
   current = await adminApi("/api/admin/system");
   $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;$('#settingsRecovery').hidden=true;
   const s=current.storage;
   renderStorage(s);
+  renderHealth(current.health);
   $(".connection-details").open=!s.ready;
   document.querySelectorAll("[data-section]").forEach(el=>{el.disabled=!['storage','security'].includes(el.dataset.section) && (!(s.ready || (el.dataset.section==="files" && s.recovery_available)));});
   showSection(location.hash.slice(1) || $('[data-section][aria-current]')?.dataset.section || 'storage');
@@ -221,7 +241,7 @@ async function listFiles(){
 
 document.addEventListener("click",async e=>{
   const b=e.target.closest("button");if(!b||b.disabled)return;
-  if(b.closest('[data-mail-editor], #modelServices, #adminKeySettings'))return;
+  if(b.closest('[data-mail-editor], #modelServices, #setupAssistant, #adminKeySettings'))return;
   if(b.closest('[data-panel="downloads"]')&&!b.dataset.section){await downloadClick(b);return;}
   if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;

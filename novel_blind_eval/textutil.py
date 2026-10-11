@@ -10,8 +10,14 @@ def nchars(t):
     return len(re.sub(r"\s", "", t or ""))
 
 
-def clean(text):
+def strip_reasoning(text):
+    """去掉推理模型的思考过程；被篇幅上限截断、没写完的 <think> 也去掉。"""
     text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    return re.sub(r"<think>.*\Z", "", text, flags=re.S)
+
+
+def clean(text):
+    text = strip_reasoning(text)
     out = []
     for l in text.replace("\r\n", "\n").split("\n"):
         l = l.strip()

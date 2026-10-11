@@ -52,11 +52,12 @@ class Windows(unittest.TestCase):
 class Supply(unittest.TestCase):
     setUpCloud = test_cloud.CloudTest.setUp
     tearDownCloud = test_cloud.CloudTest.tearDown
+    tearDown = test_cloud.CloudTest.tearDown
     attach = test_cloud.CloudTest.attach
 
     def setUp(self):
-        self.setUpCloud(); self.attach()
-        self.discovery=patch.object(models,'start_discovery'); self.discovery.start()
+        self.setUpCloud(); self.addCleanup(control.context); self.attach()
+        self.discovery=patch.object(models,'start_discovery'); self.discovery.start(); self.addCleanup(self.discovery.stop)
         self.group=models.save_group(dict(name='synthetic',api_key='fake-test'))['id']
         with patch.object(transport,'discover',return_value=['synthetic']):models.discover(self.group)
         with db.connect() as c:
@@ -65,11 +66,8 @@ class Supply(unittest.TestCase):
             self.snap=models.select_snapshot(c,profile['id'])
             self.vid=c.execute("INSERT INTO variants(kind,name,status,pre_steps,post_steps,model_snapshot) VALUES('prompt','test','approved','[\"prepare\"]','[\"revise {draft}\"]',?)",(models.encode(self.snap),)).lastrowid
             self.pid=c.execute("INSERT INTO premises(text) VALUES('new story')").lastrowid
-        self.length=patch.object(config,'CHAPTER_CHARS',100);self.length.start()
-        self.concurrency=patch.object(config,'LLM_CONCURRENCY',1);self.concurrency.start()
-
-    def tearDown(self):
-        control.context();self.concurrency.stop();self.length.stop();self.discovery.stop();self.tearDownCloud()
+        self.length=patch.object(config,'CHAPTER_CHARS',100);self.length.start();self.addCleanup(self.length.stop)
+        self.concurrency=patch.object(config,'LLM_CONCURRENCY',1);self.concurrency.start();self.addCleanup(self.concurrency.stop)
 
     def wait(self,jid):
         end=time.monotonic()+6
@@ -301,9 +299,13 @@ class Supply(unittest.TestCase):
                     before = [tuple(r) for r in c.execute('SELECT * FROM site_model_calls')]
                     used = governance.totals(c, db.now()[:10])
                     unknown = c.execute("SELECT id FROM site_model_calls WHERE status='uncertain'").fetchone()[0]
-                # Local confirmation must not clear the independent global gate.
+                # 2.6.12 起：明确确认重试会一并确认全站账本里属于这个任务的未知结果，任务能继续
                 resumed = control.retry(jid)
-                self.assertEqual(self.wait(resumed)['done'], 0)
+                self.assertEqual(self.wait(resumed)['done'], 1)
+                with db.read() as c:
+                    row = c.execute('SELECT status,acknowledged_by FROM site_model_calls WHERE id=?', (unknown,)).fetchone()
+                    self.assertEqual(tuple(row), ('acknowledged', 'job-retry'))
+                return
                 calls.assert_not_called()
                 self.attach()
                 with db.read() as c:

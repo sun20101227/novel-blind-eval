@@ -4,11 +4,12 @@
 
 ## 当前版本
 
-- 数字最大远端标签及当前 Latest：[`server-v2.6.10`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.10)，发布提交 `96496ccee034248cb596b03a80191136398be3a2`。
-- [正式 Linux 发布流水线 38058740468](https://github.com/sun20101227/novel-blind-eval/actions/runs/38058740468) 全部成功：Python 772/772（无跳过），Node 145/145，归档、无 Google 凭据启动及权限校验通过。安装包和 SHA256SUMS 已发布。
-- 本版包含云盘故障首页/设置恢复、独立账号管理、一次性密码重置与主管理员权限保护。独立浏览器 40/40 + 10/10、演进门禁通过。真实 SMTP 送达与生产升级未执行。
-- 本地首轮 770 项曾有 2 项旧 HTTP 契约断言失败、1 项 Windows 跳过；修订仅测试并新增覆盖，最终标签 Linux 全量 772/772 通过，应用鉴权未因旧断言改变。
-- 历史误编号 `server-v2.5.003` 不参与下一版本计算；已有标签不移动、不删除。
+- 数字最大远端标签及当前 Latest：[`server-v2.6.11`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.11)，发布提交 `7acf0b1e09b599a519a925f06468e9b844fc87d5`。
+- [Linux预发布38068009007](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068009007)及[正式发布38068694911](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068694911)均成功：Python802/802、Node145/145、归档与无Google凭据启动通过。
+- 服务端只读桌面授权/提示词同步、Windows客户端便携包、完整对应源码、校验文件和客户端验收说明已发布。客户端应用05b533a、对应源码/打包75e01de；原目录322、提示词12、原页面组件样式47哈希不变。
+- Windows客户端真实EXE可见窗口与包内Chromium153云端页检查通过；原生WebView2内的云端页未直接观察。需要系统WebView2，EXE未签名。未执行生产服务器升级或替换现有软件。
+- 首轮Linux793项有2项测试政策依赖失败，已明确持久策略并补正反例；本机Windows全量原生异常退出未算通过。测试初始化清理修补不改变应用鉴权，最终以Linux802/802通过为准。
+- 历史误编号server-v2.5.003不参与版本计算；所有已有标签保持不变。
 
 ## 待合并（功能对话完成后在下面追加一行）
 
@@ -132,6 +133,14 @@
 
 | codex/account-management-complete | 基于50fe0ec仅修早拒绝测试：真实业务PUT /api/admin/variants/2严格401/API密钥头重复；账户/accounts/2与/users/2分别严格403/此操作仅允许账户登录会话；不改应用dispatch或任何应用代码 | test_http_rejection_body 6/6（3.596秒）：三个端点各10次延迟小body、缺失1GiB body小于1秒、Connection close与worker释放，body/read_body/change/legacy admin/identity均零调用；本地与Drive账户凭据/CSRF回归2/2（7.875秒）。应用与50fe0ec无差异；未重跑全仓，未改版本/标签/Release/main | Codex |
 
+| codex/desktop-prompt-sync | 复用网站账号的设备码+PKCE S256浏览器明确授权；独立prompts:read限时令牌绑定批准会话，可撤销且改密/禁用/重置失效；仅active正式公开发布提示词的有界revision/replace快照与原始UTF8 SHA256；授权页复用现有网站样式，fanqie原项目零修改。契约DESKTOP_PROMPT_SYNC.md已与客户端负责人对齐 | 新增本地/Drive真实HTTP21/21（84.044秒），原登录/页面/早拒绝19/19（51.493秒），原前端13/13；真实浏览器登录→填码明确授权→兑换→授权列表→撤销通过，控制台0错误；跨项目真实HttpClient联调待固定提交后补证据。仅临时身份/合成提示词，无生产/模型调用；未改版本/标签/Release/main | Codex |
+
+| codex/desktop-prompt-sync | 固定应用a9d1f11986db67cab0d3d8f4b4c6770548bfd4f1后跨项目真实HttpClient联调完成；本次追加只含文档与原始脱敏报告，服务器代码保持不变 | 客户端实际调用临时Python服务器19/19：网站登录/CSRF/PKCE/me/首快照/unchanged/替换/回滚/停用/管理越权拒绝/退出隐藏缓存/撤销401；报告docs/evidence/client-prompt-contract-a9d1f11.json（客户端原始文件SHA256 07B8489F7D3825B1A0E65BA4D8716ECB191014348A7F1585C11AA6092DE7E5D6）。最终Drive故障和旧个人key兼容3/3；非全仓、无生产或版本/main/标签/Release操作 | Codex |
+
+| codex/desktop-prompt-sync | 最终收尾仅追加890c1abe的跨项目复验报告；服务器应用/测试/fixture保持a9d1f11不变。契约与限制见DESKTOP_PROMPT_SYNC.md，客户端最终本地SHA由其负责人另交 | 真实HttpClient→临时Python服务器再次19/19，docs/evidence/client-prompt-contract-890c1abe.json；客户端报告云模块37/37、UI23/23及原文件哈希不变。服务器关键安全专项21/21、原回归19/19+3/3、前端13/13保持原证据；未新增运行全仓或实机打包，未改版本/main/标签/Release | Codex |
+| claude/program-reading-745317 | 任务确认重试同步确认全站账本（长篇/人工AI/生成/自动导入卡死修复）；模型快速配置、手动模型ID、就绪检查；云盘写入核对重试；管理员API密钥等同主管理员；截断正文续写；拆分admin路由；系统健康；文档索引。用户在本对话明确要求发布 2.6.12 | 本机 Node 150/150；拆分前后 Python 802 项结果一致（3 项 Windows 控制台编码失败，UTF-8 下通过）；新增与改动相关测试全部通过；全量以标签触发的 Linux CI 为准 | Claude |
+| claude/program-reading-745317 | server-v2.6.12 标签 Linux 校验失败（4 项测试断言旧的账本确认与管理员密钥规则），未发 Release，标签保留；更新测试为新规则后以 2.6.13 发布 | 失败的 4 项本机通过；以 server-v2.6.13 标签的 Linux CI 为准 | Claude |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
@@ -147,6 +156,7 @@
 
 | 版本 | 提交 | 包含分支 | 日期 |
 |------|------|----------|------|
+| 2.6.11 | 7acf0b1 | codex/desktop-prompt-sync（b60e4fe）、只验证CI及测试异常清理/邮箱策略隔离。正式Linux802/802、Node145/145、归档启动通过，流水线38068694911。配套Fanqie便携与完整源码75e01de已上传；服务器SHA256 f906da875534f92bc87f93cffae1e5c5434e2b4ff38746c98d408dbf9de747e0，客户端1e9715706b2d67e4c36381dfef29bf5b058ad91b7265aaac64bd322253e2d498，源码ade19f6b493f5800ed1207572f6ef8e958560d0de4d1f53c9352908a4e9ef6a6。未部署生产或覆盖现有客户端。 | 2026-10-11 |
 | 2.6.10 | 96496cc | 云盘故障访问 c95dad4、前端恢复 efbcd4a、账户管理 3a4238b 与页面修复 ade2da4、布局 9442626、独立验收 2760d15、HTTP测试契约89ac0cf。Linux流水线38058740468成功：Python772/772、Node145/145、归档及无凭据启动通过；独立浏览器40/40+10/10。安装包SHA256 a97c03fee8acec443d09815e903aed57a738c02df81047c9897e89f4b5ac2722。Release及两个附件已发布，未执行生产升级。 | 2026-10-10 |
 | 2.6.9 | 70a4e4a | 总控合并资源治理/Drive恢复（bcdbfbb及71fde45）、自进化真人闭环（8ea834a及2764c79）、擂台/人工AI多计划（7457c08）、工作台统计（1b8bdd3）和自动供稿阻塞修复（8b8ba2e）。Linux流水线37597169203成功：Python718/718、Node122/122、归档与无凭据启动校验通过；总控固定ab071e2隔离浏览器验收与3次合成调用审计见HUMAN_AI_BROWSER_ACCEPTANCE_AB071E2.md。Release安装包SHA256：604419a653382aa1dd9a12b1c0b5ac55153c05863360a789458a4103a8c4dbba。未执行生产升级，下载扩展另批。 | 2026-10-07 |
 | 2.6.8 | 92c88d0 | codex/human-ai-ready-pool、codex/named-automatic-tasks、codex/automatic-task-ui、codex/automatic-tasks-acceptance，另合入 f15e063 测试夹具：长篇自动题材与多任务管理、人工 AI 后台预热、暂停发送边界。Linux 流水线 37575800545 成功，Python 602、Node 90 全通过，归档与无凭据启动校验通过，Release 与两个附件已发布；安装包 SHA256：58d2f68fd3617f5e3470b7a62b1624c9ca86bd002e53a735c3b940aab4f4d394。Windows 首轮连接/时限失败，同候选复跑 601 通过、1 跳过；未执行生产升级。 | 2026-10-07 |

@@ -125,6 +125,8 @@ class AuthRecoveryDrill(unittest.TestCase):
                 result = self.client().call('POST', '/api/auth/register', {
                     'username': 'bypass', 'email': 'bypass@example.test', 'password': 'drill-password'}, headers)
                 self.assertIn(result[0], (401, 403), result)
+                if headers.get('X-API-Key') == key:
+                    continue    # 管理员 API 密钥本身就有主管理员权限，见 test_admin_account_security
                 # A cookie with a different explicit API credential cannot inherit role authority.
                 actor = self.client() if 'Authorization' in headers else primary
                 result = actor.call('PUT', f'/api/admin/users/{self.uid}', {'role': 'admin'}, headers)

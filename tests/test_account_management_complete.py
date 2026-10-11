@@ -138,9 +138,11 @@ class ManagementChecks:
         body = dict(action='reset_password', delivery='manual', revision=self.target()['revision'], confirm=True)
         for headers in ({'X-CSRF-Token': ''}, {'Origin': 'https://other.example.test'},
                         {'Origin': self.base.replace('http:', 'ftp:')},
-                        {'X-API-Key': 'invalid'}, {'X-Admin-Token': config.ADMIN_TOKEN},
+                        {'X-Admin-Token': config.ADMIN_TOKEN},
                         {'Authorization': 'Bearer synthetic'}):
             self.assertEqual(self.primary.call('PUT', self.path, body, headers)[0], 403)
+        # An invalid administrator API key is rejected outright, never falling back to the cookie.
+        self.assertEqual(self.primary.call('PUT', self.path, body, {'X-API-Key': 'invalid'})[0], 401)
         for column in ('must_change_password', 'disabled'):
             with self.identity() as c:
                 c.execute('UPDATE users SET ' + column + '=1 WHERE id=?', (self.operator_id,))
@@ -257,7 +259,7 @@ class ManagementChecks:
 
 class LocalManagement(ManagementChecks, unittest.TestCase):
     def setUp(self):
-        self.fx = test_auth.AccountTest(); self.fx.setUp(); self.addCleanup(self.fx.doCleanups)
+        self.fx = test_auth.AccountTest(); self.addCleanup(self.fx.doCleanups); self.fx.setUp()
         self.base = self.fx.base
         location = patch('novel_blind_eval.credentials.path', return_value=config.DB_PATH.with_name('credentials.json'))
         location.start(); self.addCleanup(location.stop)
@@ -289,11 +291,12 @@ class CloudManagement(ManagementChecks, unittest.TestCase):
     cloud_mode = True
 
     def setUp(self):
-        self.fx = test_cloud.CloudTest(); self.fx.setUp(); self.addCleanup(self.fx.tearDown)
+        self.fx = test_cloud.CloudTest(); self.addCleanup(self.fx.doCleanups); self.fx.setUp()
         self.fx.attach()
         self.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        self.addCleanup(self.http.server_close)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
-        self.addCleanup(self.http.server_close); self.addCleanup(self.http.shutdown)
+        self.addCleanup(self.http.shutdown)
         self.base = f'http://127.0.0.1:{self.http.server_port}'
         self.prepare()
 

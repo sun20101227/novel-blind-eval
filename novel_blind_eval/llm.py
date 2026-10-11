@@ -310,6 +310,38 @@ def spec(p):
 
 
 SHORT_RATIO = 0.7     # 写不到目标字数的 70% 算写短了
+LENGTH_STOPS = {"length", "max_tokens", "MAX_TOKENS"}     # 各家接口表示“到篇幅上限停下”的写法
+CONTINUE = ("接着上面的正文，从最后一句继续往下写。不要重复已经写过的内容，不要总结，不要加标题或任何说明，"
+            "直到写完这一章。还需要大约 {left} 字。")
+
+
+def _continuation(raw):
+    """续写部分的清理：开头本来就可能是半句话，不能像整篇那样把短的第一行当标题删掉。"""
+    lines = [l.strip() for l in textutil.strip_reasoning(raw).replace("\r\n", "\n").split("\n") if l.strip()]
+    while lines and textutil.PREAMBLE.search(lines[0]):
+        lines.pop(0)
+    while lines and textutil.POSTAMBLE.search(lines[-1]):
+        lines.pop()
+    return textutil.normalize("\n\n".join(lines))
+
+
+def write_to_length(messages, n, max_tokens, *, continuations=2, **opts):
+    """写一篇正文。模型因为篇幅上限停下、又明显写短时，让它接着最后一句往下写，而不是整篇重写：
+    重写还是同样的上限，多半又在同样的地方被截断，费用却翻倍。"""
+    text = textutil.clean(chat(messages, max_tokens=max_tokens, **opts))
+    for _ in range(continuations):
+        finish = (getattr(_usage, "last_result", None) or {}).get("finish_reason")
+        if not text or finish not in LENGTH_STOPS or textutil.nchars(text) >= n * SHORT_RATIO:
+            break
+        left = n - textutil.nchars(text)
+        more = _continuation(chat(messages + [{"role": "assistant", "content": text},
+                                              {"role": "user", "content": CONTINUE.format(left=left)}],
+                                  max_tokens=max_tokens, **opts))
+        if not more:
+            break
+        # 截断处常常在半句话中间：接着写的开头直接接上，不另起一段
+        text += ("\n\n" if text.endswith(tuple(textutil.END_PUNCT)) else "") + more
+    return text
 
 
 def generate(variant, premise):
@@ -334,7 +366,7 @@ def generate(variant, premise):
     msgs.append({"role": "user", "content": _fill(variant.get("final_prefix") or "", **ph) + task_message(premise)})
     best = ""
     for attempt in range(3):
-        full = textutil.clean(chat(msgs, max_tokens=mt, **opts))
+        full = write_to_length(msgs, n, mt, **opts)
         if textutil.nchars(full) > textutil.nchars(best):
             best = full
         if textutil.nchars(best) >= config.EXCERPT_CHARS * 1.05 and (
@@ -711,8 +743,8 @@ def generate_human_ai(text, ep=None):
     mt = min(8000, int(n * 1.5) + 500)
     best = ""
     for attempt in range(2):
-        full = textutil.clean(chat([{"role": "user", "content": request}],
-                                   temperature=config.LLM_TEMPERATURE, max_tokens=mt, ep=ep))
+        full = write_to_length([{"role": "user", "content": request}], n, mt,
+                               temperature=config.LLM_TEMPERATURE, ep=ep)
         if textutil.nchars(full) > textutil.nchars(best):
             best = full
         if textutil.nchars(best) >= n * SHORT_RATIO:

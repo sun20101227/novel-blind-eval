@@ -77,8 +77,17 @@ def dispatch(handler, method):
             handler.static(pages[path])
             return True
         # Explicit credentials cannot fall back to a privileged browser cookie.
-        for name in ('X-API-Key', 'X-Admin-Token', 'Authorization'):
-            management.require(handler.headers.get_all(name) is None, '此操作仅允许账户登录会话', 403)
+        # The administrator API key is the one exception: it acts as the
+        # primary administrator, never as whoever's cookie came along.
+        credential = None
+        keys = handler.headers.get_all('X-API-Key')
+        if keys is not None and not reset and path not in pages:
+            from . import admin_keys
+            management.require(len(keys) == 1 and admin_keys.authorized(keys[0]), '管理员 API 密钥无效', 401)
+            credential = management.API_KEY
+        for name in ('X-Admin-Token', 'Authorization') + (() if credential else ('X-API-Key',)):
+            management.require(handler.headers.get_all(name) is None, '此操作仅允许账户登录会话或管理员 API 密钥', 403)
+        token = credential or handler.read_session_token()
         if path in pages:
             management.require(method == 'GET', '没有这个接口', 404)
             # Page navigation follows the same boundary as the other protected
@@ -100,7 +109,7 @@ def dispatch(handler, method):
         else:
             management.require(method == 'GET' or (method == 'PUT' and tail and tail != 'audit'), '没有这个接口', 404)
             with identity() as c:
-                handler._user = management.actor(c, handler.read_session_token())
+                handler._user = management.actor(c, token)
         handler.validate_write(method, path)
         if method != 'GET':
             origin = handler.headers.get('Origin')
@@ -118,18 +127,18 @@ def dispatch(handler, method):
             elif method == 'PUT':
                 if handler.body().get('action') == 'reset_password':
                     reset_link('configuration-check')
-                result = management.change(c, handler.read_session_token(),
+                result = management.change(c, token,
                                            handler.headers.get('X-CSRF-Token', ''), int(tail), handler.body())
             else:
                 # A consistent read snapshot for count, rows and revisions.
                 c.execute('BEGIN')
                 if tail == 'audit':
-                    result = management.audit_list(c, handler.read_session_token(), query)
+                    result = management.audit_list(c, token, query)
                 elif tail:
                     management.require(not query, '详情接口不接受查询参数')
-                    result = management.detail(c, handler.read_session_token(), int(tail))
+                    result = management.detail(c, token, int(tail))
                 else:
-                    result = management.list_users(c, handler.read_session_token(), query)
+                    result = management.list_users(c, token, query)
         # Network I/O is outside identity locks. HTTP never returns the private
         # envelope or logs a mail exception containing a URL or credential.
         result = deliver(result, handler.body().get('delivery'))

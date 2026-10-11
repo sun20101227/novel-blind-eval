@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS model_groups(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, base_url TEXT NOT NULL, protocol TEXT NOT NULL,
  secret_ref TEXT NOT NULL, endpoint_revision INTEGER NOT NULL DEFAULT 1, revision INTEGER NOT NULL DEFAULT 1, enabled INTEGER DEFAULT 1,
  catalog TEXT DEFAULT '[]', catalog_revision INTEGER DEFAULT 0, discovered_at REAL DEFAULT 0,
- error TEXT DEFAULT '', created_at TEXT, deleted_at TEXT DEFAULT '');
+ error TEXT DEFAULT '', created_at TEXT, deleted_at TEXT DEFAULT '', manual_models TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS model_profiles(
  id TEXT PRIMARY KEY, name TEXT NOT NULL, group_id TEXT NOT NULL, model TEXT NOT NULL,
  revision INTEGER DEFAULT 1, enabled INTEGER DEFAULT 1, snapshot TEXT NOT NULL,
@@ -118,10 +118,16 @@ def profile(c, pid):
     return dict(row)
 
 
+def available_models(g):
+    """服务商目录里的模型，加上管理员手动填写、并已试调用成功的模型 ID。"""
+    return set(json.loads(g["catalog"] or "[]")) | set(json.loads(g.get("manual_models") or "[]"))
+
+
 def group_public(row):
     data = dict(row)
     data["key_set"] = bool(credentials.model_secret(data.pop("secret_ref")))
     data["catalog"] = json.loads(data["catalog"])
+    data["manual_models"] = json.loads(data.get("manual_models") or "[]")
     data["catalog_valid"] = data["catalog_revision"] == data["revision"]
     data["discovering"] = data["id"] in _discovering
     data["directory_url"] = data["base_url"] + "/models"
@@ -239,11 +245,22 @@ def discover(gid):
         found, error = None, str(exc)
     except Exception:
         found, error = None, "获取模型目录失败，请检查网络后刷新"
+    verified = False
+    manual = json.loads(saved.get("manual_models") or "[]")
+    if found is None and manual and saved["enabled"]:
+        # 不提供目录的服务商：换了密钥后用已手动确认的模型试调用一次，成功就继续可用
+        try:
+            probe(saved, manual[0])
+            verified, error = True, "服务商未提供模型目录；已用手动填写的模型试调用确认密钥可用"
+        except ValueError as exc:
+            error = error + "；" + str(exc)
     with db.write(), db.connect() as c:
         current = c.execute('SELECT * FROM model_groups WHERE id=?', (gid,)).fetchone()
         if not current or current['deleted_at'] or not current['enabled'] or current["revision"] != saved["revision"]:
             return {"stale": True}
-        if found is not None:
+        if verified:
+            c.execute("UPDATE model_groups SET catalog_revision=?,error=? WHERE id=?", (saved["revision"], error, gid))
+        elif found is not None:
             c.execute("UPDATE model_groups SET catalog=?,catalog_revision=?,discovered_at=?,error=? WHERE id=?",
                       (encode(found), saved["revision"], time.time(), error, gid))
         else:
@@ -294,7 +311,8 @@ def bind(c, data, pid=None):
     previous = json.loads(old["snapshot"]) if old else {}
     g = group(c, data.get("group_id", old["group_id"] if old else ""))
     model = data.get("model", old["model"] if old else "")
-    require(g["enabled"] and g["revision"] == g["catalog_revision"] and model in json.loads(g["catalog"]), "请先自动获取该分组目录，再从目录选择可用模型")
+    require(g["enabled"] and g["revision"] == g["catalog_revision"] and model in available_models(g),
+            "请先获取该分组目录再选择模型；服务商不提供目录时，可以手动填写模型 ID 并试调用")
     require(credentials.model_secret(g["secret_ref"]), "该分组尚未设置密钥")
     protocol = data.get("protocol", previous.get("protocol", "openai"))
     require(protocol in transport.PROTOCOLS, "请选择受支持的调用协议")
@@ -336,7 +354,7 @@ def validate_snapshot(c, snap):
     require(p['enabled'], "模型绑定已停用")
     require(g["endpoint_revision"] == snap.get("endpoint_revision", 1) and g["base_url"] == snap["base_url"], "分组接口已变更，请创建新的评测方案")
     require(g["revision"] == g["catalog_revision"], "分组凭据已更换，请等待重新获取目录")
-    require(snap["model"] in json.loads(g["catalog"]), "该模型已不在分组目录中，请选择新的模型方案")
+    require(snap["model"] in available_models(g), "该模型已不在分组目录中，请选择新的模型方案")
     return g
 
 
@@ -479,6 +497,113 @@ def test_profile(pid):
     with db.write(), db.connect() as c:
         c.execute("UPDATE model_profiles SET tested_at=?,test_error=?,test_elapsed=? WHERE id=? AND revision=?", (db.now(), error, time.monotonic()-started, pid, snap["revision"]))
     return {"ok": not error, "message": error or "连接成功，测试与生成使用同一配置"}
+
+
+def probe(g, model, protocol="openai"):
+    """用分组的地址和密钥真的调一次这个模型；成功返回耗时，失败抛出带原因的 ValueError。"""
+    key = credentials.model_secret(g["secret_ref"])
+    require(key, "请先填写该分组的 API Key")
+    from . import llm
+    ep = dict(base_url=g["base_url"], protocol=protocol, model=model, parameters=parameters({}), key=key)
+    started = time.monotonic()
+    try:
+        llm.chat([{"role": "user", "content": "Reply OK."}], max_tokens=1024, ep=ep, timeout=45, attempts=1)
+    except (transport.ModelError, llm.LLMError, llm.Blocked) as exc:
+        raise ValueError(f"试调用模型 {model} 失败：{exc}") from None
+    return time.monotonic() - started
+
+
+def add_manual_model(gid, model, protocol="openai"):
+    """服务商不提供模型目录（或目录里没有）时，手动填写模型 ID；试调用成功才加入可选模型。"""
+    model = str(model or "").strip()
+    require(0 < len(model) <= 256 and not any(ord(ch) < 32 for ch in model), "请填写服务商提供的模型 ID")
+    require(protocol in transport.PROTOCOLS, "请选择受支持的调用协议")
+    with db.connect() as c:
+        g = group(c, gid)
+    require(g["enabled"], "分组已停用")
+    probe(g, model, protocol)
+    with db.write(), db.connect() as c:
+        current = group(c, gid)
+        require(current["revision"] == g["revision"] and current["base_url"] == g["base_url"], "分组配置在试调用期间已变化，请重试")
+        manual = sorted(set(json.loads(current["manual_models"] or "[]")) | {model})
+        # 试调用成功就证明这把密钥可用，即使目录接口不可用也能继续使用已手动确认的模型
+        c.execute("UPDATE model_groups SET manual_models=?,catalog_revision=?,error='' WHERE id=?",
+                  (encode(manual), current["revision"], gid))
+        return group_public(group(c, gid))
+
+
+def quick_setup(data):
+    """一步配置：填地址、密钥（和可选的模型 ID），自动建分组、取目录或试调用、绑定模型、设为全部默认用途并测试。
+
+    返回每一步的结果，失败时停在出错的那一步并说明原因。"""
+    require(isinstance(data, dict) and not set(data) - {"base_url", "api_key", "model", "protocol", "group_id", "name"}, "快速配置字段不正确")
+    protocol = data.get("protocol") or "openai"
+    require(protocol in ("openai", "anthropic", "gemini"), "请选择有效的接口协议")
+    model = str(data.get("model") or "").strip()
+    steps = []
+    def step(name, ok, message):
+        steps.append(dict(step=name, ok=ok, message=message))
+        return ok
+    gid = data.get("group_id") or None
+    try:
+        payload = dict(protocol=protocol)
+        if not gid or data.get("name"):
+            payload["name"] = str(data.get("name") or "快速配置").strip()[:80] or "快速配置"
+        if data.get("base_url"):
+            payload["base_url"] = data["base_url"]
+        if data.get("api_key"):
+            payload["api_key"] = data["api_key"]
+        require(gid or data.get("api_key"), "请填写 API Key")
+        g = save_group(payload, gid)
+        gid = g["id"]
+        step("group", True, f"已保存分组「{g['name']}」：{g['base_url']}")
+    except (ValueError, Busy) as exc:
+        step("group", False, str(exc))
+        return dict(ok=False, steps=steps)
+    found = discover(gid)
+    if found.get("stale"):
+        found = discover(gid)
+    catalog = found.get("catalog") or []
+    if found.get("catalog_valid") and catalog:
+        step("catalog", True, f"已获取模型目录，共 {len(catalog)} 个模型")
+    else:
+        step("catalog", True, "服务商没有返回模型目录（" + (found.get("error") or "目录为空") + "），改为按填写的模型 ID 试调用")
+    if not model:
+        if not catalog:
+            step("model", False, "服务商不提供模型目录，请填写要使用的模型 ID")
+            return dict(ok=False, steps=steps, group_id=gid)
+        return dict(ok=False, steps=steps, group_id=gid, catalog=catalog, needs_model=True)
+    if not (found.get("catalog_valid") and model in catalog):
+        try:
+            add_manual_model(gid, model, protocol)
+            step("model", True, f"模型 {model} 试调用成功，已加入可选模型")
+        except ValueError as exc:
+            step("model", False, str(exc))
+            return dict(ok=False, steps=steps, group_id=gid, catalog=catalog)
+    else:
+        step("model", True, f"模型 {model} 在服务商目录中")
+    with db.write(), db.connect() as c:
+        existing = c.execute("SELECT id FROM model_profiles WHERE group_id=? AND model=? AND deleted_at='' ORDER BY created_at DESC LIMIT 1",
+                             (gid, model)).fetchone()
+        try:
+            pid = bind(c, dict(group_id=gid, model=model, protocol=protocol, enabled=True), existing[0] if existing else None)["id"]
+            current = json.loads(db.get_meta(c, "model_routing") or "{}")
+            def usable(value):
+                try:
+                    return bool(value) and select_snapshot(c, value) is not None
+                except ValueError:
+                    return False
+            # 生成默认模型换成这次配置的；素材处理和反馈改进已经指向其他可用模型时保持不变
+            change = {"generation": pid, **{k: pid for k in ("analysis", "improvement") if not usable(current.get(k))}}
+            routes = routing(c, change)
+        except ValueError as exc:
+            step("bind", False, str(exc))
+            return dict(ok=False, steps=steps, group_id=gid)
+    names = {"generation": "生成", "analysis": "素材处理", "improvement": "反馈改进"}
+    step("bind", True, "已设为" + "、".join(names[k] for k in change) + "的默认模型")
+    result = test_profile(pid)
+    step("test", result["ok"], result["message"])
+    return dict(ok=result["ok"], steps=steps, group_id=gid, profile_id=pid, routing=routes)
 
 
 def reject_legacy_edits(c, keys):

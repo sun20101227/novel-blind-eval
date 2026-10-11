@@ -280,7 +280,8 @@ class GoogleOutageAcceptance(unittest.TestCase):
             rescue.cookie, rescue.csrf = 'novel-blind-eval_session=' + raw, rescue_data['csrf']
             for actor, headers in ((self.client(), {}), (reader, {}), (operator, {}), (rescue, {}),
                                    (primary, {'X-CSRF-Token': ''}), (primary, {'Origin': 'https://foreign.example.invalid'}),
-                                   (primary, {'X-Admin-Token': 'test-token'}), (primary, {'X-API-Key': admin_key}),
+                                   # 管理员 API 密钥单独使用时等同主管理员，不在这里的拒绝名单里
+                                   (primary, {'X-Admin-Token': 'test-token'}),
                                    (primary, {'X-API-Key': personal_key}), (primary, {'X-API-Key': 'invalid'})):
                 with self.subTest(fault=kind, headers=tuple(headers), rescue=actor is rescue):
                     result = actor.call('PUT', path, role_body, headers)

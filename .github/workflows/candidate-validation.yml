@@ -1,0 +1,88 @@
+name: Linux candidate validation
+
+on:
+  push:
+    branches: ["codex/release-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Drive fixtures opt in explicitly; never inherit a deployment backend.
+      STORAGE_BACKEND: local
+      PYTHONFAULTHANDLER: "1"
+      PYTHONUNBUFFERED: "1"
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Record the exact candidate and runner environment
+        id: candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/candidate-logs"
+          candidate_sha="$(git rev-parse --verify 'HEAD^{commit}')"
+          test "$candidate_sha" = "$GITHUB_SHA"
+          printf 'CANDIDATE_SHA=%s\n' "$candidate_sha" >> "$GITHUB_ENV"
+          printf 'CANDIDATE_ARCHIVE=dist/novel-blind-eval-server-candidate-%s.tar.gz\n' "$candidate_sha" >> "$GITHUB_ENV"
+          {
+            git show -s --format='%H %s' HEAD
+            python --version
+            node --version
+            uname -a
+            free -m
+          } | tee "$RUNNER_TEMP/candidate-logs/environment.log"
+      - name: Run the complete Python suite
+        run: |
+          set -euo pipefail
+          python -X faulthandler -B -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/candidate-logs/python.log"
+      - name: Run the complete Node suite
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node --test tests/*.test.cjs 2>&1 | tee "$RUNNER_TEMP/candidate-logs/node.log"
+      - name: Build an archive from the exact candidate commit
+        id: package
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python -B deploy/package-server.py --ref "$CANDIDATE_SHA" --label "candidate-$CANDIDATE_SHA" 2>&1 | tee "$RUNNER_TEMP/candidate-logs/package.log"
+      - name: Verify archive identity, permissions and credential-free startup
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          python -B deploy/verify-server.py "$CANDIDATE_ARCHIVE" --sha "$CANDIDATE_SHA" 2>&1 | tee "$RUNNER_TEMP/candidate-logs/verify.log"
+          cd dist
+          sha256sum -- "${CANDIDATE_ARCHIVE##*/}" > CANDIDATE_SHA256SUMS.txt
+      - name: Retain candidate verification evidence, including failed runs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-validation-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/candidate-logs/
+            dist/novel-blind-eval-server-candidate-*.tar.gz
+            dist/CANDIDATE_SHA256SUMS.txt

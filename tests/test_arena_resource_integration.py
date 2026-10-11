@@ -33,24 +33,22 @@ class ResourceIntegration(unittest.TestCase):
             self.assertEqual(c.execute("SELECT COUNT(*) FROM site_model_calls WHERE status='succeeded'").fetchone()[0], 2)
             self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_calls').fetchone()[0], 2)
 
-    def test_business_ack_alone_cannot_bypass_unknown_site_call(self):
-        from novel_blind_eval import model_governance as governance
+    def test_confirmed_task_retry_also_clears_its_unknown_site_call(self):
+        # 2.6.12 起：任务上明确确认重试会一并确认全站账本里属于这个任务的未知结果，
+        # 否则全站账本拦下重发、拦截又被记成新的未知结果，任务永远卡住。
         rid = self.create()
         with patch.object(llm, '_legacy_chat', side_effect=TimeoutError()) as wire:
             with self.assertRaises(TimeoutError):
                 arena.run(rid)
             self.assertEqual(wire.call_count, 1)
-        with db.connect() as c:
-            arena.retry(c, rid, True)
         with patch.object(llm, '_legacy_chat', return_value='信使敲响了门。') as wire:
-            with self.assertRaises(governance.Uncertain):
-                arena.run(rid)
-            wire.assert_not_called()
             with db.connect() as c:
-                call = c.execute('SELECT id FROM site_model_calls').fetchone()[0]
-                governance.acknowledge(c, call, 'synthetic-admin', True)
+                with self.assertRaises(ValueError):
+                    arena.retry(c, rid, False)        # still needs the explicit confirmation
                 arena.retry(c, rid, True)
             arena.run(rid)
             self.assertEqual(wire.call_count, 1)
         with db.read() as c:
-            self.assertEqual(c.execute('SELECT COUNT(*) FROM site_model_calls').fetchone()[0], 2)
+            rows = [tuple(r) for r in c.execute('SELECT status,acknowledged_by FROM site_model_calls ORDER BY created_at')]
+        self.assertEqual(rows[0], ('acknowledged', 'long-context-retry'))
+        self.assertEqual(len(rows), 2)
