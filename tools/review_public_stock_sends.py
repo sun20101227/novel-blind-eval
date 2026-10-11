@@ -222,11 +222,107 @@ class SendBoundary(unittest.TestCase):
         self.assertFalse(long_tasks.tick())
         self.assertEqual(self.seen, [])
 
+    def test_long_memory_slot_crossing_21_prevents_compression_send(self):
+        self.long_plan(strategy='model_summary', context_limit=1200)
+        self.closed_after_queue(long_tasks.tick)
+        self.assertEqual(self.seen, [])
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_memories').fetchone()[0], 0)
+
+    def test_long_memory_saved_after_21_and_not_regenerated_on_resume(self):
+        plan = self.long_plan(strategy='model_summary', context_limit=1200)
+        memory = json.dumps(dict(records=[dict(subject='信使', fact='带来书信', quote='信使走进城门')]))
+        self.reply(memory, callback=lambda: self.at(13))
+        long_tasks.tick()
+        self.assertEqual(len(self.seen), 1)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_memories').fetchone()[0], 1)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_steps').fetchone()[0], 0)
+        long_tasks.tick()
+        self.assertEqual(len(self.seen), 1)
+        self.at(9)
+        with db.connect() as c:
+            c.execute('UPDATE long_context_tasks SET next_due=0 WHERE id=?', (plan['id'],))
+        self.reply('信使随后走到了河边。')
+        long_tasks.tick()
+        self.assertEqual(len(self.seen), 2)
+        self.assertEqual([r['model'] for r in self.seen], ['gpt-6-astra'] * 2)
+        self.assertIn('可核对的记忆', self.seen[0]['messages'][-1]['content'])
+        self.assertNotIn('可核对的记忆', self.seen[1]['messages'][-1]['content'])
+
+    def test_long_comparison_arms_share_window_and_keep_completed_branch(self):
+        plan = self.long_plan(strategy='full', review_policy=dict(enabled=True, strategy='tail', scope='chapter', minimum_readers=1, max_pending=2))
+        self.reply('第一条对照分支已经完成。', callback=lambda: self.at(13))
+        long_tasks.tick()
+        long_tasks.tick()
+        self.assertEqual(len(self.seen), 1)
+        with db.read() as c:
+            saved = [tuple(r) for r in c.execute("SELECT run_id,response FROM long_context_steps WHERE status='succeeded'")]
+            self.assertEqual(len(saved), 1)
+        self.at(9)
+        with db.connect() as c:
+            c.execute('UPDATE long_context_tasks SET next_due=0 WHERE id=?', (plan['id'],))
+        self.reply('第二条对照分支同样完成。')
+        long_tasks.tick()
+        self.assertEqual(len(self.seen), 2)
+        with db.read() as c:
+            after = [tuple(r) for r in c.execute("SELECT run_id,response FROM long_context_steps WHERE status='succeeded'")]
+            self.assertEqual(len(after), 2)
+            self.assertIn(saved[0], after)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM long_context_publications').fetchone()[0], 1)
+
+    def evolution_plan(self, enabled=True):
+        from novel_blind_eval import evolution, evolution_plans as evolution_plans, evolution_worker
+        user = {'id': 1, 'username': 'admin', 'role': 'admin'}
+        with db.connect() as c:
+            evolution_worker.configure(c, user, {'enabled': False})
+            vid = c.execute("INSERT INTO variants(kind,name,status,system_prompt,model_snapshot) VALUES('prompt','窗口基线','approved','BASELINE',?)", (models.encode(self.snap),)).lastrowid
+            pid = c.execute("INSERT INTO premises(text,source,genre) VALUES('开发情境','window-development','fiction')").lastrowid
+            tid = c.execute("INSERT INTO texts(premise_id,variant_id,content,source_note) VALUES(?,?,?,'开发情境')", (pid, vid, '历史合成正文。' * 20)).lastrowid
+            c.execute("INSERT INTO judgments(participant_id,text_id,human,read,comment,quality_source,split,created_at) VALUES('synthetic-reader',?,1,1,'保留因果','issued-v1','development',?)", (tid, db.now()))
+            datasets = []
+            for name in ('model', 'reader'):
+                premise = c.execute('INSERT INTO premises(text,source,genre) VALUES(?,?,?)', ('SEALED_' + name, 'window-unseen-' + name, 'fiction')).lastrowid
+                ds = evolution.create_holdout(c, user, {'premise_ids': [premise]})['dataset']['id']
+                evolution.approve_dataset(c, user, ds)
+                datasets.append(ds)
+            return evolution_plans.save(c, user, dict(request_key='window-evolution', name='合成演进', enabled=enabled,
+                spec=dict(base_variant_id=vid, holdout_dataset_id=datasets[0], reader_dataset_id=datasets[1],
+                          output_tokens=100, interval_seconds=1, schedule=WINDOW)))
+
+    def test_evolution_real_slot_wait_crossing_21_never_sends_proposal(self):
+        from novel_blind_eval import evolution_plans
+        self.evolution_plan()
+        self.closed_after_queue(evolution_plans.tick)
+        self.assertEqual(self.seen, [])
+        self.assertNotIn('uncertain', self.statuses())
+
+    def test_evolution_sent_proposal_saves_then_later_steps_wait(self):
+        from novel_blind_eval import evolution_plans, evolution_runtime
+        plan = self.evolution_plan()
+        self.reply(json.dumps(dict(name='合成候选', system_prompt='CANDIDATE', workflow='classic')), callback=lambda: self.at(13))
+        evolution_plans.tick()
+        self.assertEqual(len(self.seen), 1)
+        self.assertEqual(self.seen[0]['model'], 'gpt-6-astra')
+        with db.read() as c:
+            current = evolution_plans.get(c, plan['id'])
+            cycle = evolution_plans.cycle(c, current['current_cycle'])
+            _, state = evolution_runtime.load(c, cycle['evaluation_run_id'])
+            self.assertTrue(state['proposed'])
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM model_calls WHERE status='succeeded'").fetchone()[0], 1)
+        with db.connect() as c:
+            c.execute('UPDATE evolution_plans SET next_due=0 WHERE id=?', (plan['id'],))
+        self.assertFalse(evolution_plans.tick())
+        self.assertEqual(len(self.seen), 1)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--filter', action='append', default=[])
     args = parser.parse_args()
+    if args.filter:
+        unittest.defaultTestLoader.testNamePatterns = ['*' + value + '*' for value in args.filter]
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SendBoundary)
     with patch.object(socket.socket, 'connect', base.connect_loopback_only(socket.socket.connect)):
         result = unittest.TextTestRunner(verbosity=2, resultclass=base.Result).run(suite)

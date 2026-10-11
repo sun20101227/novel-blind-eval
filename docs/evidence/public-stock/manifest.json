@@ -24,6 +24,18 @@
       "file": "sends-initial.txt",
       "source_sha256": "f0dda4fa0e9cccf06b49e812f4b68755a05b5fd280dfaf94035cce2c2e95bc47",
       "archived_sha256": "e192515227b61b373987cd245184c8e7b554f1cf048d3a36186f972bf5f34060"
+    },
+    {
+      "source": "sends-expanded.json",
+      "file": "sends-expanded.json",
+      "source_sha256": "9d933c3c64be731567caf965126ff4199b9ee8e73fd19a0583ce614f4b7c9060",
+      "archived_sha256": "b52b6264c79b3004f1c19d55ec5c4f0b4487982edf05552a69dfdbb1c57756f0"
+    },
+    {
+      "source": "sends-expanded.txt",
+      "file": "sends-expanded.txt",
+      "source_sha256": "c906a5cead6bd6fc9f61829a5235372bd1fb6e846eb23e86d2957b1dab612910",
+      "archived_sha256": "6d3fd2008852804dfb7ccdb522b73f1399e649a9dcb61dfdf8adea0e60b02ce6"
     }
   ]
 }
