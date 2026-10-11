@@ -156,6 +156,8 @@
 
 | codex/combination-audit-evidence | 四方组合独立验收报告、原始日志与两份临时HTTP/VM工具；最终组合分支codex/release-combination-recheck固定6a00e2f（树2926b5b），原应用/static/独立测试不变，包含负责人夹具4d22ad9、48a25c6及获准索引33f3a59；见RELEASE_COMBINATION_ACCEPTANCE.md | 最终Linux CI38125087805成功：Python920/920（521.198秒）、Node171/171、精确归档与无凭据启动通过；Windows安全/索引15/15、自进化48项及其余门禁通过。原浏览器跨页/预算/失败配置通过，原生确认工具阻断；补充VM+无Cookie真实HTTP7/7，非完整浏览器通过。保留两轮旧失败、命令/Windows异常；无真实服务/生产/版本/标签/Release/main操作 | Codex 独立验收 |
 
+| codex/public-stock-acceptance | 公共库存独立验收标准与基线工具；固定main8ef9a51，书库共享/脱敏、人工AI公共复用、长篇双读者、旧7ready+3failed+1uncertain及北京17–21边界。详见PUBLIC_STOCK_ACCEPTANCE.md；只测试/报告，后端/前端固定SHA及契约待交 | 首轮11项9过2失败（56.562秒，零错误/跳过）：B无法复用A成品而新建202队列；旧账号占位导致容量12仍不补库。长篇同组双读者、原书库5项、登录CSRF、同版本重复初始化与窗口helper通过；不替代新迁移/真实预算并发/浏览器组合，未改业务/版本/标签/Release/main | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

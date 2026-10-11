@@ -1,0 +1,17 @@
+{
+  "normalization": "UTF-8, LF, trailing whitespace removed; no credential values present",
+  "files": [
+    {
+      "source": "result.json",
+      "file": "baseline-8ef9a51.json",
+      "source_sha256": "099c6456a65247020bde44462e482d50408123fef6b04c6e75dac3fb4ba8723d",
+      "archived_sha256": "06bf477dc44fb94794c0578cf35ecc5ab692fde571aca487f7d2f163b0930fc1"
+    },
+    {
+      "source": "run.txt",
+      "file": "baseline-8ef9a51.txt",
+      "source_sha256": "e61f0aba8e19672e3659c4595eeeb7d9c9e310996ca74484f8a62f96cb7cbe03",
+      "archived_sha256": "1e29be9e0a0b20919ad3b1e65a3741cdceb3640412a69b1a61c15cb4627656b1"
+    }
+  ]
+}
