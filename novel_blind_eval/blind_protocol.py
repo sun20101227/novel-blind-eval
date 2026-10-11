@@ -172,17 +172,18 @@ def choose(c, owner, request_key, generator, external=None):
     return dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (cid,)).fetchone())
 
 
-def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='generation', max_calls=12):
+def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='generation', max_calls=12, accept_truncated=False):
     task = getattr(generation_control.local, 'human_ai_task', None)
     if task:
         from . import human_ai_tasks
         human_ai_tasks.phase(task, 'extracting' if stage == 'extract' else 'generating')
     with db.read() as c:
-        previous = c.execute("SELECT response FROM blind_calls WHERE case_id=? AND stage=? AND status='succeeded' ORDER BY attempt DESC LIMIT 1", (case_id, stage)).fetchone()
+        previous = c.execute("SELECT response,metadata FROM blind_calls WHERE case_id=? AND stage=? AND status='succeeded' ORDER BY attempt DESC LIMIT 1", (case_id, stage)).fetchone()
         require(not c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND stage=? AND status IN ('sending','uncertain')", (case_id, stage)).fetchone(),
                 '上次模型请求结果未确认；管理员需显式确认可能重复计费后重试', 409)
     if previous:
-        return previous['response']
+        llm._usage.last_result = json.loads(previous['metadata'] or '{}')
+        return llm._accepted_text(previous['response'], llm._usage.last_result, accept_truncated)
     ep = resolve(snap, purpose)
     generation_control.guard()
     with db.write(), db.connect() as c:
@@ -199,10 +200,11 @@ def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='gener
         with db.read() as c:
             owner = c.execute('SELECT owner FROM blind_cases WHERE id=?', (case_id,)).fetchone()[0]
         from .arena_governance import request_scope
-        scope = request_scope(subsystem='human_ai', task_id=task, operation_id=case_id + ':' + stage,
-            owner_id=owner, priority='background', check=lambda: human_ai_tasks.check(task)) if task else nullcontext()
+        scope = request_scope(subsystem='human_ai', task_id=task or case_id, operation_id=case_id + ':' + stage,
+            owner_id=owner, priority='background', check=(lambda: human_ai_tasks.check(task)) if task else None)
         with scope:
-            raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1, **({'timeout': 120} if task else {}))
+            raw = llm.chat(messages, ep=ep, max_tokens=max_tokens, attempts=1,
+                           accept_truncated=accept_truncated, **({'timeout': 120} if task else {}))
     except Exception as exc:
         from .model_governance import Uncertain as LedgerUncertain
         # 全站账本在发送前拒绝时这次没有发出去
@@ -246,9 +248,26 @@ def generate(case, target, max_calls=12):
         require(max(200, n * .7) <= textutil.nchars(text) <= n * 1.3 and len(text) <= 5000, '正文长度不符合盲测范围')
         require(not any(text[i:i + 80] in case['fragment'] for i in range(max(0, len(text) - 79))), '正文重复原文')
         return text
-    full = call(case['id'], 'generate:' + digest(target), target,
-                [{'role': 'user', 'content': GENERATION.format(n=n, prompt=hidden)}], min(8000, n * 2 + 500),
-                prose, max_calls=max_calls)
+    stage = 'generate:' + digest(target)
+    stages = []
+    def part(index, messages):
+        key = stage if not index else stage + ':continue:' + str(index)
+        stages.append(key)
+        return call(case['id'], key, target, messages, min(8000, n * 2 + 500),
+                    lambda raw: raw, max_calls=max_calls, accept_truncated=True)
+    full = llm.write_to_length([{'role': 'user', 'content': GENERATION.format(n=n, prompt=hidden)}],
+                               n, min(8000, n * 2 + 500), part_call=part)
+    try:
+        full = prose(full)
+    except Exception:
+        from . import model_governance
+        task = getattr(generation_control.local, 'human_ai_task', None)
+        with db.write(), db.connect() as c:
+            for key in stages:
+                c.execute("UPDATE blind_calls SET status='rejected' WHERE case_id=? AND stage=? AND status='succeeded'", (case['id'], key))
+                model_governance.reject_result(c, dict(subsystem='human_ai', task_id=task or case['id'],
+                    operation_id=case['id'] + ':' + key, owner_id=case['owner']))
+        raise auth.AuthError('模型输出未满足评测约束，未发布样本', 422) from None
     with db.write(), db.connect() as c:
         oid = uuid.uuid4().hex
         c.execute('INSERT OR IGNORE INTO blind_outputs VALUES(?,?,?,?,?)', (oid, case['id'], encode(target), full, db.now()))

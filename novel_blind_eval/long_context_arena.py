@@ -243,8 +243,34 @@ def create_comparison(c, data):
 
 
 def model_call(run_id, turn, req, prompt, ep, *, structured=False):
+    if structured:
+        return _model_part(run_id, turn, req, prompt, ep, structured=True)
+    parts = []
+    def part(index, messages):
+        # Normal chapter/topic/memory keys stay unchanged. Continuations occupy
+        # a disjoint positive range, still counted by all existing run/plan caps.
+        key = turn if not index else 1000000 + (turn + 1) * 3 + index
+        result, meta, elapsed = _model_part(run_id, key, req, prompt, ep,
+                                          messages=messages, phase_turn=turn)
+        llm._usage.last_result = meta
+        parts.append((meta, elapsed))
+        return result
+    result = llm.write_to_length([dict(role='user', content=prompt)], None, req['output_tokens'], part_call=part)
+    if len(result) > req['output_limit']:
+        raise ValueError('模型返回正文超过评测上限')
+    meta = dict(parts[-1][0])
+    if len(parts) > 1:
+        meta['usage'] = {key: sum((p.get('usage') or {}).get(key, 0) or 0 for p, _ in parts)
+                         for key in ('input_tokens', 'output_tokens', 'prompt_tokens', 'completion_tokens', 'total_tokens')}
+        meta['continuations'] = len(parts) - 1
+    return result, meta, sum(elapsed for _, elapsed in parts)
+
+
+def _model_part(run_id, turn, req, prompt, ep, *, structured=False, messages=None, phase_turn=None):
     from .long_context_tasks import mark_phase
-    mark_phase(run_id, 'memory' if structured else 'topic' if turn == -1 else 'chapter')
+    mark_phase(run_id, 'memory' if structured else 'topic' if (turn if phase_turn is None else phase_turn) == -1 else 'chapter')
+    messages = messages or [{'role': 'user', 'content': prompt}]
+    prompt = prompt if len(messages) == 1 else json.dumps(messages, ensure_ascii=False)
     output_tokens = req.get('output_tokens', 5000)
     reserve = len(prompt.encode('utf-8')) + output_tokens
     generation_control.guard()
@@ -274,7 +300,7 @@ def model_call(run_id, turn, req, prompt, ep, *, structured=False):
                 operation_id=f'{run_id}:{turn}:' + ('memory' if structured else 'topic' if turn == -1 else 'prose'),
                 priority='background', check=lambda: check_request(run_id))
             with scope:
-                raw = llm.chat([{'role': 'user', 'content': prompt}], ep=ep, max_tokens=output_tokens, attempts=1)
+                raw = llm.chat(messages, ep=ep, max_tokens=output_tokens, attempts=1, accept_truncated=not structured)
         except Exception as exc:
             logs.event('long_context.call', error=exc, stage='memory' if structured else 'topic' if turn == -1 else 'chapter')
             from .model_governance import Uncertain as LedgerUncertain
@@ -284,7 +310,7 @@ def model_call(run_id, turn, req, prompt, ep, *, structured=False):
                          'rejected' if getattr(exc, 'uncertain', True) is False else 'uncertain')
                 c.execute('UPDATE long_context_calls SET status=? WHERE id=?', (state, call_id))
             raise
-        result = raw.strip() if structured else textutil.clean(raw)
+        result = raw.strip() if structured else llm._continuation(raw) if turn >= 1000000 else textutil.clean(raw)
         mark_phase(run_id, 'storage')
         elapsed_ms = (time.monotonic() - started) * 1000
         meta = getattr(llm._usage, 'last_result', {}) or {}

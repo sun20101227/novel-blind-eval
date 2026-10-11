@@ -43,6 +43,8 @@ def generate(v, p):
         options = dict(opts)
         if temperature is not None:
             options['temperature'] = temperature
+        if validate is prose:
+            return prose(llm.write_checkpointed(v, stage, messages, None, mt, **options))
         return checkpoint(v, stage, lambda: llm.chat(messages, max_tokens=mt, **options), validate)
 
     def outline(raw):
