@@ -89,4 +89,53 @@ failure_backoff、attempt_limit、source_wait；后者只在实际选材明确�
 旧独立 legacy 脚本使用新调度器在同一 source 上制造旧 11 owner 状态，第二份 ready 的前置
 与新全局去重冲突，原样两项失败日志保留。由独立验收维护者改为固定旧 main 产生真实 DB、
 新候选初始化迁移再验证，并非修改断言放行。最终固定 SHA 的完整发送/迁移验证结果另交总控。
-尚未执行本机全仓/前端组合/生产配置验收；发布归总控。
+本对话未执行本机全仓或生产配置验收；前端对话另已报告后端66ec40e与前端8c68ee4的
+HTTP/浏览器组合通过及Node180/180，独立后端验收仍待完成；发布归总控。
+
+## 固定候选预算结果勘误（2026-10-11）
+
+业务候选为 `66ec40e824943fa369dddeb9b295350d856a2450`。
+原样独立脚本取自 `388b28e6b5790b932438c90fc9c5cbddc01467ac`，SHA256 为
+`a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a`。
+完整运行 **14 项，13 通过、1 错误，31.655 秒**，不是全绿。
+
+本对话此前在协作消息中误报“两个 task 均为 budget_wait 的断言已通过”，现正式撤回。
+原始 observations 实际为 `['budget_wait','failed']`；状态断言位于管理员重试之后，
+原调用仍使用旧 owner 权限，在脚本第 202 行返回 403，因此尚未执行该状态断言。
+
+| 原预算测试的检查 | 实际结果 |
+| --- | --- |
+| 发送一次、模型为 gpt-6-astra、全站调用额度一次 | 已执行，通过 |
+| 全站账本一行且 succeeded、模型槽位及队列无泄漏 | 已执行，通过 |
+| 两个任务状态 | 仅 observations 记录为 budget_wait、failed；不是通过的两等待状态断言 |
+| 显式重试后没有新发送、账本逐行不变 | 未执行，403 在这些断言之前 |
+| 两个任务重试前后均 budget_wait | 未执行，不得报告通过 |
+
+独立验收另报告：仅把调用适配为 `admin=True` 后，为 13 通过、1 失败，第二 worker
+因单一书源已被公共去重预留而得到 source_unavailable。该结果是验收对话的独立报告，
+不替代本段原样运行。后续由验收维护者提供两个独立合格来源隔离预算竞争，保留原断言与历史证据。
+无源失败继续按来源问题处理，不为让预算测试通过而改成 budget_wait；公共任务权限也不放宽。
+
+原始证据逐字节保存在
+[固定 14 项 JSON](evidence/public-server-inventory/66ec40e/fixed-14.json) 与
+[原始运行日志](evidence/public-server-inventory/66ec40e/public-stock-sends-fixed-14.txt)。
+
+### 正式 HTTP 无源核对
+
+同一固定业务 SHA 上运行独立于预算脚本的作者补充探针：**1/1，2.764 秒**。
+真实 localhost HTTP handler、临时 SQLite；模型响应、开放窗口、退避时钟和 worker 存活标记为合成。
+未调用生产、真实模型或远端书库。
+
+- 计划详情、任务状态、计划列表 GET 均为 HTTP 200。
+- 单任务 `status=failed`、`error_code=source_unavailable`；计划 `service_state=source_wait`。
+- `stop_reason=没有新的合格公共书源，退避后再次检查`，并返回数值型 retry_at。
+- 公共计数 failed=1、budget_wait=0、available=0；GET 不改任务或调用记录。
+- 退避内三次 tick 均不新增任务，blind_calls=0、模型调用=0。
+- 加入新的合格公开来源，模拟退避结束且合法窗口开放后，创建不同任务并以两次合成调用完成 ready；原无源失败保留。
+
+[最终 HTTP 探针日志](evidence/public-server-inventory/66ec40e/source-wait-http-66ec40e-final.txt) 与
+[探针源码存档](evidence/public-server-inventory/66ec40e/check_source_wait_http.py) 已保存。
+源码用于审计；复现时放至仓库 outputs 或 tools 后执行 `python -X utf8 -B <script>`。
+首次探针在输出中文 JSON 时触发本机 cp1252 编码错误，未记为通过；
+[该错误日志](evidence/public-server-inventory/66ec40e/source-wait-http-66ec40e.txt) 一并保留。
+最终探针修正输出编码并追加退避/新来源检查后通过，没有修改业务代码或独立预算脚本。

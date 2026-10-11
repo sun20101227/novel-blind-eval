@@ -1,0 +1,40 @@
+test_disabled_long_plan_and_out_of_window_tick_never_send (__main__.SendBoundary.test_disabled_long_plan_and_out_of_window_tick_never_send) ... ok
+test_evolution_real_slot_wait_crossing_21_never_sends_proposal (__main__.SendBoundary.test_evolution_real_slot_wait_crossing_21_never_sends_proposal) ... evolution.worker error=e71ed92db390
+evolution.plan error=b206fb0339b2
+ok
+test_evolution_sent_proposal_saves_then_later_steps_wait (__main__.SendBoundary.test_evolution_sent_proposal_saves_then_later_steps_wait) ... ok
+test_human_actual_slot_wait_crossing_21_sends_nothing (__main__.SendBoundary.test_human_actual_slot_wait_crossing_21_sends_nothing) ... human_ai.prepare error=3ed90b06593f
+ok
+test_human_extraction_finishes_outside_window_then_resumes_without_replay (__main__.SendBoundary.test_human_extraction_finishes_outside_window_then_resumes_without_replay) ... human_ai.prepare error=c41bd974dae9
+ok
+test_human_final_sent_generation_can_save_ready_after_21 (__main__.SendBoundary.test_human_final_sent_generation_can_save_ready_after_21) ... ok
+test_human_normal_two_steps_use_only_confirmed_model_binding (__main__.SendBoundary.test_human_normal_two_steps_use_only_confirmed_model_binding) ... ok
+test_human_pause_after_durable_reservation_preserves_budget_wait (__main__.SendBoundary.test_human_pause_after_durable_reservation_preserves_budget_wait) ... human_ai.prepare error=2b1e0e97b0c9
+ok
+test_long_comparison_arms_share_window_and_keep_completed_branch (__main__.SendBoundary.test_long_comparison_arms_share_window_and_keep_completed_branch) ... ok
+test_long_confirmed_topic_saved_and_chapter_waits_for_window (__main__.SendBoundary.test_long_confirmed_topic_saved_and_chapter_waits_for_window) ... ok
+test_long_memory_saved_after_21_and_not_regenerated_on_resume (__main__.SendBoundary.test_long_memory_saved_after_21_and_not_regenerated_on_resume) ... ok
+test_long_memory_slot_crossing_21_prevents_compression_send (__main__.SendBoundary.test_long_memory_slot_crossing_21_prevents_compression_send) ... long_context.call error=b52fbf5ec526
+ok
+test_long_model_topic_slot_crossing_21_prevents_send (__main__.SendBoundary.test_long_model_topic_slot_crossing_21_prevents_send) ... long_context.call error=f95506f33aac
+ok
+test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait) ... human_ai.prepare error=2117e86d75f4
+human_ai.prepare error=83296f1bd9fb
+ERROR
+
+======================================================================
+ERROR: test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tools\review_public_stock_sends.py", line 202, in test_two_human_workers_share_last_site_call_and_resume_as_budget_wait
+    tasks.control(row['owner'], tid, 'retry')
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\novel_blind_eval\human_ai_tasks.py", line 217, in control
+    blind.require(admin or not stock.contains(c, task_id), '\u516c\u5171\u5e93\u5b58\u4efb\u52a1\u7531\u7ba1\u7406\u5458\u7ef4\u62a4\uff0c\u8bfb\u8005\u53ea\u8bb0\u5f55\u81ea\u5df1\u7684\u8bc4\u6d4b\u5386\u53f2', 403)
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\novel_blind_eval\blind_protocol.py", line 54, in require
+    raise auth.AuthError(message, status)
+novel_blind_eval.auth.AuthError: \u516c\u5171\u5e93\u5b58\u4efb\u52a1\u7531\u7ba1\u7406\u5458\u7ef4\u62a4\uff0c\u8bfb\u8005\u53ea\u8bb0\u5f55\u81ea\u5df1\u7684\u8bc4\u6d4b\u5386\u53f2
+
+----------------------------------------------------------------------
+Ran 14 tests in 31.655s
+
+FAILED (errors=1)

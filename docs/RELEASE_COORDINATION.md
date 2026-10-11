@@ -15,6 +15,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/public-server-inventory | 固定66ec40e预算验收勘误与原日志存档：撤回“两task budget_wait已通过”的错误消息；实际observations为budget_wait/failed，原owner重试403发生在两状态与重试账本断言之前。另核对正式HTTP无源failed/source_wait、退避和新增来源恢复；见PUBLIC_SERVER_INVENTORY.md勘误段 | 原样388b28完整14项13通过1错误；两状态及重试账本后续断言未执行，待独立双来源夹具。作者HTTP无源探针1/1（2.764秒），首次cp1252输出错误保留；仅文档/证据，业务仍66ec40e，无版本/发布操作 | Codex |
 | codex/public-server-inventory | 服务器公共人工AI库存与逐读者发题/投票；旧ready/claimed共享且保留归属与账本；全站目标、多计划去重/预留、失败退避/尝试上限、窗口与预算状态、公共工作台计数；契约与迁移范围见PUBLIC_SERVER_INVENTORY.md | 定向分批计划/库存/工作台28、读者任务16通过；原固定发送边界8/8、跨账号2/2，最终固定SHA补充完整独立脚本结果交总控。模型/时段可配置，无生产/全仓/发版操作；未改版本/标签/Release/main | Codex |
 | codex/uncertain-confirmation-authority | 统一未知结果确认的主管理员/API key边界；密钥生命周期防次级管理员/旧口令升级；账户事务及延后动作重验撤销；纯key剧情生成、管理HTML白名单入口；逐项覆盖及初装/故障前置条件见ADMIN_KEY_AUTHORITY.md。后端与HTTP测试，不改static/models/llm/drive | 自有权限/页面/密钥专项分批24项通过；固定独立测试8032260与735672b原样复验结果随候选SHA交总控。不含模型/Google/生产/全仓验收；无版本/标签/Release/main操作 | Codex |
 | codex/quick-setup-safety | 管理员 API 密钥网页内存配置、跨页管理、轮换清除、权限显示、上传/下载接线与迟到结果保护；依赖后端固定17e5821d的受保护页面与生命周期授权，不合并其代码。前序63e883d快速配置修复保留；见 ADMIN_KEY_WEB_ACCESS.md | Node167/167；独立735672b管理员API3/3、8032260配置Node1/1（Python配置固定63e883d原样1/1）；固定后端归档+本前端真实loopback浏览器无Cookie跨页、模拟预算保存、错误key/清除/刷新及390px通过。无生产/付费模型/真实Drive/版本/标签/Release/main改动，整仓发布门禁交总控 | Codex |
