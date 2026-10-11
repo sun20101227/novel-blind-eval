@@ -76,6 +76,34 @@ function refreshSession(){
 }
 const sessionReady = refreshSession();
 sessionReady.catch(() => {});
+// A tab-scoped management capability, separate from the reader's Cookie identity.
+// Never persist this credential or put it in a URL, page template, or event detail.
+const adminAccess = (()=>{
+  let key='', verified=false, epoch=0;
+  const listeners=new Set();
+  const changed=()=>{updateHeaderSession();listeners.forEach(fn=>fn());};
+  const state=()=>({configured:!!key,verified,epoch});
+  const clear=()=>{key='';verified=false;epoch++;changed();};
+  const accept=stamp=>{if(stamp!==epoch)throw pageAbort();verified=true;changed();};
+  const reject=stamp=>{if(stamp===epoch){verified=false;changed();}};
+  async function validate(signal){
+    if(!key)throw new Error('请先在系统设置中配置管理员 API 密钥');
+    const stamp=epoch;
+    await requestApi('/api/admin/system/admin-api-key',{signal});
+    accept(stamp);return {...sessionState,admin_api_key:true};
+  }
+  async function configure(value,signal){
+    key=value.trim();verified=false;epoch++;changed();
+    if(!/^nbe_admin_[A-Za-z0-9_-]{43}$/.test(key))throw new Error('管理员 API 密钥格式不正确，请重新输入或清除');
+    return validate(signal);
+  }
+  function rotated(value,stamp){
+    if(!key||epoch!==stamp)return;
+    key=value;verified=true;epoch++;changed();
+  }
+  window.addEventListener?.('pagehide',clear);
+  return {state,clear,accept,reject,validate,configure,rotated,headers:()=>key?{'X-API-Key':key}:{},subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);}};
+})();
 let configFlight=null;
 function api(path, opts = {}){
   const {signal,...options}=opts;
@@ -98,13 +126,22 @@ function api(path, opts = {}){
 async function requestApi(path, opts = {}){
   checkActive(opts.signal);
   const read=(opts.method||'GET').toUpperCase()==='GET';
+  // Only unambiguous, same-origin management paths may carry an admin key.
+  const adminPath=/^\/api\/admin\//.test(path)&&!path.split(/[?#]/,1)[0].split('/').some(s=>/%|\\|^\.\.?$/.test(s));
+  const supplied={...(opts.headers||{})}, explicit=Object.keys(supplied).find(k=>k.toLowerCase()==='x-api-key');
+  const access=typeof adminAccess==='undefined'?null:adminAccess;
+  const stamp=access?.state().epoch;
+  if(explicit!==undefined&&!adminPath)delete supplied[explicit];
+  const keyHeaders=adminPath&&explicit===undefined?access?.headers()||{}:{};
+  const keyAuth=adminPath&&(explicit!==undefined||Object.keys(keyHeaders).length>0);
+  const managedKey=keyAuth&&access?.state().configured;
   // Cookie authentication remains authoritative on the server. Only writes
   // need to wait for CSRF, so independent reads can start together. Auth
   // endpoints establish or verify the session themselves; waiting for the
   // initial /api/auth/me would make login depend on a slow Drive/account read.
   const authBootstrap=['/api/auth/login','/api/auth/register','/api/auth/verify','/api/auth/forgot','/api/auth/resend'].includes(path);
   const maintenanceToken=/^\/api\/admin\/system(?:\/|$)/.test(path)&&typeof opts.headers?.['X-Admin-Token']==='string'&&opts.headers['X-Admin-Token'].trim();
-  if(!read&&!authBootstrap&&!maintenanceToken&&!sessionConfirmed)await refreshSession();
+  if(!read&&!authBootstrap&&!maintenanceToken&&!keyAuth&&!sessionConfirmed)await refreshSession();
   checkActive(opts.signal);
   const batch = new URLSearchParams(location.search).get('batch_id');
   if(batch && /^\d+$/.test(batch) && !/[?&]batch_id=/.test(path) && /^\/api\/(next|judge|battle|arena|results|admin\/(preferences|summarize|generation|generate-all|variants|training-export))([/?]|$)/.test(path))
@@ -114,10 +151,11 @@ async function requestApi(path, opts = {}){
     path += (path.includes('?') ? '&' : '?') + new URLSearchParams({automation_id:automationId,round:autoQuery.get('round') || '1'});
   for(let tries = 0; ; tries++){
     checkActive(opts.signal);
-    const headers={"Content-Type":"application/json","X-Access-Token":accessToken(),"X-CSRF-Token":sessionState.csrf,...(opts.headers||{})};
+    const headers={"Content-Type":"application/json","X-Access-Token":accessToken(),"X-CSRF-Token":sessionState.csrf,...keyHeaders,...supplied};
     let r,data;
     try{
-      ({response:r,data}=await fetchDecoded(path,{...opts,headers,body:opts.body?JSON.stringify(opts.body):undefined,credentials:'same-origin'},async response=>{
+      ({response:r,data}=await fetchDecoded(path,{...opts,headers,body:opts.rawBody??(opts.body?JSON.stringify(opts.body):undefined),credentials:'same-origin',...(keyAuth?{redirect:'error'}:{})},async response=>{
+        if(opts.responseType==='blob'&&response.ok)return response.blob();
         try{return await response.json();}catch(error){
           if(error.name==='AbortError')throw error;
           if(!response.ok)return {error:`服务器暂时无法完成请求（HTTP ${response.status}），请稍后刷新状态。`};
@@ -130,14 +168,16 @@ async function requestApi(path, opts = {}){
       const failure=new Error(message+(read?'':'；提交结果未确认，请先核对记录，避免重复提交'));
       failure.code=error.code||'network';throw failure;
     }
+    if(managedKey&&stamp!==access.state().epoch)throw pageAbort();
+    if(keyAuth&&r.status===401)access?.reject(stamp);
     // 私有部署：第一次访问要输入读者口令，存在本机浏览器里
-    if(r.status === 403 && data.error === '需要读者口令' && !path.startsWith('/api/auth/') && tries < 3){
+    if(!keyAuth&&r.status === 403 && data.error === '需要读者口令' && !path.startsWith('/api/auth/') && tries < 3){
       const t = prompt(tries ? "口令不对，请重新输入读者口令" : "这个网站只对受邀读者开放，请输入读者口令");
       if(t === null) throw new Error("需要读者口令");
       try{ localStorage.setItem("novel-blind-eval_access", t.trim()); }catch(e){}
       continue;
     }
-    if(r.status === 401 && !path.startsWith('/api/auth/') && location.pathname !== '/login' && location.pathname !== '/settings'){
+    if(!keyAuth&&r.status === 401 && !path.startsWith('/api/auth/') && location.pathname !== '/login' && location.pathname !== '/settings'){
       location.replace('/login?next=' + encodeURIComponent(location.pathname + location.search));
     }
     if(!r.ok){ const e = new Error(data.error || ("请求失败：" + r.status)); e.status = r.status; e.retryAfterMs=retryAfterMs(r.headers.get('Retry-After')); throw e; }
@@ -269,14 +309,20 @@ function header(current){
   };
   el.addEventListener("mouseover",showTip);el.addEventListener("focusin",showTip);
   el.addEventListener("mouseleave",hideTip);el.addEventListener("focusout",hideTip);el.addEventListener("scroll",hideTip,true);fold.addEventListener("click",hideTip);
+  let localMode=false;
   const configReady = api("/api/config");
+  configReady.then(c=>{localMode=c.storage_backend==='local';updateHeaderSession();}).catch(()=>{});
   configReady.then(c => { $("#siteName").textContent = c.site_name; $("#siteName").title = c.site_name; document.title = document.title.replace("novel-blind-eval", c.site_name); if(c.preview){const badge=document.createElement("div");badge.className="preview-banner";badge.textContent="界面预览 · 使用模拟云盘，未连接真实账号";document.body.prepend(badge);} }).catch(() => {});
   updateHeaderSession=()=>{const {user}=sessionState;
-    el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = user?.role !== 'admin');
+    const keyState=adminAccess.state();
+    el.querySelectorAll('[data-admin-link]').forEach(a => a.hidden = keyState.configured?!keyState.verified:user?.role !== 'admin');
     el.querySelectorAll('[data-user-link]').forEach(a => a.hidden = !user);
     const pending = user?.needs_username, name = pending ? '待设置用户名' : user?.username || '', caption = pending ? '请补设用户名' : '账户设置';
     $('#accountNav').innerHTML = user ? `<a class="account-link" href="/account" aria-label="${caption}（${esc(name)}）" ${current==='/account'?'aria-current="page"':''}><span class="avatar" aria-hidden="true">${esc(pending ? "?" : ([...name][0] || "?").toUpperCase())}</span><span class="account-text"><span class="account-name">${esc(name)}</span><span class="account-caption">${caption}</span></span></a><button class="account-logout" id="logoutBtn" aria-label="退出登录">${icon("logout")}<span>退出</span></button>` : `<a class="account-link" href="/login" aria-label="登录 / 注册">${icon("login")}<span class="account-text">登录 / 注册</span></a>`;
     $('#logoutBtn')?.addEventListener('click', async () => { try{ await api('/api/auth/logout', {method:'POST'}); location.replace('/login'); }catch(e){ toast(e.message); } });
+    if(keyState.configured){const state=document.createElement('a');state.href='/settings#security';state.className='meta';state.textContent=keyState.verified?'管理员密钥已启用 · 更换 / 清除':'管理员密钥待验证 · 配置 / 清除';$('#accountNav').append(state);}
+    $('#localNav').hidden=!(localMode&&(keyState.configured?keyState.verified:user?.role==='admin'));
+    $('#localNav').innerHTML=[['/operations','云端运维','operations'],['/update','版本更新','update']].map(link).join('');
   };
   function sessionFailed(){
     updateHeaderSession();
@@ -290,18 +336,15 @@ function header(current){
       e.target.disabled=true;try{await refreshSession();}catch{sessionFailed();}
     };
   }
+  updateHeaderSession();
   sessionReady.then(updateHeaderSession).catch(sessionFailed);
-  Promise.all([configReady, sessionReady]).then(([c, {user}]) => {
-    if(c.storage_backend === 'local' && user?.role === 'admin'){
-      $('#localNav').hidden = false;
-      $('#localNav').innerHTML = [['/operations','云端运维','operations'],['/update','版本更新','update']].map(link).join('');
-    }
-  }).catch(() => {});
 }
 
 // Persistent shell with lazy page controllers; no framework or build-time dependency.
 const App = (()=>{
-  const routes=new Set(['/long-arena','/','/read','/results','/submit','/admin','/about','/account','/users','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context','/participate','/uploads']);
+  const routes=new Set(['/human-ai-inventory','/model-evolution','/long-arena','/','/read','/results','/submit','/admin','/about','/account','/users','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context','/participate','/uploads']);
+  const adminPages=new Set(['/human-ai-inventory','/model-evolution','/admin','/users','/settings','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context']);
+  const access=typeof adminAccess==='undefined'?null:adminAccess;
   const templates=new Map(), controllersCache=new Map(), dirty=new Set();
   let navigation=null, active=null, activeMotion=null, sequence=0, index=history.state?.appIndex || 0, restoring=false;
   history.replaceState({...history.state,appIndex:index},'');
@@ -337,7 +380,9 @@ const App = (()=>{
     on(r,'close',e=>{if(e.target.tagName==='DIALOG')dirty.forEach(el=>{if(e.target.contains(el))dirty.delete(el);});},{capture:true});
     activeMotion=Motion.scope(r,lifetime.signal);
     document.querySelectorAll('head style,head link[rel="stylesheet"]').forEach(e=>{if(!e.hasAttribute('data-app-fonts')&&(e.tagName==='STYLE'||!new URL(e.href).pathname.endsWith('/app.css')))e.dataset.pageStyle='';});
-    const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:sessionConfirmed?Promise.resolve(sessionState):refreshSession(),on,
+    const ready=access?.state().configured&&adminPages.has(location.pathname)?access.validate(lifetime.signal):sessionConfirmed?Promise.resolve(sessionState):refreshSession();
+    ready.catch(()=>{});
+    const context={motion:activeMotion,$:s=>r.querySelector(s),api:scopedApi,document:localDocument,header,sessionReady:ready,adminAccess:access,on,
       poll:(task,options={})=>createReadPoll(task,{...options,signal:lifetime.signal,document:localDocument}),pollStatus,
       setTimeout:(fn,ms)=>schedule(fn,ms,false),setInterval:(fn,ms)=>schedule(fn,ms,true),
       toast:(...args)=>{if(!lifetime.signal.aborted)toast(...args);},signal:lifetime.signal};
@@ -346,9 +391,12 @@ const App = (()=>{
   }
   async function template(url,signal){
     const key=url.pathname+url.search;
-    if(templates.has(key))return templates.get(key);
-    const {response,data:html}=await fetchDecoded(key,{credentials:'same-origin',signal,headers:{'X-Page-Navigation':'1'}},r=>r.text());
-    if(!response.ok)throw new Error(response.status===401?'登录已过期，请重新登录':`页面加载失败（HTTP ${response.status}）`);
+    const keyMode=access?.state().configured&&adminPages.has(url.pathname)&&url.pathname!=='/settings',stamp=access?.state().epoch;
+    if(!keyMode&&templates.has(key))return templates.get(key);
+    const endpoint=keyMode?'/api/admin/page?path='+encodeURIComponent(url.pathname):key;
+    const {response,data:html}=await fetchDecoded(endpoint,{credentials:'same-origin',cache:'no-store',signal,headers:{'X-Page-Navigation':'1',...(keyMode?access.headers():{})},...(keyMode?{redirect:'error'}:{})},r=>r.text());
+    if(keyMode){if(stamp!==access.state().epoch)throw pageAbort();if(response.status===401)access.reject(stamp);if(response.ok)access.accept(stamp);}
+    if(!response.ok)throw new Error(response.status===401?(keyMode?'管理员 API 密钥无效，请在系统设置重新配置或清除':'登录已过期，请重新登录'):`页面加载失败（HTTP ${response.status}）`);
     if(!/^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))throw new Error('页面返回格式异常，当前页面已保留。请重试或进入登录 / 系统设置检查服务状态。');
     const doc=new DOMParser().parseFromString(html,'text/html');
     if(!doc.querySelector('main'))throw new Error('页面内容不完整，当前页面已保留，请稍后重试。');
@@ -356,7 +404,9 @@ const App = (()=>{
     const nextRevision=doc.querySelector('meta[name="app-revision"]')?.content || '';
     if(revision&&!nextRevision)throw new Error('页面缺少版本信息，当前页面已保留，请稍后重试。');
     if(nextRevision!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
-    const value={doc,url:new URL(response.headers.get('X-Page-Target') || response.url,location.href)};
+    const value={doc,url:new URL(response.headers.get('X-Page-Target') || (keyMode?key:response.url),location.href)};
+    if(value.url.origin!==location.origin||!routes.has(value.url.pathname))throw new Error('页面目标无效，当前页面已保留');
+    if(keyMode){value.url.search=url.search;return value;}
     if(templates.size>=12)templates.delete(templates.keys().next().value);
     templates.set(key,value);return value;
   }
@@ -381,13 +431,18 @@ const App = (()=>{
     try{
       // Check authentication/version even when the page template came from memory.
       const prepared=template(url,navSignal).then(async next=>({...next,controllers:await pageControllers(next.doc,navSignal)}));
-      const [next,{response:authResponse,data:nextSession}]=await Promise.all([prepared,fetchDecoded('/api/auth/me',{credentials:'same-origin',cache:'no-store',signal:navSignal})]);
+      const keyMode=access?.state().configured&&adminPages.has(url.pathname),stamp=access?.state().epoch;
+      const [next,auth]=await Promise.all([prepared,keyMode?null:fetchDecoded('/api/auth/me',{credentials:'same-origin',cache:'no-store',signal:navSignal})]);
       if(turn!==sequence)return;
-      if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
-      if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
-      if(turn!==sequence)return;acceptSession(nextSession);
-      if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
-      if(['/admin','/workspace','/jobs','/library','/automation','/integrations','/operations','/update','/experiments','/long-context'].includes(next.url.pathname)&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      if(keyMode){if(stamp!==access.state().epoch)throw pageAbort();}
+      else{
+        const {response:authResponse,data:nextSession}=auth;
+        if(authResponse.headers.get('X-App-Revision') && authResponse.headers.get('X-App-Revision')!==revision){const error=new Error('正在载入更新后的版本');error.updated=true;throw error;}
+        if(!authResponse.ok)throw new Error('无法确认登录状态，请稍后重试');
+        if(turn!==sequence)return;acceptSession(nextSession);
+        if(!sessionState.user&&!['/about','/settings'].includes(next.url.pathname)){location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));return;}
+        if(adminPages.has(next.url.pathname)&&next.url.pathname!=='/settings'&&sessionState.user?.role!=='admin')throw new Error('此页面需要管理员账户');
+      }
       if(turn!==sequence)return;
       const doc=next.doc.cloneNode(true), r=root();
       const pageScripts=[...doc.querySelectorAll('body script')];pageScripts.forEach(s=>s.remove());
@@ -409,11 +464,23 @@ const App = (()=>{
     }catch(e){if(turn===sequence&&e.name!=='AbortError'){if(e.login)location.assign('/login?next='+encodeURIComponent(url.pathname+url.search));else if(e.updated)location.assign(url.href);else toast(e.message,6000);}}finally{clearTimeout(loading);if(turn===sequence)document.documentElement.classList.remove('page-loading');}
   }
   document.addEventListener('click',e=>{
-    const link=e.target.closest('a[href]');if(!link||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||link.target||link.hasAttribute('download'))return;
-    const url=new URL(link.href);if(url.origin!==location.origin||!routes.has(url.pathname)||url.hash&&url.pathname===location.pathname&&url.search===location.search)return;
+    const link=e.target.closest('a[href]');if(!link||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||link.target)return;
+    const url=new URL(link.href);
+    if(access?.state().configured&&url.origin===location.origin&&url.pathname.startsWith('/api/admin/')){
+      e.preventDefault();
+      const lifetime=active?.signal;
+      api(url.pathname+url.search,{signal:lifetime,responseType:'blob'}).then(blob=>{
+        checkActive(lifetime);
+        const objectUrl=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=objectUrl;
+        anchor.download=link.download||url.searchParams.get('name')||'training-export.jsonl';anchor.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+      }).catch(err=>{if(err.name!=='AbortError')toast(err.message,6000);});return;
+    }
+    if(link.hasAttribute('download')||url.origin!==location.origin||!routes.has(url.pathname)||url.hash&&url.pathname===location.pathname&&url.search===location.search)return;
     e.preventDefault();navigate(url.href);
   });
   window.addEventListener('popstate',async e=>{if(restoring){restoring=false;return;}const target=e.state?.appIndex;if(target===undefined){location.reload();return;}const previous=index;const changed=await navigate(location.href,{pop:true});if(changed)index=target;else if(previous!==target){restoring=true;history.go(previous-target);}});
   window.addEventListener('beforeunload',e=>{if(dirty.size){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('pagehide',()=>{navigation?.abort();active?.abort();templates.clear();});
+  window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
   return {mount,navigate,get motion(){return activeMotion;},saved:(scope)=>{for(const el of dirty)if(!scope||scope.contains(el))dirty.delete(el);},get signal(){return active?.signal;}};
 })();

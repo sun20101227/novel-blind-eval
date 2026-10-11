@@ -10,7 +10,7 @@ globalThis.EvolutionPlans = {
       if (!cycle?.candidate_id) return `<h3>${esc(plan.name)}</h3><p>${esc(statuses[plan.status] || plan.status)}；尚未创建本轮候选。</p>`;
       const eligible = cycle.status === 'selected' && evidence.ready && evidence.eligible;
       const groups = (evidence.groups || []).map(g => `<li>案例 #${Number(g.case_id)} · ${Number(g.independent_readers || 0)}/${Number(plan.spec.min_readers)} 位独立读者 · ${g.ready ? (g.eligible ? '达到本组门槛' : '未达到本组门槛') : g.waiting_reason === 'fresh_readers' ? '等待双方全部章节的新票' : '等待全新对照正文生成'}${g.paired_delta == null ? '' : ' · 成对差值 ' + Number(g.paired_delta).toFixed(3)}</li>`).join('');
-      return `<h3>${esc(plan.name)} · 候选 #${Number(cycle.candidate_id)}</h3><p>${esc(statuses[plan.status] || plan.status)}</p><p>仅计当前候选新生成双臂正文的完整成对新票；旧票、来源原评分、管理员代填不计入。</p><ul>${groups || '<li>尚未建立真人复评组，等待模型比较通过。</li>'}</ul><p>${eligible ? '本轮研究门槛已通过，仍未自动启用正式写法。' : '新票或评测门槛尚未通过，不能正式批准。'} 有限样本不代表普遍质量提升。</p><div class="evo-actions"><button data-plan-action="approve" data-id="${esc(plan.id)}" ${!canWrite || !eligible || candidate.status !== 'draft' ? 'disabled' : ''}>批准此候选</button>${candidate.status === 'approved' ? `<button data-plan-action="publish" data-id="${esc(plan.id)}" ${!canWrite || !eligible ? 'disabled' : ''}>启用为正式写法</button>` : ''}<span>${candidate.status === 'approved' ? '候选已批准，尚待明确启用。' : candidate.status === 'published' ? '候选已明确启用。' : '正式批准与启用仅限主管理员。'}</span></div>`;
+      return `<h3>${esc(plan.name)} · 候选 #${Number(cycle.candidate_id)}</h3><p>${esc(statuses[plan.status] || plan.status)}</p><p>仅计当前候选新生成双臂正文的完整成对新票；旧票、来源原评分、管理员代填不计入。</p><ul>${groups || '<li>尚未建立真人复评组，等待模型比较通过。</li>'}</ul><p>${eligible ? '本轮研究门槛已通过，仍未自动启用正式写法。' : '新票或评测门槛尚未通过，不能正式批准。'} 有限样本不代表普遍质量提升。</p><div class="evo-actions"><button data-plan-action="approve" data-id="${esc(plan.id)}" ${!canWrite || !eligible || candidate.status !== 'draft' ? 'disabled' : ''}>批准此候选</button>${candidate.status === 'approved' ? `<button data-plan-action="publish" data-id="${esc(plan.id)}" ${!canWrite || !eligible ? 'disabled' : ''}>启用为正式写法</button>` : ''}<span>${candidate.status === 'approved' ? '候选已批准，尚待明确启用。' : candidate.status === 'published' ? '候选已明确启用。' : '正式批准与启用需要主管理员账号或有效管理员 API 密钥。'}</span></div>`;
     }
     async function refresh() {
       if (busy) return;
@@ -62,9 +62,9 @@ globalThis.EvolutionPlans = {
       } catch(e) { toast(e.message); }
       finally { busy = false; await refresh(); }
     };
-    sessionReady.then(async ({user}) => {
-      canWrite = user?.is_primary_admin === true;
-      $('#planPermission').textContent = canWrite ? '主管理员：可创建、启停和批准；正式启用仍需单独确认。' : '只读管理员：可查看计划与证据；创建、启停、正式批准及启用仅限主管理员。';
+    sessionReady.then(async ({user,admin_api_key}) => {
+      canWrite = admin_api_key === true || user?.is_primary_admin === true;
+      $('#planPermission').textContent = canWrite ? '已获得管理权限：可创建、启停和批准；正式启用仍需单独确认。' : '只读管理员：可查看计划与证据；创建、启停、正式批准及启用需要主管理员账号或有效管理员 API 密钥。';
       const [overview, data] = await Promise.all([api('/api/admin/overview'), api(root + '/datasets')]);
       $('#planBase').innerHTML = overview.variants.filter(v => v.kind === 'prompt' && v.status === 'approved' && !v.internal).map(v => `<option value="${v.id}">${esc(v.name)}</option>`).join('');
       const options = data.datasets.filter(d => d.source === 'holdout' && d.status === 'approved').map(d => `<option value="${d.id}">${esc(d.name)} · #${d.id}</option>`).join('');

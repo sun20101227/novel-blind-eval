@@ -9,7 +9,7 @@ function plan(id, candidate) {
     spec:{max_cycles:1,min_readers:3}, usage:{calls:8,reserved_tokens:1000},
     cycles:[{candidate_id:candidate,status:'awaiting_readers'}]};
 }
-function fixture(primary = true) {
+function fixture(primary = true, adminKey = false) {
   const elements = new Map(), calls = [], pollers = [], messages = [];
   const $ = key => {
     if (!elements.has(key)) elements.set(key,{value:'',checked:false,disabled:false,innerHTML:'',textContent:''});
@@ -38,7 +38,7 @@ function fixture(primary = true) {
     if (url.endsWith('/datasets')) return {datasets:[{id:1,name:'model',source:'holdout',status:'approved'},{id:2,name:'reader',source:'holdout',status:'approved'}]};
     throw Error(url);
   };
-  f.control = f.ctx.EvolutionPlans.setup({$,api,sessionReady:Promise.resolve({user:{is_primary_admin:primary}}),toast:message=>messages.push(message),poll:fn=>pollers.push(fn)});
+  f.control = f.ctx.EvolutionPlans.setup({$,api,sessionReady:Promise.resolve({user:{is_primary_admin:primary},admin_api_key:adminKey}),toast:message=>messages.push(message),poll:fn=>pollers.push(fn)});
   f.ready = async () => { await new Promise(setImmediate); await f.control.refresh(); };
   f.submit = () => $('#planForm').onsubmit({preventDefault(){}});
   f.action = (action,id='a') => $('#evolutionPlans').onclick({target:{closest:()=>({disabled:false,dataset:{planAction:action,id}})}});
@@ -120,4 +120,10 @@ test('a proposing cycle without a candidate does not request an invalid candidat
   await f.ready();
   assert.match(f.$('#planDetail').innerHTML,/正在提议候选/);
   assert.equal(f.calls.some(c=>c.url.includes('/candidates/')),false);
+});
+
+test('validated administrator key enables plan controls without forging a primary user',async()=>{
+  const f=fixture(false,true);await f.ready();assert.equal(f.$('#planFields').disabled,false);
+  assert.match(f.$('#planPermission').textContent,/已获得管理权限/);
+  f.fill();await f.submit();assert.equal(f.posts().length,1);
 });

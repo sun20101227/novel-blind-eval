@@ -21,7 +21,7 @@ window.ModelGovernanceEditor ||= class {
     if(!this.dirty){this.field('calls').value=data.limits.daily_calls;this.field('tokens').value=data.limits.daily_tokens;}
     for(const name of ['calls','tokens','save','pause'])this.field(name).disabled=!data.can_manage;
     this.field('pause').textContent=data.limits.paused?'恢复模型请求':'暂停模型请求';
-    this.field('permission').textContent=data.can_manage?'当前主管理员可调整预算和确认未知结果。':'调整预算和确认未知结果需要主管理员账号登录；管理密钥不能代替账号会话。';
+    this.field('permission').textContent=data.can_manage?'已获得管理权限，可调整预算和确认未知结果。':'调整预算和确认未知结果需要主管理员账号或有效管理员 API 密钥。';
     App.motion.patch(this.field('unknown'),data.calls.filter(c=>['sending','uncertain'].includes(c.status)).map(c=>`<div class="service-block" data-motion-key="${esc(c.id)}"><p>${esc(c.subsystem)} · ${esc(c.created_at)} · ${c.active?'执行中':'结果未确认'} · 预留 ${esc(c.reserved_tokens)} token</p><button class="ghost" data-governance-ack="${esc(c.id)}" ${!data.can_manage||c.active?'disabled':''}>确认可能重复计费</button></div>`).join('')||'<p class="meta">最近 100 条记录中没有未知结果。</p>');
   }
   async click(e){

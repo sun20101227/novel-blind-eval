@@ -29,3 +29,9 @@ node --test tests/*.test.cjs
 ```
 
 原始本地日志：`outputs/quick-setup-regression.log`、`outputs/quick-setup-node.log`。前端状态测试使用 VM 和表单替身，另有后端真实本地 HTTP；没有把它们宣称为完整浏览器视觉验收。未跑整仓 Python 发布门禁、真实模型或生产服务；最终组合、发布及部署由总控负责。
+
+## 固定独立验收
+
+快速配置候选 **63e883d1b7a9b4fc29c6c08e28bca4138add9497**，独立验收 **8032260b307e5473e1d5c7c20b70331049b4e472**（`codex/release-audit-regressions`）。原样导出并运行 `WireAndSetup.test_failed_quick_setup_keeps_all_working_routes`：Python **1/1**；`release-audit-setup.test.cjs`：Node **1/1**。没有修改独立断言，测试仅使用合成模型和临时 HTTP。
+
+后续管理员网页密钥接入独立记录在 [ADMIN_KEY_WEB_ACCESS.md](ADMIN_KEY_WEB_ACCESS.md)，不改变本提交的模型测试和路由安全行为。

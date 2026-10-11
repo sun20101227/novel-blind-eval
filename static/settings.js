@@ -1,13 +1,25 @@
-App.mount(({ $, api, document, header, sessionReady, poll, pollStatus, setTimeout, toast, on, signal }) => {
+App.mount(({ $, api, document, header, sessionReady, adminAccess, poll, pollStatus, setTimeout, toast, on, signal }) => {
 header("");
 let token = sessionStorage.getItem("novel-blind-eval_admin") || "", current = null, candidate = "";
-const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token}});
+if(token.startsWith('nbe_admin_')){sessionStorage.removeItem('novel-blind-eval_admin');token='';}
+const adminApi = (path, opts = {}) => api(path, {...opts, headers:{"X-Admin-Token":token,...opts.headers}});
 const mailEditor = new MailSettingsEditor($("#mailSettings"), adminApi);
 const modelEditor = new ModelServicesEditor($("#modelServices"), adminApi, setTimeout);
-const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal);
+const keyEditor = new AdminKeyEditor($('#adminKeySettings'), adminApi, on, signal, adminAccess,()=>{current=null;$('#panel').hidden=true;$('#login').hidden=false;renderAccess();},()=>adminAccess?.state().verified===true||(!token&&sessionState.user?.is_primary_admin===true));
 const governanceEditor = new ModelGovernanceEditor($('#modelGovernance'), api, on, signal);
 const setupAssistant = new SetupAssistant($('#setupAssistant'), adminApi, on, signal, ()=>modelEditor.load(false));
 const panelLoads=new Map();
+let settingsAttempt=0;
+function renderAccess(){
+  const state=adminAccess?.state();
+  if($('#adminAccessStatus'))$('#adminAccessStatus').textContent=state?.configured?(state.verified?'正在使用管理员 API 密钥。':'管理员 API 密钥未通过验证，请更换或清除。'):(token?'正在使用旧管理口令；密钥生命周期操作仍需主管理员账号或有效管理员密钥。':'使用账号会话管理，或配置管理员 API 密钥。');
+  if($('#clearAdminKey'))$('#clearAdminKey').hidden=!state?.configured;
+  if($('#changeAdminKey')){$('#changeAdminKey').hidden=false;$('#changeAdminKey').textContent=state?.configured?'更换管理员密钥':'配置管理员密钥';}
+}
+renderAccess();
+const unsubscribeAccess=adminAccess?.subscribe(renderAccess);
+signal?.addEventListener('abort',()=>unsubscribeAccess?.(),{once:true});
+signal?.addEventListener('abort',()=>{$('#adminToken').value='';},{once:true});
 function loadPanel(name,force=false){
   const loaders={model:async()=>{await Promise.all([setupAssistant.load(),modelEditor.load(false)]);await governanceEditor.load();},mail:()=>mailEditor.load(),security:()=>keyEditor.load()};
   if(!loaders[name])return Promise.resolve();
@@ -195,7 +207,7 @@ function renderHealth(h){
 
 async function load(){
   current = await adminApi("/api/admin/system");
-  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;$('#settingsRecovery').hidden=true;
+  $("#login").hidden=true; $("#panel").hidden=false; $("#logout").hidden=!token;$("#settingsLoading").hidden=true;$('#settingsRecovery').hidden=true;renderAccess();
   const s=current.storage;
   renderStorage(s);
   renderHealth(current.health);
@@ -245,10 +257,25 @@ document.addEventListener("click",async e=>{
   if(b.closest('[data-panel="downloads"]')&&!b.dataset.section){await downloadClick(b);return;}
   if(b.dataset.section){showSection(b.dataset.section,true);return;}
   if(b.classList.contains("menu-toggle"))return;
+  if(b.id==='changeAdminKey'){$('#login').hidden=false;$('#adminCredentialKind').value='api';$('#adminToken').focus();return;}
+  if(b.id==='clearAdminKey'){settingsAttempt++;adminAccess.clear();current=null;panelLoads.clear();keyEditor.clear();$('#adminToken').value='';$('#panel').hidden=true;$('#login').hidden=false;renderAccess();return;}
   if(b.id==="logout"){sessionStorage.removeItem("novel-blind-eval_admin");token="";location.reload();return;}
   b.disabled=true;
   try{
-    if(b.id==="loginBtn"){token=$("#adminToken").value.trim();await loadAuthorizedSettings(true);sessionStorage.setItem("novel-blind-eval_admin",token);$("#adminToken").value="";}
+    if(b.id==="loginBtn"){
+      settingsAttempt++;
+      const value=$('#adminToken').value.trim(),kind=$('#adminCredentialKind')?.value||(value.startsWith('nbe_admin_')?'api':'legacy');
+      if(kind==='api'){
+        token='';sessionStorage.removeItem('novel-blind-eval_admin');
+        try{await adminAccess.configure(value,signal);}finally{$('#adminToken').value='';renderAccess();}
+      }else{
+        if(value.startsWith('nbe_admin_'))throw new Error('这是管理员 API 密钥，请选择对应的认证方式');
+        adminAccess?.clear();token=value;
+      }
+      panelLoads.clear();keyEditor.clear();await loadAuthorizedSettings(true);
+      if(kind==='legacy')sessionStorage.setItem('novel-blind-eval_admin',token);
+      $('#adminToken').value='';
+    }
     else if(b.id==='settingsRetry')await loadAuthorizedSettings(true);
     else if(b.id==="refresh")await load();
     else if(b.id==="authorize"){
@@ -304,26 +331,33 @@ poll(async()=>{
   // Polling updates status only; it must never re-fill an edited form.
   storageChanged=current&&next.storage.ready!==current.storage.ready;
   renderStorage(next.storage);if(current)current.updates=next.updates;renderUpdates(next.updates);
-},{interval:20000,maxDelay:120000,paused:()=>!current||(!token&&sessionState.user?.role!=='admin')||$('#panel').hidden,
+},{interval:20000,maxDelay:120000,paused:()=>!current||(!token&&!adminAccess?.state().verified&&sessionState.user?.role!=='admin')||$('#panel').hidden,
   onState:s=>{pollStatus(sync,s);if(storageChanged)sync.textContent+=' · 云盘状态已变化，当前输入已保留；完成编辑后刷新页面以重新载入设置。';}});
 function settingsFailed(err){
   if(signal?.aborted||err.name==='AbortError')return;
   $('#settingsLoading').hidden=false;
-  $('#settingsLoading').textContent=err.status===401||err.status===403?'请使用管理员账户登录，或输入服务器管理口令。':'设置暂时无法加载，请检查连接后重试。已有登录状态和输入已保留。';
+  $('#settingsLoading').textContent=err.status===401||err.status===403?'请使用管理员账户登录，或配置管理员 API 密钥 / 服务器管理口令。':'设置暂时无法加载，请检查连接后重试。已有登录状态和输入已保留。';
   $('#settingsRecovery').hidden=false;$('#login').hidden=false;
-  if(!current||err.status===401||err.status===403)$('#panel').hidden=true;
+  if(!current||adminAccess?.state().configured&&!adminAccess.state().verified||err.status===401||err.status===403)$('#panel').hidden=true;
+  renderAccess();
 }
 async function loadAuthorizedSettings(refresh=false){
+  const attempt=++settingsAttempt;
+  try{
   // Unknown cookie identity must not open a management panel. An explicitly
   // supplied host token instead authenticates at the protected recovery API.
   $('#settingsLoading').hidden=false;
   $('#settingsLoading').textContent=token?'正在读取管理员设置…':'正在验证管理员会话…';
-  if(!token){
+  if(adminAccess?.state().configured){
+    await adminAccess.validate(signal);
+  }else if(!token){
     const {user}=await (refresh?refreshSession():sessionReady);
     if(signal?.aborted)return;
     if(user?.role!=='admin')throw Object.assign(new Error('需要管理员账号'),{status:user?403:401});
   }
-  return load();
+  if(attempt!==settingsAttempt||signal?.aborted)return;
+  return await load();
+  }catch(error){if(attempt!==settingsAttempt||signal?.aborted)return;throw error;}
 }
 on(document,'nbe:retry-session',event=>{
   if($('#settingsRecovery').hidden)return;

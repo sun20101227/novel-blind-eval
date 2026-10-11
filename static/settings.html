@@ -8,9 +8,11 @@
 <body><main class="wrap settings-page">
 <div class="page-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h1>系统设置</h1><p class="lead">整理好工具，把注意力留给故事。</p></div><button class="ghost" id="logout" hidden>退出管理</button></div>
 <p id="settingsLoading" role="status">正在验证管理员会话…</p>
-<div id="settingsRecovery" class="note warn" hidden><p>账户或云盘连接异常时，仍可尝试服务器管理口令。操作结果以服务器确认为准。</p><div class="actions"><button type="button" class="ghost" id="settingsRetry">重试账户状态与设置</button><a href="/login?next=/settings">账户登录 / 找回密码</a></div></div>
-<section id="login" class="card login-card" hidden><span class="login-mark" aria-hidden="true">✦</span><h2>回到你的工作空间</h2><p class="lead">输入服务器管理口令，管理云盘、模型与项目更新。</p><p class="meta"><a href="/login?next=/settings">使用管理员账户登录</a></p>
-<label class="f"><span>管理口令</span><input type="password" id="adminToken" autocomplete="current-password" placeholder="输入你的管理口令"></label>
+<div class="note" aria-label="网页管理认证"><p id="adminAccessStatus" role="status"></p><p class="meta">管理员 API 密钥仅保留在当前标签页内存，可在站内切换管理页面。刷新、关闭页面或跳转站外后需要重新输入；不会赋予读者登录或投票身份。</p><div class="actions"><button type="button" class="ghost" id="changeAdminKey" hidden>更换管理员密钥</button><button type="button" class="ghost" id="clearAdminKey" hidden>清除本页密钥</button></div></div>
+<div id="settingsRecovery" class="note warn" hidden><p>账户或云盘连接异常时，仍可尝试管理员 API 密钥或服务器管理口令。操作结果以服务器确认为准。</p><div class="actions"><button type="button" class="ghost" id="settingsRetry">重试账户状态与设置</button><a href="/login?next=/settings">账户登录 / 找回密码</a></div></div>
+<section id="login" class="card login-card" hidden><span class="login-mark" aria-hidden="true">✦</span><h2>回到你的工作空间</h2><p class="lead">选择管理认证方式，连接云盘、模型与项目更新。</p><p class="meta"><a href="/login?next=/settings">使用管理员账户登录</a></p>
+<label class="f"><span>认证方式</span><select id="adminCredentialKind"><option value="api">管理员 API 密钥</option value="legacy">服务器管理口令（初装 / 恢复）</option></select></label>
+<label class="f"><span>管理员 API 密钥 / 管理口令</span><input type="password" id="adminToken" autocomplete="off" spellcheck="false" placeholder="输入所选类型的凭据"></label>
 <button class="solid" id="loginBtn">进入设置</button>
 </section>
 <div id="panel" hidden>
