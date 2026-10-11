@@ -143,6 +143,8 @@
 | claude/program-reading-745317 | 任务确认重试同步确认全站账本（长篇/人工AI/生成/自动导入卡死修复）；模型快速配置、手动模型ID、就绪检查；云盘写入核对重试；管理员API密钥等同主管理员；截断正文续写；拆分admin路由；系统健康；文档索引。用户在本对话明确要求发布 2.6.12 | 本机 Node 150/150；拆分前后 Python 802 项结果一致（3 项 Windows 控制台编码失败，UTF-8 下通过）；新增与改动相关测试全部通过；全量以标签触发的 Linux CI 为准 | Claude |
 | claude/program-reading-745317 | server-v2.6.12 标签 Linux 校验失败（4 项测试断言旧的账本确认与管理员密钥规则），未发 Release，标签保留；更新测试为新规则后以 2.6.13 发布 | 失败的 4 项本机通过；以 server-v2.6.13 标签的 Linux CI 为准 | Claude |
 
+| codex/truncated-writing-continuation | 安全测试独立小补丁：仅给 settings/ops 模型测试正常成功模拟 choice 补 finish_reason=stop，原 78 处断言不变；核对本分支及953cb2d组合全部协议/结果夹具，未发现其他成功结束标记遗漏，保留缺标记/断流/截断反例。详见 TRUNCATED_WRITING_CONTINUATION.md；不改业务和文档索引 | 原 server_safety 13 + API 17 + 协议5 + 续写17共52/52（131.003秒）；原样87561f2独立相关4/4（12.884秒）；零跳过。模拟模型/Drive、无生产；最终组合全量交独立验收。未改版本/标签/Release/main | Codex 写作 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
