@@ -29,3 +29,23 @@
 独立验收来源：`8032260b307e5473e1d5c7c20b70331049b4e472` 的 `tests/test_release_audit_regressions.py`，只运行 WireAndSetup 的两种续写方法及 GenerationAccounting；其他负责人缺陷不在本分支修复。
 
 未调用真实模型、Google 或生产服务，未验证付费模型质量或生产吞吐。预算不足仍会停止；结构化输出截断仍需核对。未修改版本、标签、Release 或推送 main。
+
+## 固定候选独立验收
+
+- 功能候选 SHA：`5e7bbf7374961c46bb28a34513472f36124ae2f0`。
+- 独立测试 SHA：`8032260b307e5473e1d5c7c20b70331049b4e472`。
+- 原样导出文件 SHA256：`7d3caf725db577ff8171134b734fe496d7934ddbcd22cee2a70507bd1165bc24`。
+- 结果：**4/4 通过，11.225 秒**。从 Git 对象导出到临时目录，`PYTHONPATH` 包含临时目录、候选根目录和 `tests`；未合并其他业务补丁，未修改独立测试。
+
+```text
+python -B -m unittest -v \
+  test_release_audit_regressions.WireAndSetup.test_registered_transport_continues_and_accounts_both_requests \
+  test_release_audit_regressions.WireAndSetup.test_legacy_transport_continues_and_accounts_both_requests \
+  test_release_audit_regressions.GenerationAccounting
+```
+
+真实断点链路为 prepare → 截断 draft → continuation → revise，四次物理请求、四个独立计费身份；同一显式 scope 重放不会新发请求。独立 unknown 方法也验证了确认不退费、Drive 重连不清账，以及正常 prepare/draft/revise 仍为三个 checkpoint。
+
+同一固定候选 `5e7bbf7`：`test_auto_generation`、`test_writing_continuation_transport`、`test_protocols` 合计 **43/43**，106.234 秒；其中新增真实 HTTP 续写专项 **15/15**。`git diff --check` 通过。
+
+候选提交前最终专项：续写与 setup/recovery **25/25**；人工 AI worker＋自动生成治理＋server workflows **19/19**。扩展回归曾运行 100 项，其中 99 过、1 项发现普通完整正文额外产生片段 checkpoint；修复布局后，对应 server workflows 14 项已包含在上述 19/19 中通过，独立 unknown 检查也再次确认三个正常 checkpoint。资源治理/编排与当时的续写专项合计 **37/37**。这些组合有重叠，不累计成全量通过数；未重跑无关全量或页面测试。
