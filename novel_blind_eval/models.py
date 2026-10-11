@@ -200,7 +200,7 @@ def remove(kind, identifier, confirmation):
         return dict(ok=True, warning=warning)
 
 
-def save_group(data, gid=None):
+def save_group(data, gid=None, *, discover_catalog=True):
     with db.write(), db.connect() as c:
         old = group(c, gid) if gid else None
         name = str(data.get("name", old["name"] if old else "")).strip()
@@ -228,7 +228,8 @@ def save_group(data, gid=None):
             c.execute("UPDATE model_groups SET endpoint_revision=endpoint_revision+1 WHERE id=?", (gid,))
             c.execute("UPDATE model_profiles SET enabled=0 WHERE group_id=?", (gid,))
         result = group_public(group(c, gid))
-    start_discovery(gid)
+    if discover_catalog:
+        start_discovery(gid)
     return result
 
 
@@ -306,7 +307,7 @@ def parameters(data):
     return result
 
 
-def bind(c, data, pid=None):
+def bind(c, data, pid=None, *, activate=True):
     old = profile(c, pid) if pid else None
     previous = json.loads(old["snapshot"]) if old else {}
     g = group(c, data.get("group_id", old["group_id"] if old else ""))
@@ -331,9 +332,10 @@ def bind(c, data, pid=None):
               "ON CONFLICT(id) DO UPDATE SET name=excluded.name,group_id=excluded.group_id,model=excluded.model,revision=excluded.revision,enabled=excluded.enabled,snapshot=excluded.snapshot,tested_at=NULL,test_error=''",
               (pid, name, g["id"], model, revision, int(enabled), encode(snap), db.now()))
     c.execute("INSERT OR IGNORE INTO model_profile_versions VALUES(?,?,?,?)", (pid, revision, encode(snap), db.now()))
-    if not db.get_meta(c, "model_routing"):
+    if activate and not db.get_meta(c, "model_routing"):
         db.set_meta(c, "model_routing", encode({"generation": pid, "analysis": "", "improvement": ""}))
-    db.set_meta(c, "model_registry_active", "1")
+    if activate:
+        db.set_meta(c, "model_registry_active", "1")
     db.set_meta(c, "requires_models_v2", "1")
     return profile_public(profile(c, pid))
 
@@ -398,6 +400,8 @@ def routing(c, data):
                 select_snapshot(c, value)
             routes[key] = value
     db.set_meta(c, "model_routing", encode(routes))
+    # Detect intervening edits even if another request changes a route and then restores it.
+    db.set_meta(c, "model_routing_revision", str(int(db.get_meta(c, "model_routing_revision") or 0) + 1))
     return routes
 
 
@@ -483,9 +487,26 @@ def migrate(c):
     db.set_meta(c, "models_migrated_v1", "1")
 
 
-def test_profile(pid):
-    with db.connect() as c:
-        snap = select_snapshot(c, pid)
+def _group_test_state(g):
+    return {key: g[key] for key in ("id", "base_url", "protocol", "revision", "endpoint_revision", "enabled", "deleted_at")}
+
+
+def _profile_test_state(c, pid):
+    snap = select_snapshot(c, pid)
+    return dict(snapshot=snap, group=_group_test_state(group(c, snap["group_id"])))
+
+
+def test_profile(pid, *, expected=None):
+    try:
+        with db.connect() as c:
+            saved = _profile_test_state(c, pid)
+    except ValueError:
+        if expected is None:
+            raise
+        return dict(ok=False, stale=True, message="模型或分组配置已变化，请重新测试")
+    if expected is not None and saved != expected:
+        return dict(ok=False, stale=True, message="模型或分组配置已变化，请重新测试")
+    snap = saved["snapshot"]
     from . import llm
     started = time.monotonic()
     try:
@@ -495,6 +516,12 @@ def test_profile(pid):
     except (transport.ModelError, ValueError, llm.LLMError, llm.Blocked) as exc:
         error = str(exc)
     with db.write(), db.connect() as c:
+        try:
+            current = _profile_test_state(c, pid)
+        except ValueError:
+            current = None
+        if current != saved:
+            return dict(ok=False, stale=True, message="模型或分组配置在测试期间已变化，测试结果未应用，请重试")
         c.execute("UPDATE model_profiles SET tested_at=?,test_error=?,test_elapsed=? WHERE id=? AND revision=?", (db.now(), error, time.monotonic()-started, pid, snap["revision"]))
     return {"ok": not error, "message": error or "连接成功，测试与生成使用同一配置"}
 
@@ -532,37 +559,66 @@ def add_manual_model(gid, model, protocol="openai"):
         return group_public(group(c, gid))
 
 
+def _quick_group(data):
+    """Reuse unchanged credentials; stage changed endpoints/keys without breaking live bindings."""
+    gid = data.get("group_id")
+    with db.read() as c:
+        old = group(c, gid) if gid else None
+    protocol = data.get("protocol") or (old["protocol"] if old else "openai")
+    require(protocol in ("openai", "anthropic", "gemini"), "请选择有效的接口协议")
+    payload = dict(protocol=protocol, name=str(data.get("name") or (old["name"] if old else "快速配置")).strip()[:80] or "快速配置")
+    if data.get("base_url"):
+        payload["base_url"] = data["base_url"]
+    elif old:
+        payload["base_url"] = old["base_url"]
+    key = data.get("api_key")
+    require(key is None or isinstance(key, str), "密钥格式无效")
+    if old:
+        require(old["enabled"], "分组已停用，请在模型服务中处理")
+        same_endpoint = (transport.normalize_url(payload["base_url"], protocol), protocol) == (old["base_url"], old["protocol"])
+        old_key = credentials.model_secret(old["secret_ref"])
+        if same_endpoint and (not key or key == old_key):
+            return old
+        # Changing a quick-setup candidate creates a separate group. In particular,
+        # never send the saved key to a new endpoint or disable a working binding.
+        require(key, "更换接口或凭据时，请填写该接口的 API Key")
+    require(key, "请填写 API Key")
+    payload["api_key"] = key
+    return save_group(payload, discover_catalog=False)
+
+
+def _routing_test_state(c):
+    return (db.get_meta(c, "model_routing"), db.get_meta(c, "model_routing_revision"), db.get_meta(c, "model_registry_active"))
+
+
 def quick_setup(data):
-    """一步配置：填地址、密钥（和可选的模型 ID），自动建分组、取目录或试调用、绑定模型、设为全部默认用途并测试。
+    """Save a candidate, test it outside the lock, then conditionally promote its routes.
 
     返回每一步的结果，失败时停在出错的那一步并说明原因。"""
     require(isinstance(data, dict) and not set(data) - {"base_url", "api_key", "model", "protocol", "group_id", "name"}, "快速配置字段不正确")
-    protocol = data.get("protocol") or "openai"
-    require(protocol in ("openai", "anthropic", "gemini"), "请选择有效的接口协议")
     model = str(data.get("model") or "").strip()
+    with db.read() as c:
+        routing_before = _routing_test_state(c)
     steps = []
     def step(name, ok, message):
         steps.append(dict(step=name, ok=ok, message=message))
         return ok
     gid = data.get("group_id") or None
     try:
-        payload = dict(protocol=protocol)
-        if not gid or data.get("name"):
-            payload["name"] = str(data.get("name") or "快速配置").strip()[:80] or "快速配置"
-        if data.get("base_url"):
-            payload["base_url"] = data["base_url"]
-        if data.get("api_key"):
-            payload["api_key"] = data["api_key"]
-        require(gid or data.get("api_key"), "请填写 API Key")
-        g = save_group(payload, gid)
+        g = _quick_group(data)
         gid = g["id"]
+        protocol = g["protocol"]
+        group_before = _group_test_state(g)
         step("group", True, f"已保存分组「{g['name']}」：{g['base_url']}")
     except (ValueError, Busy) as exc:
         step("group", False, str(exc))
         return dict(ok=False, steps=steps)
-    found = discover(gid)
-    if found.get("stale"):
+    try:
         found = discover(gid)
+        require(not found.get("stale") and _group_test_state(found) == group_before, "分组配置在获取目录期间已变化，请重试")
+    except ValueError as exc:
+        step("catalog", False, str(exc))
+        return dict(ok=False, steps=steps, group_id=gid)
     catalog = found.get("catalog") or []
     if found.get("catalog_valid") and catalog:
         step("catalog", True, f"已获取模型目录，共 {len(catalog)} 个模型")
@@ -582,11 +638,29 @@ def quick_setup(data):
             return dict(ok=False, steps=steps, group_id=gid, catalog=catalog)
     else:
         step("model", True, f"模型 {model} 在服务商目录中")
-    with db.write(), db.connect() as c:
-        existing = c.execute("SELECT id FROM model_profiles WHERE group_id=? AND model=? AND deleted_at='' ORDER BY created_at DESC LIMIT 1",
-                             (gid, model)).fetchone()
-        try:
-            pid = bind(c, dict(group_id=gid, model=model, protocol=protocol, enabled=True), existing[0] if existing else None)["id"]
+    try:
+        with db.write(), db.connect() as c:
+            require(_group_test_state(group(c, gid)) == group_before, "分组配置已变化，请重试")
+            current_pid = json.loads(db.get_meta(c, "model_routing") or "{}").get("generation", "")
+            candidates = c.execute("SELECT * FROM model_profiles WHERE group_id=? AND model=? AND deleted_at='' "
+                                   "ORDER BY (id=?) DESC,enabled DESC,created_at DESC,rowid DESC",
+                                   (gid, model, current_pid)).fetchall()
+            existing = next((dict(p) for p in candidates if json.loads(p["snapshot"])["protocol"] == protocol), None)
+            # Reusing a profile must not reset its parameters, revision or enabled state.
+            pid = existing["id"] if existing else bind(c, dict(group_id=gid, model=model, protocol=protocol), activate=False)["id"]
+            tested = _profile_test_state(c, pid)
+    except ValueError as exc:
+        step("bind", False, str(exc))
+        return dict(ok=False, steps=steps, group_id=gid)
+    step("bind", True, "已复用模型绑定，等待测试" if existing else "已保存候选模型，等待测试")
+    result = test_profile(pid, expected=tested)
+    step("test", result["ok"], result["message"])
+    if not result["ok"]:
+        return dict(ok=False, steps=steps, group_id=gid, profile_id=pid)
+    try:
+        with db.write(), db.connect() as c:
+            require(_routing_test_state(c) == routing_before, "默认用途在配置期间已被修改，本次未覆盖，请检查后重试")
+            require(_profile_test_state(c, pid) == tested, "模型或分组配置已变化，本次未切换默认用途，请重试")
             current = json.loads(db.get_meta(c, "model_routing") or "{}")
             def usable(value):
                 try:
@@ -596,14 +670,13 @@ def quick_setup(data):
             # 生成默认模型换成这次配置的；素材处理和反馈改进已经指向其他可用模型时保持不变
             change = {"generation": pid, **{k: pid for k in ("analysis", "improvement") if not usable(current.get(k))}}
             routes = routing(c, change)
-        except ValueError as exc:
-            step("bind", False, str(exc))
-            return dict(ok=False, steps=steps, group_id=gid)
+            db.set_meta(c, "model_registry_active", "1")
+    except ValueError as exc:
+        step("routing", False, str(exc))
+        return dict(ok=False, steps=steps, group_id=gid, profile_id=pid)
     names = {"generation": "生成", "analysis": "素材处理", "improvement": "反馈改进"}
-    step("bind", True, "已设为" + "、".join(names[k] for k in change) + "的默认模型")
-    result = test_profile(pid)
-    step("test", result["ok"], result["message"])
-    return dict(ok=result["ok"], steps=steps, group_id=gid, profile_id=pid, routing=routes)
+    step("routing", True, "测试通过，已设为" + "、".join(names[k] for k in change) + "的默认模型")
+    return dict(ok=True, steps=steps, group_id=gid, profile_id=pid, routing=routes)
 
 
 def reject_legacy_edits(c, keys):

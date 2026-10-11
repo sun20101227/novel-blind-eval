@@ -29,7 +29,7 @@ App.mount(({ $, api, header, sessionReady, poll, on, signal, document })=>{
   }
   function render(data,fill=false){
     current=data;const p=data.plan;
-    $('#inventoryPermission').textContent=canEdit?'主管理员：可新增、配置、启停及归档独立库存计划。':'当前为只读查看；配置需要主管理员登录会话。';
+    $('#inventoryPermission').textContent=canEdit?'已获得管理权限：可新增、配置、启停及归档独立库存计划。':'当前为只读查看；配置需要主管理员账号或有效管理员 API 密钥。';
     if(fill||!initialized){
       formRevision=p.revision;
       for(const k of ['name','max_pending','interval_seconds','daily_calls','daily_tokens'])form.elements.namedItem(k).value=p[k]??'';

@@ -16,6 +16,7 @@
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
 | codex/uncertain-confirmation-authority | 统一未知结果确认的主管理员/API key边界；密钥生命周期防次级管理员/旧口令升级；账户事务及延后动作重验撤销；纯key剧情生成、管理HTML白名单入口；逐项覆盖及初装/故障前置条件见ADMIN_KEY_AUTHORITY.md。后端与HTTP测试，不改static/models/llm/drive | 自有权限/页面/密钥专项分批24项通过；固定独立测试8032260与735672b原样复验结果随候选SHA交总控。不含模型/Google/生产/全仓验收；无版本/标签/Release/main操作 | Codex |
+| codex/quick-setup-safety | 管理员 API 密钥网页内存配置、跨页管理、轮换清除、权限显示、上传/下载接线与迟到结果保护；依赖后端固定17e5821d的受保护页面与生命周期授权，不合并其代码。前序63e883d快速配置修复保留；见 ADMIN_KEY_WEB_ACCESS.md | Node167/167；独立735672b管理员API3/3、8032260配置Node1/1（Python配置固定63e883d原样1/1）；固定后端归档+本前端真实loopback浏览器无Cookie跨页、模拟预算保存、错误key/清除/刷新及390px通过。无生产/付费模型/真实Drive/版本/标签/Release/main改动，整仓发布门禁交总控 | Codex |
 | codex/account-management-complete | 6b46ad3候选最小阻塞修复：/users及静态别名复用HTML登录跳转与受控账户恢复页，补入统一管理员页面门禁；API仍严格JSON鉴权，不改密码重置逻辑 | 原样review_account_outage_candidate.py 5/5（24.731秒），新增页面权限本地/Drive 4/4（19.670秒）；固定候选独立重置邮件失败/手动fallback/个人key失效/新旧端点权限探针6/6（34.411秒）。真实SMTP未验，仅部署限制；无生产/版本/标签/Release/main改动 | Codex |
 | codex/account-management-complete | 基于32adf0a并固定合入后端c95dad4、前端efbcd4a；独立/users全量搜索分页/详情/筛选；管理员限时一次性重置链接（邮件/明确手动）、强制改密、会话撤销、旧密码与个人key失效；固定主身份保护、会话/CSRF/Origin事务复核、修订冲突与脱敏审计；旧users别名同契约防旁路。参考sub2api/Keycloak已核验；见ACCOUNT_MANAGEMENT_COMPLETE.md | Python组合133项首轮131过2旧注入夹具失败；迁移真实写入前注入后4/4，Origin正反2/2，133个不同用例最终覆盖通过，非单轮全绿/非全仓；Node145/145；真实隔离HTTP窄屏/SPA/详情/确认取消/普通管理员同级只读浏览器通过；模拟邮件/Drive、无模型/生产。未改版本/标签/Release/main，最终发布门禁待总控 | Codex |
 | codex/google-outage-acceptance | 固定ade2da4最终独立验收：旧role请求迁移为有效action/value/revision/confirm，保留普通admin403、主admin200+撤销会话；新增账号页/公开重置/一次性重置浏览器与HTTP工具，仅测试报告。6b46ad3的/users匿名及锁忙JSON阻塞已解除，历史红灯保留于GOOGLE_OUTAGE_ACCEPTANCE.md | Python原故障11+Drive页面7+账号页面4共22/22，新增独立5/5；Node145/145；合成API浏览器40/40、真实HTTP10/10。归档逐文件SHA256不变，临时服务与凭据清理；无生产/真实模型/SMTP/版本/main/tag/Release。仅本专项通过，整仓发布门禁交总控 | Codex 独立验收 |
@@ -141,6 +142,8 @@
 | codex/desktop-prompt-sync | 最终收尾仅追加890c1abe的跨项目复验报告；服务器应用/测试/fixture保持a9d1f11不变。契约与限制见DESKTOP_PROMPT_SYNC.md，客户端最终本地SHA由其负责人另交 | 真实HttpClient→临时Python服务器再次19/19，docs/evidence/client-prompt-contract-890c1abe.json；客户端报告云模块37/37、UI23/23及原文件哈希不变。服务器关键安全专项21/21、原回归19/19+3/3、前端13/13保持原证据；未新增运行全仓或实机打包，未改版本/main/标签/Release | Codex |
 | claude/program-reading-745317 | 任务确认重试同步确认全站账本（长篇/人工AI/生成/自动导入卡死修复）；模型快速配置、手动模型ID、就绪检查；云盘写入核对重试；管理员API密钥等同主管理员；截断正文续写；拆分admin路由；系统健康；文档索引。用户在本对话明确要求发布 2.6.12 | 本机 Node 150/150；拆分前后 Python 802 项结果一致（3 项 Windows 控制台编码失败，UTF-8 下通过）；新增与改动相关测试全部通过；全量以标签触发的 Linux CI 为准 | Claude |
 | claude/program-reading-745317 | server-v2.6.12 标签 Linux 校验失败（4 项测试断言旧的账本确认与管理员密钥规则），未发 Release，标签保留；更新测试为新规则后以 2.6.13 发布 | 失败的 4 项本机通过；以 server-v2.6.13 标签的 Linux CI 为准 | Claude |
+| codex/quick-setup-safety | 基于028b6bb：快速配置先测试后切默认，首次失败不激活路由；快照/分组/路由修订复核防并发覆盖，复用绑定保留参数与启停；两阶段页面复用group_id并清除已保存密钥，更换凭据隔离候选；见QUICK_SETUP_SAFETY.md | 总控原样后端/UI复现各通过；Python定向45/45、最终多绑定强化1/1，Node全量152/152；真实本地HTTP+合成模型/Drive，未跑全仓Python或生产/视觉验收。独立工作区，未改版本/标签/Release/main，仅功能分支登记 | Codex |
+
 
 ## 已合并功能记录
 

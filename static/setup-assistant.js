@@ -11,7 +11,7 @@ window.SetupAssistant ||= class {
     await this.check(false);
   }
   render(){
-    this.root.innerHTML=`<div class="section-heading"><div><h2>快速配置</h2><p class="section-caption">填 API 地址和密钥，自动完成分组、选模型、设为默认用途和测试。测试会发送一条简短请求，可能计费。</p></div></div>
+    this.root.innerHTML=`<div class="section-heading"><div><h2>快速配置</h2><p class="section-caption">填 API 地址和密钥，自动完成分组、选模型，测试成功后设为默认用途。测试会发送一条简短请求，可能计费。</p></div></div>
       <form class="service-block" data-quick-form>
         <label class="f"><span>API 地址</span><input name="base_url" type="text" value="https://api.yachiyo8000.cn" spellcheck="false" autocomplete="off"><small>填服务商给的根地址即可，例如 https://api.example.com 或 https://api.example.com/v1。</small></label>
         <label class="f"><span>API Key</span><input name="api_key" type="password" autocomplete="off" spellcheck="false"><small>只保存在服务器凭据目录，不写进云盘业务数据。</small></label>
@@ -33,14 +33,18 @@ window.SetupAssistant ||= class {
     const form=this.root.querySelector('[data-quick-form]'), data=Object.fromEntries(new FormData(form));
     const body={protocol:data.protocol};
     for(const k of ['base_url','api_key','model'])if(data[k].trim())body[k]=data[k].trim();
-    if(this.groupId&&!body.api_key)body.group_id=this.groupId;      // 上一步已建好分组，这次只补模型 ID
+    if(this.groupId)body.group_id=this.groupId;      // 两阶段配置始终复用已保存分组；后端隔离有变更的凭据
     const button=form.querySelector('[data-quick-run]');
     this.busy=true;button.disabled=true;button.textContent='正在配置…';
     this.steps([{ok:true,message:'正在保存分组、获取目录并试调用，最长约一分钟…'}]);
     try{
       const out=await this.api('/api/admin/setup/quick',{method:'POST',body});
       if(this.signal.aborted)return;
-      this.groupId=out.group_id||this.groupId;
+      if(out.group_id){
+        this.groupId=out.group_id;
+        // 只清除这次已保存的值，保留等待响应期间用户新输入的密钥。
+        if(form.querySelector('[name=api_key]').value.trim()===(data.api_key||'').trim())form.querySelector('[name=api_key]').value='';
+      }
       let list=out.steps||[];
       if(out.needs_model){
         this.catalog=out.catalog||[];
@@ -49,7 +53,7 @@ window.SetupAssistant ||= class {
         form.querySelector('[name=model]').focus();
       }
       this.steps(list);
-      if(out.ok){form.querySelector('[name=api_key]').value='';this.groupId='';if(this.onConfigured)await this.onConfigured();}
+      if(out.ok&&this.onConfigured)await this.onConfigured();
       await this.check(false);
     }catch(err){if(!this.signal.aborted)this.steps([{ok:false,message:err.message}]);}
     finally{this.busy=false;button.disabled=false;button.textContent='一键配置并测试';}

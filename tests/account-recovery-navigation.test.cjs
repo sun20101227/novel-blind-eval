@@ -53,7 +53,7 @@ test('maintenance token writes reach the protected host API despite failed sessi
   assert.equal(calls.length, 1);
 });
 
-function settings(respond, {session, token = '', refreshSession} = {}) {
+function settings(respond, {session, token = '', refreshSession, adminAccess} = {}) {
   const nodes = new Map(), calls = [], handlers = {}, lifetime = new AbortController();
   function node(id) {
     if(!nodes.has(id))nodes.set(id,{id:id.replace(/^#/,''),hidden:false,value:'',dataset:{},disabled:false,
@@ -64,9 +64,9 @@ function settings(respond, {session, token = '', refreshSession} = {}) {
   const storage = new Map([['novel-blind-eval_admin',token]]);
   const context = {$:node,signal:lifetime.signal,header(){},on(target,event,fn){handlers[event]=fn;},toast(){},
     // Intentionally never settles: settings must not depend on this Promise.
-    sessionReady:session || new Promise(()=>{}),sessionState:{user:null},refreshSession,
+    sessionReady:session || new Promise(()=>{}),sessionState:{user:null},refreshSession,adminAccess,
     poll:()=>({refresh(){}}),pollStatus(){},setTimeout(){},
-    sessionStorage:{getItem:k=>storage.get(k)||'',setItem:(k,v)=>storage.set(k,v)},
+    sessionStorage:{getItem:k=>storage.get(k)||'',setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     location:{hash:'',reload(){},assign(){}},window:{},
     document:{createElement:()=>node('generated'),querySelectorAll:()=>[],addEventListener:(name,fn)=>handlers[name]=fn},
     api:async (url,opts)=>{calls.push({url,opts});return respond(url,opts);},
@@ -74,7 +74,7 @@ function settings(respond, {session, token = '', refreshSession} = {}) {
     App:{mount:fn=>fn(context),motion:{enter(){}}},
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../static/settings.js'),'utf8'),context);
-  return {node,calls,context,lifetime,handlers,click:id=>handlers.click({target:{closest:s=>s==='button'?{...node(id),closest:()=>null}:null}})};
+  return {node,calls,context,lifetime,handlers,storage,click:id=>handlers.click({target:{closest:s=>s==='button'?{...node(id),closest:()=>null}:null}})};
 }
 const systemStatus = {storage:{backend:'drive',ready:false,authorized:true,error:'Google disconnected',recovery:{state:'needs_action'}},updates:{}};
 
@@ -160,4 +160,26 @@ test('sidebar retry uses the failed settings controller and restores the panel a
   assert.ok(f.calls.some(c=>c.url==='/api/admin/system/recovery/cancel'&&c.opts.method==='POST'));
   // Once the page is healthy, the shell retains its ordinary identity retry.
   await button.onclick({target:button});assert.equal(shellReads,1);
+});
+
+function accessFixture(){
+  const state={configured:false,verified:false};let configured='',clears=0;
+  return {state:()=>state,subscribe:()=>()=>{},async configure(value){configured=value;state.configured=true;state.verified=true;},async validate(){return {admin_api_key:true};},clear(){state.configured=false;state.verified=false;clears++;},value:()=>configured,clears:()=>clears};
+}
+test('settings configures key only in memory, clears input and ignores late cookie initialization failure',async()=>{
+  let reject;const access=accessFixture(),session=new Promise((r,j)=>reject=j);
+  const f=settings(async()=>systemStatus,{session,adminAccess:access});
+  f.node('#adminCredentialKind').value='api';f.node('#adminToken').value='nbe_admin_'+ 'A'.repeat(43);
+  await f.click('#loginBtn');assert.equal(access.value(),'nbe_admin_'+ 'A'.repeat(43));assert.equal(f.node('#adminToken').value,'');
+  assert.equal(f.storage.has('novel-blind-eval_admin'),false);assert.equal(f.node('#panel').hidden,false);
+  reject(Error('late cookie failure'));await tick();assert.equal(f.node('#panel').hidden,false);assert.equal(f.node('#login').hidden,true);
+  await f.click('#clearAdminKey');assert.equal(access.clears(),1);assert.equal(f.node('#panel').hidden,true);assert.equal(f.node('#login').hidden,false);
+});
+test('failed key configuration cannot silently fall back to an existing administrator Cookie',async()=>{
+  const access=accessFixture();access.configure=async()=>{access.state().configured=true;throw Object.assign(Error('invalid key'),{status:401});};
+  const f=settings(async()=>systemStatus,{session:Promise.resolve({user:{role:'admin'}}),adminAccess:access});
+  await tick();assert.equal(f.node('#panel').hidden,false);const before=f.calls.length;
+  f.node('#adminCredentialKind').value='api';f.node('#adminToken').value='bad';await f.click('#loginBtn');
+  assert.equal(f.calls.length,before);assert.equal(f.node('#panel').hidden,true);assert.equal(f.node('#adminToken').value,'');
+  assert.equal(f.storage.has('novel-blind-eval_admin'),false);
 });
