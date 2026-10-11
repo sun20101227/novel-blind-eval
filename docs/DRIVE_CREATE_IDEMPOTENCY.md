@@ -52,6 +52,30 @@
 执行环境为 Python 3.12.14，`STORAGE_BACKEND=local`、`PYTHONPATH=tests`；每项云端测试
 自行建立隔离夹具。真实 Google/模型、生产数据、整仓发布门禁及线上恢复未执行。
 
+### 固定候选结果
+
+功能候选：`069d8465eefbf22349b8dfc35df7bb4655b2d079`。
+下列记录的后续提交只增加文档及协调行，不改变候选的功能/测试文件。
+
+```text
+python -B -m unittest test_drive_create_idempotency test_drive_write_reconcile test_cloud test_storage_recovery test_network_concurrency test_server_workflows -q
+```
+
+101/101，92.452 秒，零跳过。其中新建专项 17 项；已有主库 If-Match/不覆盖其他实例、
+Drive 未确认暂停、自动恢复、原文上传及并发回归一并通过。语法及 `git diff --check` 通过。
+
+独立验收提交：`8032260b307e5473e1d5c7c20b70331049b4e472`，原样取其
+`tests/test_release_audit_regressions.py` 到临时目录，在上述精确候选运行：
+
+```text
+python -B <临时目录>/test_release_audit_regressions.py DelayedDriveCreate -v
+```
+
+1/1（database、raw 两个子场景），0.017 秒。覆盖连续不可见、两次新 Client、
+晚完成恢复无新增 POST、远端始终只有一个文件身份。测试文件 SHA256：
+`7d3caf725db577ff8171134b734fe496d7934ddbcd22cee2a70507bd1165bc24`。
+未修改独立测试、断言或加跳过；其他负责人的模型/权限/配置范围未越界执行或修补。
+
 ## 边界与交接
 
 - 本次保证的是 `Client.create` 的二进制文件（含主库、原文和恢复文件）在**已识别的

@@ -141,6 +141,8 @@
 | claude/program-reading-745317 | 任务确认重试同步确认全站账本（长篇/人工AI/生成/自动导入卡死修复）；模型快速配置、手动模型ID、就绪检查；云盘写入核对重试；管理员API密钥等同主管理员；截断正文续写；拆分admin路由；系统健康；文档索引。用户在本对话明确要求发布 2.6.12 | 本机 Node 150/150；拆分前后 Python 802 项结果一致（3 项 Windows 控制台编码失败，UTF-8 下通过）；新增与改动相关测试全部通过；全量以标签触发的 Linux CI 为准 | Claude |
 | claude/program-reading-745317 | server-v2.6.12 标签 Linux 校验失败（4 项测试断言旧的账本确认与管理员密钥规则），未发 Release，标签保留；更新测试为新规则后以 2.6.13 发布 | 失败的 4 项本机通过；以 server-v2.6.13 标签的 Linux CI 为准 | Claude |
 
+| codex/drive-create-idempotency | 069d8465eefbf22349b8dfc35df7bb4655b2d079：新建文件先预分配Google文件ID并以目录If-Match在云盘记录，重试/重启沿用原ID；原主库永久编号、连续不可见保留unknown、末次应答核对、不同上传不覆盖未确认槽位；不新增本地业务状态。首次安装目录metadata-only创建另属旧路径未解决，见DRIVE_CREATE_IDEMPOTENCY.md | 固定功能候选相关Python101/101、零跳过；独立8032260 DelayedDriveCreate原样1/1（database/raw两场景），测试hash见交接；语法及diff-check通过。合成Google/模型、未生产或全量发布；未改版本/tag/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
