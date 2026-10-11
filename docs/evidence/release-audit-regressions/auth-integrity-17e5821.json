@@ -1,0 +1,24 @@
+{
+  "implementation_commit": "17e5821d70663776aafb929b9cda4e2afeb4b6df",
+  "parent": "028b6bbf85c35149f13a8fcdfab9731341e8ff47",
+  "archive_entries_checked": 693,
+  "changed_or_missing_candidate_files": [],
+  "changed_or_missing_original_archive_files": [],
+  "fixed_test_blobs": [
+    {
+      "path": "tests/test_release_audit_regressions.py",
+      "commit": "8032260b307e5473e1d5c7c20b70331049b4e472",
+      "blob": "d87b92ca0b266af733c302abf3d208406d7dd367",
+      "byte_identical": true
+    },
+    {
+      "path": "tests/test_release_admin_key_matrix.py",
+      "commit": "735672bf6327466ad8cb6c37ceff42996ee55aa4",
+      "blob": "0ebbd22f31e7a768b2e1d2a31c0be35cc5f251c6",
+      "byte_identical": true
+    }
+  ],
+  "supplementary_test_path": "tests/test_release_admin_key_boundaries.py",
+  "supplementary_test_sha256": "3e1fd2ebd74f4fb2c087aee0fb498a3a5b95ead1565372322c11104bee477144",
+  "supplementary_test_equals_executed_copy": true
+}

@@ -143,6 +143,8 @@
 | codex/desktop-prompt-sync | 最终收尾仅追加890c1abe的跨项目复验报告；服务器应用/测试/fixture保持a9d1f11不变。契约与限制见DESKTOP_PROMPT_SYNC.md，客户端最终本地SHA由其负责人另交 | 真实HttpClient→临时Python服务器再次19/19，docs/evidence/client-prompt-contract-890c1abe.json；客户端报告云模块37/37、UI23/23及原文件哈希不变。服务器关键安全专项21/21、原回归19/19+3/3、前端13/13保持原证据；未新增运行全仓或实机打包，未改版本/main/标签/Release | Codex |
 | claude/program-reading-745317 | 任务确认重试同步确认全站账本（长篇/人工AI/生成/自动导入卡死修复）；模型快速配置、手动模型ID、就绪检查；云盘写入核对重试；管理员API密钥等同主管理员；截断正文续写；拆分admin路由；系统健康；文档索引。用户在本对话明确要求发布 2.6.12 | 本机 Node 150/150；拆分前后 Python 802 项结果一致（3 项 Windows 控制台编码失败，UTF-8 下通过）；新增与改动相关测试全部通过；全量以标签触发的 Linux CI 为准 | Claude |
 | claude/program-reading-745317 | server-v2.6.12 标签 Linux 校验失败（4 项测试断言旧的账本确认与管理员密钥规则），未发 Release，标签保留；更新测试为新规则后以 2.6.13 发布 | 失败的 4 项本机通过；以 server-v2.6.13 标签的 Linux CI 为准 | Claude |
+| codex/release-audit-regressions | 固定权限实现17e5821d70663776aafb929b9cda4e2afeb4b6df（父028b6bb）隔离独立复验；原样8032260权限/账本3项与735672b密钥13项，补页面白名单/故障壳、延后撤销及恢复前轮换；见ADMIN_KEY_INDEPENDENT_MATRIX.md | 原样16/16（61.656秒），补充3/3（10.373秒）；归档693文件逐字节不变，固定测试blob一致。首次解压未就绪的导入错误单独保留；仅后端专项通过，前端组合/全仓待验；仅测试证据文档，无真实外部/版本/标签/Release/main操作 | Codex 独立验收 |
+
 
 ## 已合并功能记录
 

@@ -1,0 +1,175 @@
+test_direct_confirmation_preserves_csrf_origin_isolation_and_charges (test_release_audit_regressions.RetryAuthority.test_direct_confirmation_preserves_csrf_origin_isolation_and_charges) ... http.response elapsed_ms=109
+http.response elapsed_ms=63
+http.response elapsed_ms=0
+http.response elapsed_ms=93
+http.response elapsed_ms=63
+ok
+test_secondary_admin_cannot_acknowledge_via_retry_or_resume (test_release_audit_regressions.RetryAuthority.test_secondary_admin_cannot_acknowledge_via_retry_or_resume) ... http.response elapsed_ms=250
+http.response elapsed_ms=110
+http.response elapsed_ms=108
+http.response elapsed_ms=188
+ok
+test_unknown_charge_survives_reconnect_and_confirmed_retry_counts_all_steps (test_release_audit_regressions.GenerationAccounting.test_unknown_charge_survives_reconnect_and_confirmed_retry_counts_all_steps) ... model.finish error=e90d2588e834
+generation_article error=c04fe0b3d0d9
+http.response elapsed_ms=78
+http.response elapsed_ms=63
+ok
+test_drive_download_update_actions_are_offline_and_require_confirmation (test_release_admin_key_matrix.AdminKeyMatrix.test_drive_download_update_actions_are_offline_and_require_confirmation) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_host_management_and_key_lifecycle_remain_reachable_during_drive_outage (test_release_admin_key_matrix.AdminKeyMatrix.test_host_management_and_key_lifecycle_remain_reachable_during_drive_outage) ... ok
+test_invalid_duplicate_revoked_and_personal_keys_never_fall_back_to_cookie (test_release_admin_key_matrix.AdminKeyMatrix.test_invalid_duplicate_revoked_and_personal_keys_never_fall_back_to_cookie) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=16
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_key_can_reach_task_actions_and_confirm_only_target_unknown (test_release_admin_key_matrix.AdminKeyMatrix.test_key_can_reach_task_actions_and_confirm_only_target_unknown) ... http.response elapsed_ms=93
+ok
+test_key_reads_every_task_and_settings_family_without_cookie (test_release_admin_key_matrix.AdminKeyMatrix.test_key_reads_every_task_and_settings_family_without_cookie) ... ok
+test_key_revoked_after_account_body_read_cannot_commit (test_release_admin_key_matrix.AdminKeyMatrix.test_key_revoked_after_account_body_read_cannot_commit) ... http.response elapsed_ms=47
+ok
+test_key_rotated_during_password_hash_cannot_reset_account (test_release_admin_key_matrix.AdminKeyMatrix.test_key_rotated_during_password_hash_cannot_reset_account) ... http.response elapsed_ms=343
+ok
+test_legacy_token_and_personal_key_do_not_gain_primary_authority (test_release_admin_key_matrix.AdminKeyMatrix.test_legacy_token_and_personal_key_do_not_gain_primary_authority) ... http.response elapsed_ms=63
+http.response elapsed_ms=63
+http.response elapsed_ms=46
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke (test_release_admin_key_matrix.AdminKeyMatrix.test_only_primary_session_or_existing_admin_key_can_rotate_or_revoke) ... http.response elapsed_ms=63
+http.response elapsed_ms=0
+http.response elapsed_ms=77
+http.response elapsed_ms=0
+ok
+test_rejected_keys_cannot_use_cookie_to_reach_task_or_settings_writes (test_release_admin_key_matrix.AdminKeyMatrix.test_rejected_keys_cannot_use_cookie_to_reach_task_or_settings_writes) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_rotation_revoke_and_secret_storage (test_release_admin_key_matrix.AdminKeyMatrix.test_rotation_revoke_and_secret_storage) ... http.response elapsed_ms=0
+ok
+test_settings_account_revision_and_budget_writes_keep_business_guards (test_release_admin_key_matrix.AdminKeyMatrix.test_settings_account_revision_and_budget_writes_keep_business_guards) ... http.response elapsed_ms=31
+http.response elapsed_ms=47
+http.response elapsed_ms=0
+ok
+test_legacy_install_token_connects_drive_then_primary_session_mints_first_key (test_release_admin_key_matrix.InitialKeyBootstrap.test_legacy_install_token_connects_drive_then_primary_session_mints_first_key) ... http.response elapsed_ms=0
+ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 61.656s
+
+OK
