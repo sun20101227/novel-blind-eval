@@ -101,6 +101,27 @@ python -B tools/review_public_stock_sends.py --filter memory --filter comparison
 
 待后端提交契约后增加新旧数据库跨版本迁移、claimed 安全公共化、最后一个槽位并发、持续失败退避/预算、模型冻结及发送时段组合；前端固定 SHA 到位后运行原页面回归及两账号真实浏览器链路。每轮记录应用 SHA/tree、测试 blob/工具 hash、全部失败与最终通过，不改旧夹具来求绿。
 
+追加真实全站预算并发方法 `SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait`，同一旧应用上 **1项失败，4.153秒，零错误/跳过**，见 [JSON](evidence/public-stock/sends-budget.json) 与 [日志](evidence/public-stock/sends-budget.txt)。两个 worker 竞争最后1次额度：真实发送1次、计费1次、仅一条 succeeded、无槽位泄漏；显式重试后仍无新增发送，账本逐行不变。唯一失败为两任务均 `failed`，要求 `budget_wait`，属于全站预算暂停分类缺口。当前14个不同发送方法分批覆盖10过4红，未进行单轮14项全量；原8项及后续5项方法不变，当前脚本 SHA256 `a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a`。
+
+```powershell
+python -B tools/review_public_stock_sends.py --filter two_human_workers --output outputs/public-stock-sends/budget.json
+```
+
+## 不可变旧库存快照
+
+新版公共调度的来源去重会拒绝旧工具按11个 owner 从同一个来源造数。该差异是准备数据的契约变化，不能据此认定迁移失败，也不能删除同源旧成品以使测试通过。旧工具和原始红灯保留；跨版本迁移使用独立的 [`capture_legacy_public_stock.py`](../tools/capture_legacy_public_stock.py)，先强制核对业务目录完全等于旧 `8ef9a51`，再用真实旧 scheduler 生成数据库，复制为不可覆盖的 SQLite 快照。
+
+捕获已完成，见 [manifest](evidence/public-stock/legacy-capture-manifest.json) 与 [日志](evidence/public-stock/legacy-capture.txt)。两份数据库仅含合成身份、模拟正文，在忽略目录 `outputs/public-stock-legacy-8ef9a51` 保留，不提交数据库：
+
+| 文件 | 旧状态 | 正文 | SHA256 |
+|---|---|---|---|
+| old-seven-ready.db | 7 ready、3 failed、1 uncertain | 7份 | `c249895e252a8a27b6385764385a73bfce50b8cb81dbb30276b2de558b3f43f0` |
+| old-one-claimed.db | 6 ready、1 claimed、3 failed、1 uncertain | 7份 | `1d11e18f0c898efc413cea0a9c775f4b846e3c6b1cb18ecd35e6f38d46447e58` |
+
+claimed 变体通过真实 HTTP 领取已有正文产生，领取不新增模型调用。迁移将在固定新业务上仅操作快照的临时副本，核对任务/成品/调用身份、正文、owner 审计、旧票据和两次初始化幂等。旧快照的模型别名为 `GPT6astra`，与当前确认 ID `gpt-6-astra` 不同；旧模型快照必须保留，新生成需管理员显式保存另建的合成有效绑定，并使用不同的合格新来源。迁移完整性、新来源补库与同源去重分别检查。
+
+此时只完成旧数据捕获，**尚未在新候选执行迁移**。旧 fixture 替换了 `llm.chat`，因此包含真实 `blind_calls` 未知行，但 `site_model_calls` 为空；不得据此声称非空全站未知账本的迁移已经覆盖。该部分需另加真实 transport 旧快照或注明来源的持久种子。捕获工具 SHA256 为 `62b4f43ab8fded590ea51019c929dd0f91d6155970cabdcfbc1db27a414b541d`。
+
 ## 交付依赖与当前状态
 
 - 后端需给出固定 SHA、迁移入口/版本、公共条目唯一键、逐读者票据关联、健康目标/并发/退避的精确定义，以及旧 claimed/来源下线的处理规则。

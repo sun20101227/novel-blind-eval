@@ -177,6 +177,36 @@ class SendBoundary(unittest.TestCase):
         self.assertEqual(self.statuses(), ['succeeded'] * 2)
         self.assertEqual(self.row(tid)['status'], 'ready', 'Window closing cannot hide a fully confirmed public result')
 
+    def test_two_human_workers_share_last_site_call_and_resume_as_budget_wait(self):
+        from concurrent.futures import ThreadPoolExecutor
+        tids = self.admit(2)
+        with db.connect() as c:
+            governance.configure(c, dict(daily_calls=1))
+        self.reply(human_fixture.PROMPT)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(tasks.process, tids))
+        with db.read() as c:
+            spent = governance.totals(c, db.now()[:10])
+            saved = [dict(r) for r in c.execute('SELECT * FROM site_model_calls')]
+        states = [self.row(tid)['status'] for tid in tids]
+        base.observe(self, wire_requests=len(self.seen), site_calls=spent['calls'], task_states=states,
+                     site_statuses=[row['status'] for row in saved])
+        self.assertEqual(len(self.seen), 1)
+        self.assertEqual(self.seen[0]['model'], 'gpt-6-astra')
+        self.assertEqual(spent['calls'], 1)
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0]['status'], 'succeeded')
+        self.assert_no_slot_leak()
+        for tid in tids:
+            row = self.row(tid)
+            tasks.control(row['owner'], tid, 'retry')
+            tasks.process(tid)
+        self.assertEqual(len(self.seen), 1, 'Retries cannot buy another allowance or replay confirmed extraction')
+        with db.read() as c:
+            self.assertEqual([dict(r) for r in c.execute('SELECT * FROM site_model_calls')], saved)
+        self.assertEqual(states, ['budget_wait', 'budget_wait'], 'Global budget Paused must not strand healthy tasks as failed')
+        self.assertTrue(all(self.row(tid)['status'] == 'budget_wait' for tid in tids))
+
     def long_plan(self, *, source_mode='manual', enabled=True, **extra):
         spec = dict(source_mode=source_mode, source='信使走进城门，递出了书信。', turns=1,
                     profile_id=self.profile, memory_profile_id=self.profile, output_tokens=100,

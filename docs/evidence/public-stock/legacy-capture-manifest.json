@@ -1,0 +1,33 @@
+{
+  "application_base": "8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98",
+  "head": "a6e2c2ed4c9e6e4f9733f695ae75d1086762b9ef",
+  "capture_tool_sha256": "62b4f43ab8fded590ea51019c929dd0f91d6155970cabdcfbc1db27a414b541d",
+  "fixture_tool_sha256": "bc5cd554ae11b6bb7663464539da0a7ad50d306de35fe7a4ab61baa7e83b2b6b",
+  "same_source_note": "Old per-owner scheduler legitimately produced these duplicate-source cases. New dedupe must not erase historical content; new source eligibility is checked separately.",
+  "scope": "Synthetic local accounts and model replies; live HTTP claim; no external services",
+  "snapshots": [
+    {
+      "file": "old-seven-ready.db",
+      "sha256": "c249895e252a8a27b6385764385a73bfce50b8cb81dbb30276b2de558b3f43f0",
+      "task_states": {
+        "failed": 3,
+        "ready": 7,
+        "uncertain": 1
+      },
+      "output_count": 7,
+      "frozen_rows_sha256": "b31a8559a4cbea7024e2d1d40487c3a733abcf7b3790f51e9ff942df0cf4af6c"
+    },
+    {
+      "file": "old-one-claimed.db",
+      "sha256": "1d11e18f0c898efc413cea0a9c775f4b846e3c6b1cb18ecd35e6f38d46447e58",
+      "task_states": {
+        "claimed": 1,
+        "failed": 3,
+        "ready": 6,
+        "uncertain": 1
+      },
+      "output_count": 7,
+      "frozen_rows_sha256": "cc3fc674181bebb53e3e4db11f3e7ed952a20ae46db7d1e1e765bb403260ecb1"
+    }
+  ]
+}

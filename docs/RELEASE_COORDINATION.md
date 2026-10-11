@@ -158,6 +158,8 @@
 
 | codex/public-stock-acceptance | 公共库存独立验收标准与基线工具；固定main8ef9a51，书库共享/脱敏、人工AI公共复用、长篇双读者、旧7ready+3failed+1uncertain及北京17–21边界。详见PUBLIC_STOCK_ACCEPTANCE.md；只测试/报告，后端/前端固定SHA及契约待交 | 首轮11项9过2失败（56.562秒，零错误/跳过）：B无法复用A成品而新建202队列；旧账号占位导致容量12仍不补库。长篇同组双读者、原书库5项、登录CSRF、同版本重复初始化与窗口helper通过；不替代新迁移/真实预算并发/浏览器组合，未改业务/版本/标签/Release/main | Codex 独立验收 |
 
+| codex/public-stock-acceptance | 独立追加全站最后一次额度双worker真实HTTP测试、不可变旧库捕获工具和脱敏证据；旧main真实scheduler生成7ready/3failed/1uncertain及真实claim变体，数据库只留本地忽略目录；见PUBLIC_STOCK_ACCEPTANCE.md。后端/前端固定SHA与迁移契约仍待交 | 新增1项失败：发送/额度各1、账本重试不变及无泄漏通过，但两task均failed应budget_wait；累计14个不同发送方法分批10过4红，非单轮。两份旧快照hash已固定，尚未新候选迁移；原8项/13项断言保留。仅测试/工具/报告，无业务/版本/main/标签/Release操作 | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

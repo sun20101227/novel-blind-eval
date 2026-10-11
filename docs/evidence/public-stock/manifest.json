@@ -36,6 +36,30 @@
       "file": "sends-expanded.txt",
       "source_sha256": "c906a5cead6bd6fc9f61829a5235372bd1fb6e846eb23e86d2957b1dab612910",
       "archived_sha256": "6d3fd2008852804dfb7ccdb522b73f1399e649a9dcb61dfdf8adea0e60b02ce6"
+    },
+    {
+      "source": "outputs/public-stock-baseline/sends-budget.json",
+      "file": "sends-budget.json",
+      "source_sha256": "86b8a490f97dcac75ab96ee4598693fd04f0d24e93c0b329326ae2079c2a262a",
+      "archived_sha256": "a856f465b87219ce6b146319c678f94170795e729d6c23baaf2a8a237319457c"
+    },
+    {
+      "source": "outputs/public-stock-baseline/sends-budget.txt",
+      "file": "sends-budget.txt",
+      "source_sha256": "7bb8cdcf3dc933029c94ae27ee91a0a8be3c6b3696e445c9cc0804b1629034e2",
+      "archived_sha256": "79b73a151f218f63799615294cdd582dc203e545209d2bdad1c6e84e979e865b"
+    },
+    {
+      "source": "outputs/public-stock-legacy-8ef9a51/manifest.json",
+      "file": "legacy-capture-manifest.json",
+      "source_sha256": "ad128e3ab40fdd5762ca30f3f5a9630648819d9d2eb33a9a60468b9d5f843d90",
+      "archived_sha256": "2c73c2b68e80e2d97ccde12159ef41962e840ef4f241ded03232c0bcdec4319e"
+    },
+    {
+      "source": "outputs/public-stock-baseline/capture-legacy.txt",
+      "file": "legacy-capture.txt",
+      "source_sha256": "cd983170954cf0d9de5ebd07ac5cd178060a8748449582f1b95876e23c9595db",
+      "archived_sha256": "565f451c05f9e4e7de943217fa2052d1f59fadd2f53b8c5dd207b3ab748a02a6"
     }
   ]
 }

@@ -1,0 +1,30 @@
+{
+  "candidate": "a6e2c2ed4c9e6e4f9733f695ae75d1086762b9ef",
+  "script_sha256": "a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a",
+  "tests": 1,
+  "failures": 1,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "result": "fail",
+      "reason": "Lists differ: ['failed', 'failed'] != ['budget_wait', 'budget_wait']\n\nFirst differing element 0:\n'failed'\n'budget_wait'\n\n- ['failed', 'failed']\n+ ['budget_wait', 'budget_wait'] : Global budget Paused must not strand healthy tasks as failed"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "wire_requests": 1,
+      "site_calls": 1,
+      "task_states": [
+        "failed",
+        "failed"
+      ],
+      "site_statuses": [
+        "succeeded"
+      ]
+    }
+  ],
+  "scope": "Actual loopback HTTP model transport; real llm.chat, models.slot, governance and request guards; only schedules clock is synthetic"
+}
