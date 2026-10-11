@@ -156,6 +156,8 @@
 
 | codex/combination-audit-evidence | 四方组合独立验收报告、原始日志与两份临时HTTP/VM工具；最终组合分支codex/release-combination-recheck固定6a00e2f（树2926b5b），原应用/static/独立测试不变，包含负责人夹具4d22ad9、48a25c6及获准索引33f3a59；见RELEASE_COMBINATION_ACCEPTANCE.md | 最终Linux CI38125087805成功：Python920/920（521.198秒）、Node171/171、精确归档与无凭据启动通过；Windows安全/索引15/15、自进化48项及其余门禁通过。原浏览器跨页/预算/失败配置通过，原生确认工具阻断；补充VM+无Cookie真实HTTP7/7，非完整浏览器通过。保留两轮旧失败、命令/Windows异常；无真实服务/生产/版本/标签/Release/main操作 | Codex 独立验收 |
 
+| codex/long-review-stream-recovery | 2.6.14 长篇 SSE 错误恢复最小修复：native/legacy 流内错误保留未知计费、旧 stream/rejected 记录需明确确认、双臂恢复统一事务防部分提交、诊断不再误指流式协议不支持。已确认章节/模型/时段/预算保留，详见 LONG_CONTEXT_ARENA.md；未改公共库存领取或 schema/路由 | 新增真实 SSE/HTTP/模拟 Drive 专项3/3；Node171/171；相关后端81项80过1既有阶段断言失败，原样8ef9a51归档11项同一失败已复现；任务＋进度另18/18。未称全量通过；未读凭证/改线上/调用真实模型，未改版本/标签/Release/main | Codex 写作 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

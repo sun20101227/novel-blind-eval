@@ -89,7 +89,8 @@ def execution(c, task, run_ids):
     p, spec = task['progress'], task['spec']
     marks = ','.join('?' for _ in run_ids)
     calls = [dict(r) for r in c.execute(f'SELECT turn,status FROM long_context_calls WHERE run_id IN ({marks}) ORDER BY id DESC', run_ids)] if run_ids else []
-    unknown = any(r['status'] in ('sending', 'uncertain') for r in calls) and task['id'] not in _active
+    legacy_stream = any(lc.legacy_stream_failure(c, rid) for rid in run_ids) if task['error'] == 'stream' else False
+    unknown = (legacy_stream or any(r['status'] in ('sending', 'uncertain') for r in calls)) and task['id'] not in _active
     active = task['id'] in _active
     reqrow = c.execute('SELECT request FROM long_context_runs WHERE id=?', (task['current_run'],)).fetchone()
     req = json.loads(reqrow[0]) if reqrow else {}
