@@ -128,7 +128,7 @@ def handle(c, method, parts, body, *, reader=None):
     if isinstance(result, Deferred):
         # The inner action owns any cloud reservation. A wrapper must not
         # acquire the writer lock again for detached CPU-only responses.
-        return Deferred(lambda: checked(result.run), track=False)
+        return Deferred(lambda: checked(result.run), track=False, cleanup=result.close)
     return result
 
 

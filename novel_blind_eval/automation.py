@@ -712,6 +712,9 @@ def handle(handler, method, path, external=False):
             return result
         if method == 'POST' and len(parts) == 3:
             require(not external or parts[2] in ('retry', 'pause'), '自动化令牌不能主动发起提示词优化', 403)
+            if parts[2] == 'retry' and body.get('confirm_retry') is True:
+                require(not external, '自动化令牌不能确认未知模型结果', 403)
+                require(handler.is_super_admin(), '未知结果确认需要主管理员或管理员 API 密钥', 403)
             action(sid, parts[2], confirm_retry=body.get('confirm_retry', False))
             return {'ok': True, 'id': sid}
     raise Error('没有此自动化接口', 404)

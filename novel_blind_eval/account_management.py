@@ -60,15 +60,22 @@ def ensure_schema(c):
                       f'SET revision=revision+1 WHERE user_id={row}.user_id; END')
 
 
-class _ApiKey:
+class ApiKey:
     """管理员 API 密钥：代主管理员执行账户管理，不需要登录会话和 CSRF。"""
 
+    def __init__(self, value):
+        self._value = value
 
-API_KEY = _ApiKey()
+    def validate(self):
+        from . import admin_keys
+        require(admin_keys.authorized(self._value), '管理员 API 密钥无效', 401)
 
 
 def actor(c, token, csrf=None):
-    if token is API_KEY:
+    if isinstance(token, ApiKey):
+        # Recheck the original credential, including inside change's write
+        # transaction after body reads and password hashing have completed.
+        token.validate()
         try:
             uid, participant = json.loads(db.get_meta(c, 'primary_admin_identity') or 'null')
         except (TypeError, ValueError):

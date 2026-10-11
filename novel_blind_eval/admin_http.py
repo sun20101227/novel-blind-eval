@@ -55,7 +55,10 @@ def resources(h, c, method, parts, q, b):
     """management.RESOURCES 里登记的通用资源。"""
     from . import management
     if parts and parts[0] in management.RESOURCES:
-        return management.handle(c, method, parts, h.body() if method in ('POST', 'PUT', 'DELETE') else {}, reader=h._user)
+        body = h.body() if method in ('POST', 'PUT', 'DELETE') else {}
+        if method == 'POST' and parts[0] == 'jobs' and len(parts) >= 3 and parts[2] == 'resume' and body.get('confirm_retry') is True:
+            need(h.is_super_admin(c), '未知结果确认需要主管理员或管理员 API 密钥', 403)
+        return management.handle(c, method, parts, body, reader=h._user)
     return UNHANDLED
 
 
@@ -121,6 +124,9 @@ def long_context(h, c, method, parts, q, b):
     """长上下文研究：运行、对照、复评、具名自动任务。"""
     if parts and parts[0] == 'long-context':
         from . import long_context_arena
+        # Runs, named tasks and reviews all acknowledge the same site ledger.
+        if method == 'POST' and b.get('acknowledge_uncertain'):
+            need(h.is_super_admin(c), '未知结果确认需要主管理员或管理员 API 密钥', 403)
         if len(parts) > 1 and parts[1] == 'reviews':
             from . import long_context_supply
             if parts == ['long-context', 'reviews']:
@@ -135,8 +141,6 @@ def long_context(h, c, method, parts, q, b):
                 return long_context_supply.evidence(c, parts[2])
             if len(parts) == 4 and method == 'POST':
                 need(isinstance(b, dict) and not set(b) - {'acknowledge_uncertain'}, '复评操作字段不正确')
-                if b.get('acknowledge_uncertain'):
-                    need(h.is_super_admin(c), '未知结果恢复需要主管理员会话', 403)
                 return long_context_supply.action(c, parts[2], parts[3], b.get('acknowledge_uncertain') is True)
             raise ApiError(404, '复评接口不存在')
         if len(parts) > 1 and parts[1] in ('tasks', 'task-limits'):
@@ -214,7 +218,18 @@ def plot_logic(h, c, method, parts, q, b):
             need(set(b) <= {"name", "request_key", "profile_id", "candidates"}, "剧情逻辑评测不接受来源文本或隐藏提示")
             need(isinstance(b.get("candidates"), list) and 1 <= len(b["candidates"]) <= 30, "请选择候选")
             need(all(isinstance(x, dict) and set(x) <= {"key", "name"} for x in b["candidates"]), "公共盲测不接受预写正文")
-            pid = h.participant(c)
+            if h.admin_api_key():
+                from . import accounts, account_management
+                credential = account_management.ApiKey(h.headers.get('X-API-Key'))
+                if config.STORAGE_BACKEND == 'drive':
+                    with accounts.connect() as identity:
+                        operator = account_management.actor(identity, credential)
+                    accounts.participant(c, operator)
+                else:
+                    operator = account_management.actor(c, credential)
+                pid = operator['participant_id']
+            else:
+                pid = h.participant(c)
             key = str(b.get("request_key") or uuid.uuid4().hex)
             need(len(key) <= 120 and re.fullmatch(r"[A-Za-z0-9._:-]+", key), "request_key格式不正确")
             snapshot = blind_protocol.profile_snapshot(c, b['profile_id']) if b.get('profile_id') else blind_protocol.snapshot(llm.endpoint())

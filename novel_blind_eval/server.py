@@ -27,6 +27,9 @@ PAGES = {"/human-ai-inventory": "human-ai-inventory.html", "/long-arena": "long-
          "/workspace": "workspace.html", "/jobs": "jobs.html", "/library": "library.html",
          "/update": "update.html", "/login": "login.html", "/account": "account.html", "/settings": "settings.html",
          "/integrations": "integrations.html", "/operations": "operations.html", "/experiments": "experiments.html", "/participate": "participate.html", "/automation": "automation.html", "/uploads": "uploads.html", "/model-evolution": "model-evolution.html", "/long-context": "long-context.html"}
+ADMIN_PAGE_NAMES = frozenset(('human-ai-inventory.html', 'admin.html', 'workspace.html', 'jobs.html',
+    'library.html', 'update.html', 'settings.html', 'integrations.html', 'operations.html', 'experiments.html',
+    'automation.html', 'model-evolution.html', 'long-context.html', 'user-management.html'))
 
 _rate = defaultdict(list)
 API_KEY_ACTOR = {"id": 0, "username": "admin-api-key", "role": "admin"}     # 管理员 API 密钥在审计里的身份
@@ -55,19 +58,31 @@ class ApiError(Exception):
 
 class Deferred:
     """Run network work after the request's database connection has released its lock."""
-    def __init__(self, action, *, track=True):
+    def __init__(self, action, *, track=True, cleanup=None):
         self.action = action
+        self.cleanup = cleanup
         self.track = track and config.STORAGE_BACKEND == "drive"
         if self.track:
             from .cloud import store
             store.begin_task()
 
-    def run(self):
+    def run(self, *, authorize=None):
         try:
+            if authorize:
+                authorize()
             return self.action()
+        finally:
+            self.close()
+
+    def close(self):
+        try:
+            if self.cleanup:
+                cleanup, self.cleanup = self.cleanup, None
+                cleanup()
         finally:
             if self.track:
                 from .cloud import store
+                self.track = False
                 store.end_task()
 
 
@@ -243,9 +258,7 @@ class Handler(BaseHTTPRequestHandler):
         if name.endswith('.html') and name not in ('login.html', 'about.html'):
             if not self._user:
                 return self.redirect('/login?next=' + quote(path + ('?' + query if query else ''), safe=''))
-            if name in ('human-ai-inventory.html', 'admin.html', 'workspace.html', 'jobs.html', 'library.html',
-                        'update.html', 'settings.html', 'integrations.html', 'operations.html', 'experiments.html',
-                        'automation.html', 'model-evolution.html', 'long-context.html', 'user-management.html'):
+            if name in ADMIN_PAGE_NAMES:
                 need(self.is_admin(), '只有管理员能打开此页面', 403)
         target = None
         if config.STORAGE_BACKEND == 'drive' and name in ('update.html', 'operations.html'):
@@ -257,6 +270,35 @@ class Handler(BaseHTTPRequestHandler):
                 self._page_target = target
                 return self.static('settings.html')
             return self.redirect(target)
+        return self.static(name)
+
+    def admin_page(self, method, query):
+        """Serve only existing admin shells; API keys never leave /api/admin/."""
+        from . import accounts
+        need(self.rate_ok(), '请求太频繁，请稍后重试', 429)
+        if not self.token_admin():
+            token = self.read_session_token()
+            if config.STORAGE_BACKEND == 'drive':
+                self._user = accounts.session(token)
+            else:
+                with db.read() as c:
+                    self._user = auth.session(c, token)
+        need(self.is_admin(), '需要管理员账号', 403 if self._user else 401)
+        self.require_password_change('/api/admin/page')
+        need(method == 'GET', '此接口只支持读取管理页面', 405)
+        values = parse_qs(query, keep_blank_values=True)
+        need(set(values) == {'path'} and len(values['path']) == 1, '请选择一个管理页面', 400)
+        pages = {path: name for path, name in PAGES.items() if name in ADMIN_PAGE_NAMES}
+        pages['/users'] = 'user-management.html'
+        aliases = {'/static/' + name: path for path, name in pages.items()}
+        path = aliases.get(values['path'][0], values['path'][0])
+        need(path in pages, '没有这个管理页面', 404)
+        name = pages[path]
+        if name == 'integrations.html':
+            path, name = '/settings#mail', 'settings.html'
+        elif config.STORAGE_BACKEND == 'drive' and name in ('update.html', 'operations.html'):
+            path, name = '/settings#' + ('updates' if name == 'update.html' else 'files'), 'settings.html'
+        self._page_target = path
         return self.static(name)
 
     def account_unavailable_page(self, message):
@@ -309,9 +351,13 @@ class Handler(BaseHTTPRequestHandler):
         """请求带着有效的管理员 API 密钥。它是全站最高管理凭据，权限等同主管理员（旧管理口令不算）。"""
         return not getattr(self, '_user_api', False) and self.headers.get_all('X-API-Key') is not None and self.token_admin()
 
+    def revalidate_admin_key(self):
+        if self.headers.get_all('X-API-Key') is not None:
+            need(self.admin_api_key(), '管理员 API 密钥无效', 401)
+
     def actor(self):
         """审计和记录里写的操作者：登录账户，或管理员 API 密钥。"""
-        return self._user or (API_KEY_ACTOR if self.admin_api_key() else None)
+        return API_KEY_ACTOR if self.admin_api_key() else self._user
 
     def can_manage_roles(self, c):
         """Only the pinned bootstrap account's active session may change roles."""
@@ -326,14 +372,19 @@ class Handler(BaseHTTPRequestHandler):
         return bool(active_session and current and auth.is_primary_admin(c, current)
                     and not current['must_change_password'])
 
-    def is_super_admin(self, c):
+    def is_super_admin(self, c=None):
         # Business reads in Drive mode contain no active sessions: the host
         # account database is authoritative for revocation and role changes.
         if self.admin_api_key():
             return True
+        if getattr(self, '_user_api', False) or self.token_admin() or not self._user:
+            return False
         from . import accounts
         if config.STORAGE_BACKEND == 'drive' and accounts.ready():
             with accounts.connect() as identity:
+                return self.can_manage_roles(identity)
+        if c is None:
+            with db.read() as identity:
                 return self.can_manage_roles(identity)
         return self.can_manage_roles(c)
 
@@ -514,6 +565,8 @@ class Handler(BaseHTTPRequestHandler):
                         user_uploads.authenticate(self, c)
                 else:
                     self.token_admin()
+            if path == '/api/admin/page':
+                return self.admin_page(method, url.query)
             if path == "/api/health" and method == "GET":
                 ready = config.STORAGE_BACKEND != "drive" or cloud.store.ready()
                 runtime = self.server.runtime_metrics() if hasattr(self.server, "runtime_metrics") else {}
@@ -564,7 +617,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Logs/status have no Drive writer reservation; reconnect runs in a worker.
                 if isinstance(self._user, dict) and self._user.get('maintenance'):
                     need(method == 'GET', '维护会话请先在系统设置恢复云盘，再恢复生成任务', 403)
-                out = recovery_jobs.handle(method, path.split('/')[3:], self.body() if method == 'POST' else {}, parse_qs(url.query))
+                body = self.body() if method == 'POST' else {}
+                if method == 'POST' and body.get('confirm_retry') is True:
+                    need(self.is_super_admin(), '未知结果确认需要主管理员或管理员 API 密钥', 403)
+                out = recovery_jobs.handle(method, path.split('/')[3:], body, parse_qs(url.query))
                 return self.send_json(out)
             # Drive outages must not lock the administrator out of the repair door.
             # The maintenance session is authenticated with a host-side verifier,
@@ -719,7 +775,7 @@ class Handler(BaseHTTPRequestHandler):
                         need(self.has_access(), "需要读者口令", 403)
                     out = self.route(c, method, path, parse_qs(url.query))
             if isinstance(out, Deferred):
-                out = out.run()
+                out = out.run(authorize=self.revalidate_admin_key)
             headers = [("Set-Cookie", self._set_cookie)] if self._set_cookie else []
             self.send_json(out, 202 if isinstance(out, dict) and out.get('mode') == 'human_ai' and out.get('queued') else 200, extra_headers=headers)
         except Busy as e:
