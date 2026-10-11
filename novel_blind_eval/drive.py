@@ -18,6 +18,10 @@ SCOPE = "https://www.googleapis.com/auth/drive.file"
 API = "https://www.googleapis.com/drive/v3"
 MAX_FILE = 128 * 1024 * 1024
 WRITE_ATTEMPTS = 3      # 写入失败时最多发 3 次；每次重发前先核对上一次是否已经写进去
+CREATE_ID = 'nbe_create_id'
+CREATE_SIGNATURE = 'nbe_create_sig'
+CREATE_CONFIRMED = 'nbe_create_done'
+DATABASE_ID = 'nbe_database_id'
 
 
 class DriveError(Exception):
@@ -196,6 +200,7 @@ class Client:
         self.expires = 0
         self.lock = threading.RLock()
         self.primary_lock = threading.RLock()
+        self.create_lock = threading.RLock()
         self.folder = ""
         self.file_id = ""
         self.etag = ""
@@ -263,6 +268,20 @@ class Client:
         files = self.find(f"'{self.folder}' in parents and appProperties has {{ key='kind' and value='database' }}")
         if len(files) > 1:
             raise DriveError("云盘出现多个主数据库，请在恢复前处理重复文件")
+        # A list omission is not evidence that a pending create failed. The
+        # folder holds the primary's reserved ID before the first upload starts.
+        state, _ = self._creation_state()
+        reserved = state.get(DATABASE_ID)
+        if reserved:
+            if files and files[0]['id'] != reserved:
+                raise Conflict('云盘主数据库编号与预留编号不一致，请人工核对')
+            item = self._created_file(reserved)
+            if item is None:
+                raise self._create_unknown()
+            if item.get('appProperties', {}).get('kind') != 'database':
+                raise Conflict('云盘预留主文件类型不符，请人工核对')
+            self.file_id = reserved
+            return self.read_primary()
         if not files:
             return None
         self.file_id = files[0]["id"]
@@ -331,23 +350,144 @@ class Client:
             time.sleep(delay)
 
     def create(self, name, data, kind, properties=None):
-        # 每次新建带一个随机编号：回复丢了也能按编号找回已建好的文件，重发不会造出重复文件
-        upload_id = secrets.token_hex(16)
+        with self.create_lock:
+            return self._create(name, data, kind, properties)
+
+    @staticmethod
+    def _create_unknown():
+        return DriveError('云盘新建文件尚未确认，已保留原文件编号；请稍后重连核对或重试原上传，不会另建文件',
+                          category='network', retryable=True, uncertain=True)
+
+    @staticmethod
+    def _valid_id(value):
+        return (isinstance(value, str) and 0 < len(value) <= 100 and
+                all(c in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in value))
+
+    def _creation_state(self):
+        if not self._valid_id(self.folder):
+            raise DriveError('请先连接云盘工作目录')
+        meta = self.json(f'https://www.googleapis.com/drive/v2/files/{self.folder}?fields=id,etag,properties')
+        if meta.get('id') != self.folder or not isinstance(meta.get('etag'), str) or not meta['etag']:
+            raise self._create_unknown()
+        values = {p['key']: p.get('value') for p in meta.get('properties', [])
+                  if p.get('visibility') == 'PRIVATE' and p.get('key') in (CREATE_ID, CREATE_SIGNATURE, CREATE_CONFIRMED, DATABASE_ID)}
+        if any(k in values and not self._valid_id(values[k]) for k in (CREATE_ID, CREATE_CONFIRMED, DATABASE_ID)):
+            raise Conflict('云盘创建恢复编号无效，请人工核对')
+        if bool(values.get(CREATE_ID)) != bool(values.get(CREATE_SIGNATURE)):
+            raise Conflict('云盘创建恢复记录不完整，请人工核对')
+        return values, meta['etag']
+
+    def _created_file(self, file_id, *, signature=None, digest=None):
+        try:
+            item = self.json(f'/files/{file_id}?fields=id,name,parents,appProperties,md5Checksum,trashed,webViewLink')
+        except DriveError as exc:
+            if exc.status == 404:
+                return None  # Only permits another attempt with THIS SAME ID.
+            raise
+        props = item.get('appProperties', {})
+        if item.get('id') != file_id or self.folder not in item.get('parents', []) or item.get('trashed'):
+            raise Conflict('云盘创建编号对应的文件位置或状态已变化，请人工核对')
+        if signature is not None and (props.get('nbe_create_sig') != signature or
+                                     item.get('md5Checksum') != (digest or props.get('nbe_content_md5'))):
+            raise Conflict('云盘新建文件内容或恢复标识不一致，请人工核对')
+        return item
+
+    def _reserve_create(self, signature, kind):
+        """Persist opaque create IDs on Drive, never on the host.
+
+        Folder If-Match makes competing reservations exclusive. No upload is
+        sent after a lost reservation response. A later caller can recover it.
+        Keep the last ordinary reservation until another confirmed operation
+        replaces it; the primary ID is permanent, including across restarts.
+        """
+        state, etag = self._creation_state()
+        if kind == 'database' and state.get(DATABASE_ID):
+            return state[DATABASE_ID]
+        if kind != 'database' and state.get(CREATE_ID):
+            if state[CREATE_SIGNATURE] == signature:
+                return state[CREATE_ID]
+            if state.get(CREATE_CONFIRMED) != state[CREATE_ID]:
+                # An unrelated request must not consume/replace an unresolved
+                # caller's recovery identity, even if its file just became visible.
+                raise self._create_unknown()
+        result = self.json('/files/generateIds?count=1&space=drive&type=files')
+        ids = result.get('ids')
+        if not isinstance(ids, list) or len(ids) != 1 or not self._valid_id(ids[0]):
+            raise DriveError('Google 未返回有效的预留文件编号，未发送上传')
+        file_id = ids[0]
+        values = {DATABASE_ID: file_id} if kind == 'database' else {CREATE_ID: file_id, CREATE_SIGNATURE: signature}
+        self._write_creation_state(values, etag)
+        return file_id
+
+    def _write_creation_state(self, values, etag):
+        raw, _ = self.call(f'https://www.googleapis.com/drive/v2/files/{self.folder}?fields=id,etag,properties',
+                           method='PATCH', data=json.dumps({'properties': [dict(key=k, value=v, visibility='PRIVATE')
+                                                                          for k, v in values.items()]}).encode(),
+                           headers={'Content-Type': 'application/json', 'If-Match': etag})
+        try:
+            meta = json.loads(raw)
+            confirmed = {p['key']: p.get('value') for p in meta.get('properties', []) if p.get('visibility') == 'PRIVATE'}
+            if meta.get('id') != self.folder or any(confirmed.get(k) != v for k, v in values.items()):
+                raise ValueError('reservation not confirmed')
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise self._create_unknown() from None
+
+    def _confirm_create(self, file_id, kind):
+        if kind == 'database':
+            return  # The permanent primary ID is never replaced or cleared.
+        state, etag = self._creation_state()
+        if state.get(CREATE_ID) == file_id and state.get(CREATE_CONFIRMED) != file_id:
+            # Record success before returning it. Later deletion of a completed
+            # upload must not freeze unrelated creates behind a stale intent.
+            # Never overwrite a newer concurrent reservation.
+            self._write_creation_state({CREATE_CONFIRMED: file_id}, etag)
+
+    def _create(self, name, data, kind, properties):
+        # Pre-generated Drive IDs make POST retry idempotent (409 if already
+        # created). upload_id/list queries alone provide no such guarantee.
+        digest = hashlib.md5(data).hexdigest()
+        identity = dict(name=name, kind=kind, sha256=hashlib.sha256(data).hexdigest(),
+                        properties={k: v for k, v in (properties or {}).items() if k != 'uploaded_at'})
+        signature = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        file_id = self._reserve_create(signature, kind)
+        found = self._created_file(file_id, signature=signature, digest=digest)
+        if found is not None:
+            self._confirm_create(file_id, kind)
+            return found
         boundary = "novel-blind-eval_" + secrets.token_hex(16)
-        metadata = json.dumps(dict(name=name, parents=[self.folder], appProperties={**(properties or {}), "kind": kind, "upload_id": upload_id}), ensure_ascii=False).encode()
+        metadata = json.dumps(dict(id=file_id, name=name, parents=[self.folder], appProperties={
+            **(properties or {}), 'kind': kind, 'upload_id': file_id,
+            'nbe_create_sig': signature, 'nbe_content_md5': digest}), ensure_ascii=False).encode()
         body = (f"--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n".encode() + metadata +
                 f"\r\n--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n".encode() + data + f"\r\n--{boundary}--\r\n".encode())
         for attempt in range(WRITE_ATTEMPTS):
             try:
                 raw, _ = self.call("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
                                    method="POST", data=body, headers={"Content-Type": f"multipart/related; boundary={boundary}"})
-                return json.loads(raw)
+                try:
+                    made = json.loads(raw)
+                    if made.get('id') != file_id:
+                        raise ValueError('unexpected file ID')
+                    self._confirm_create(file_id, kind)
+                    return made
+                except (ValueError, AttributeError):
+                    raise self._create_unknown() from None
             except DriveError as exc:
-                if not (exc.uncertain or exc.retryable) or attempt + 1 == WRITE_ATTEMPTS:
+                if not (exc.uncertain or exc.retryable or exc.status == 409):
                     raise
-                found = self.find(f"'{self.folder}' in parents and appProperties has {{ key='upload_id' and value='{upload_id}' }}")
-                if found:
-                    return dict(id=found[0]["id"], name=found[0].get("name", name))
+                # Even the final lost reply is reconciled. A 404 or failed read
+                # remains unknown; it never authorizes a new ID or overwrite.
+                try:
+                    found = self._created_file(file_id, signature=signature, digest=digest)
+                except Conflict:
+                    raise
+                except DriveError:
+                    raise self._create_unknown() from None
+                if found is not None:
+                    self._confirm_create(file_id, kind)
+                    return found
+                if attempt + 1 == WRITE_ATTEMPTS:
+                    raise self._create_unknown() from None
                 self._backoff(attempt, exc)
 
     def files(self, kind):

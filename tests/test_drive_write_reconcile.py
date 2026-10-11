@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from novel_blind_eval import drive
+from test_drive_create_idempotency import CreationGoogle
 
 
 def lost(category="network"):
@@ -12,11 +13,11 @@ def lost(category="network"):
 
 
 class FakeGoogle:
-    """只模拟主库文件的 etag / md5 和新建文件的 appProperties 查询。"""
+    """只模拟既有主库的 etag / md5；新建使用真实ID唯一性语义的独立夹具。"""
     def __init__(self, script):
-        self.script = list(script)     # 每次 PUT/POST 的结果：'ok'、'lost-applied'、'lost'、'error'
+        self.script = list(script)     # 每次 PUT 的结果：'ok'、'lost-applied'、'lost'、'error'
         self.etag, self.md5, self.version = "e0", "", 0
-        self.files, self.calls = [], []
+        self.calls = []
 
     def call(self, path, *, method="GET", data=None, headers=None):
         self.calls.append((method, path.split("?")[0]))
@@ -32,19 +33,8 @@ class FakeGoogle:
             if action == "error":
                 raise drive.DriveError("permission", category="permission")
             raise lost()
-        if method == "POST":
-            action = self.script.pop(0)
-            meta = json.loads(data.split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0])
-            if action in ("ok", "lost-applied"):
-                self.files.append(dict(id=f"f{len(self.files)}", name=meta["name"], appProperties=meta["appProperties"]))
-            if action == "ok":
-                return json.dumps(dict(id=self.files[-1]["id"], name=meta["name"])).encode(), {}
-            raise lost()
         if "/drive/v2/files/" in path:
             return json.dumps(dict(id="db", etag=self.etag, md5Checksum=self.md5)).encode(), {}
-        if path.startswith("/files"):       # find()
-            upload_id = path.split("value%3D%27")[-1].split("%27")[0] if "upload_id" in path else None
-            return json.dumps(dict(files=[f for f in self.files if f["appProperties"].get("upload_id") == upload_id])).encode(), {}
         raise AssertionError(path)
 
 
@@ -92,16 +82,20 @@ class WriteReconcileTest(unittest.TestCase):
         self.assertEqual(google.md5, "")
 
     def test_create_finds_file_made_by_lost_request_instead_of_duplicating(self):
-        client, google = self.client(["lost-applied"])
+        google = CreationGoogle(['lost-applied'])
+        client = google.client()
         made = client.create("book.txt", b"text", "raw")
-        self.assertEqual(made["id"], "f0")
+        self.assertEqual(made["id"], "reserved-1")
         self.assertEqual(len(google.files), 1)
+        self.assertEqual(len(google.posts), 1)
 
     def test_create_retries_when_nothing_was_made(self):
-        client, google = self.client(["lost", "ok"])
+        google = CreationGoogle(['lost', 'ok'])
+        client = google.client()
         made = client.create("book.txt", b"text", "raw")
         self.assertEqual(len(google.files), 1)
-        self.assertEqual(made["id"], google.files[0]["id"])
+        self.assertEqual(made['id'], 'reserved-1')
+        self.assertEqual(google.posts, ['reserved-1', 'reserved-1'])
 
 
 if __name__ == "__main__":

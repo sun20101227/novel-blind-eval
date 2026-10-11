@@ -146,6 +146,8 @@
 | codex/quick-setup-safety | 基于028b6bb：快速配置先测试后切默认，首次失败不激活路由；快照/分组/路由修订复核防并发覆盖，复用绑定保留参数与启停；两阶段页面复用group_id并清除已保存密钥，更换凭据隔离候选；见QUICK_SETUP_SAFETY.md | 总控原样后端/UI复现各通过；Python定向45/45、最终多绑定强化1/1，Node全量152/152；真实本地HTTP+合成模型/Drive，未跑全仓Python或生产/视觉验收。独立工作区，未改版本/标签/Release/main，仅功能分支登记 | Codex |
 
 
+| codex/drive-create-idempotency | 069d8465eefbf22349b8dfc35df7bb4655b2d079：新建文件先预分配Google文件ID并以目录If-Match在云盘记录，重试/重启沿用原ID；原主库永久编号、连续不可见保留unknown、末次应答核对、不同上传不覆盖未确认槽位；不新增本地业务状态。首次安装目录metadata-only创建另属旧路径未解决，见DRIVE_CREATE_IDEMPOTENCY.md | 固定功能候选相关Python101/101、零跳过；独立8032260 DelayedDriveCreate原样1/1（database/raw两场景），测试hash见交接；语法及diff-check通过。合成Google/模型、未生产或全量发布；未改版本/tag/Release/main | Codex |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
