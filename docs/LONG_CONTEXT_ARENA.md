@@ -48,3 +48,25 @@
 相关回归 `test_protocols test_writing_continuation_transport test_long_context_execution test_long_context_tasks test_long_context_progress test_long_context_supply test_long_context_memory test_server_safety` 加原样独立 `GenerationAccounting`、`RetryAuthority`、`WireAndSetup` 两种续写，共 **81 项，80 过、1 失败，195.018 秒**。失败是既有 `test_blank_topic_live_stages_three_chapters_and_admin_only_content` 将阶段观察为 `storage` 而非 `topic`。从 `8ef9a51` 原样 archive 到本机隔离目录，运行 `test_long_context_execution test_long_context_progress` 同样 **11 项、10 过、同一项同一断言失败（29.311 秒）**；直接运行 arena 的测试遗留线程阶段记录，临时数据库重复使用 run_id 后会被进度查询选中。本补丁不扩大到阶段生命周期修复。单项复跑 **1/1（6.908 秒）**，具名任务与进度组合复跑 **18/18（48.115 秒）**，不能表述为原 81 项单轮全绿或全仓通过。
 
 原始日志在本机 `outputs/long-review-stream-recovery/`：`focused.txt` 保留首次事务失败；`focused-fixed.txt`、`regression.txt`、`baseline-progress.txt`、`progress-recheck.txt`、`progress-combined-recheck.txt`、`node.txt` 为对应验证记录。无 schema、路由、公共库存领取函数或版本改动；未读取凭证、未请求线上接口、未调用真实模型，也未发布。
+
+## 阶段显示失败的增量修复（2026-10-11 起，10-16 收尾）
+
+上节 `18d8f05` 的单项失败是业务生命周期缺陷，基线同样失败不构成发布豁免。精确用例为 `test_long_context_progress.ProgressJourney.test_blank_topic_live_stages_three_chapters_and_admin_only_content`，断言后台正在生成选题时 `execution.phase == 'topic'`；该契约正确。
+
+在干净的 `18d8f05` 上运行以下原样命令，**11 项、10 过、1 失败，31.949 秒**，仍为 `storage != topic`：
+
+```text
+PYTHONPATH=tests python -B -m unittest -v test_long_context_execution test_long_context_progress
+```
+
+原因是 `arena._model_part` 无条件向进程级 `_stages[线程ID]` 登记阶段，但仅具名任务 `unit` 在退出时清理。前一模块直接运行 arena 后，主线程残留某个 run_id 的 `storage`；下一模块的临时库再次使用该 run_id，具名 worker 虽已写入真实 `topic`，查询仍先匹配到旧线程记录。直接调用失败也会遗留 `chapter`。问题在登记与清理范围不一致，不能通过清空测试全局变量、换执行顺序或放宽阶段断言解决。
+
+增量只修改 `long_context_tasks.py` 的阶段跟踪：`unit` 进入时登记任务归属；`mark_phase` 仅更新已登记的当前 worker，直接 arena 调用不产生具名任务阶段；状态查询同时匹配任务 ID 和当前运行 ID；原 `finally` 负责成功或异常时清理。不改数据库、调度顺序、调用/确认/计费、公共库存文件或未知请求恢复。
+
+原进度模块全部 7 个辅助/测试方法通过 AST 对照确认未改；仅追加 3 个回归，验证直接 arena 成功/异常不残留阶段、后台结果保存阻塞时仍准确显示 `storage` 且已确认章数为 0、成功及失败 worker 均释放记录。新增测试初稿曾缺 model_snapshot 且数据库替身未保持连接对象契约，修正夹具后、改业务前仍观察到预期的两条阶段泄漏失败；原失败日志全部保留。业务修复后按原复现顺序运行 **14/14，44.571 秒**（原 11 项加 3 项新增），原 `topic` 断言通过。
+
+本机日志目录 `outputs/long-review-phase-lifecycle/`：`before.txt` 为原用例失败；`new-tests-before.txt` 为夹具初稿错误；`new-tests-before-valid.txt` 为有效夹具捕获业务泄漏；`after.txt` 为 14/14。全部为临时本地库、真实本机管理员 HTTP、合成模型和受控保存阻塞；未操作线上、确认线上未知调用或读取凭证。后续组合回归结果在本节追加，保留上节历史红灯证据。
+
+10 月 16 日保留原未提交改动继续收尾。旧 `regression.txt` 没有最终退出结果，途中记录了 `test_previously_trained_book_cannot_become_fresh_evaluation` 的 ERROR 但无堆栈，不能计为通过，也不能断言其原因。该用例保持原样单独复核 **1/1，1.048 秒**；本次重新按原顺序收齐组合回归，不覆盖旧日志。自动任务页面专项既有 **7/7**，对应 `page.txt`，本次未改页面。
+
+最终组合 **87/87，169.924 秒，exit 0，零跳过**：按上节原 81 项的模块顺序运行，包含本次新增 3 项阶段回归，再追加 `test_long_review_stream_recovery` 的 3 项流式恢复回归；原阶段断言、原供评隔离用例、原样独立续写/记账/权限检查均通过。日志 `regression-20261016.txt`。本分支保留父提交 `18d8f05` 的恢复保护，增量业务仅 `long_context_tasks.py`，无需重新提交或改写父提交。本结果是该功能分支的相关回归，公共库存三分支最终组合和全仓发布门禁仍由总控与独立验收执行。

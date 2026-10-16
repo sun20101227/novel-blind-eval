@@ -27,7 +27,12 @@ _stages = {}
 
 
 def mark_phase(run_id, phase):
-    _stages[threading.get_ident()] = (run_id, phase)
+    worker = threading.get_ident()
+    # Only a live named-task unit owns a phase. Direct arena calls must not
+    # leave stale records that can match a later database's reused run IDs.
+    if worker in _stages:
+        sid, _, _ = _stages[worker]
+        _stages[worker] = (sid, run_id, phase)
 
 
 class Error(ValueError):
@@ -98,7 +103,8 @@ def execution(c, task, run_ids):
     if calls and calls[0]['turn'] <= -2:
         phase = 'memory'
     if active:
-        phase = next((stage for rid, stage in list(_stages.values()) if rid in run_ids), phase)
+        phase = next((stage for sid, rid, stage in list(_stages.values())
+                      if sid == task['id'] and rid in run_ids), phase)
     state, code = 'queued', 'capacity_wait' if task['error'] == 'capacity_wait' else 'queued'
     if task['status'] == 'completed':
         state, code, phase = 'completed', 'completed', 'completed'
@@ -487,6 +493,7 @@ def process(sid):
 
 def unit(sid):
     acquired = False
+    _stages[threading.get_ident()] = (sid, None, 'source')
     try:
         if config.STORAGE_BACKEND == 'drive':
             cloud.store.begin_task()
