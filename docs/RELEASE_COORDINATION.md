@@ -169,6 +169,8 @@
 | codex/long-review-stream-recovery | 18d8f05 上阶段生命周期增量：仅活动具名任务 worker 登记阶段，查询匹配任务及 run，退出释放；修复直接 arena 残留 storage/chapter 导致后续选题误报。原进度模块7个方法/断言未改，保留旧红灯证据，见 LONG_CONTEXT_ARENA.md | 10月16日原81项顺序＋新增阶段3＋流错误恢复3共87/87（169.924秒，零跳过）；原复现顺序14/14、页面7/7保持既有证据。旧中断组合不计通过，原供评ERROR单项及本次组合通过但旧原因未知。仅临时库/模拟模型，无线上/公共库存/版本/标签/Release/main改动；三分支全量交独立验收 | Codex 写作 |
 | codex/fragment-quota-acceptance | aea7077c93497b19aaef228a123c3caa33140b6a：下一阶段片段去重、模型题材配额、只读预检独立验收标准与契约快照；覆盖legacy整书锁/unknown、跨计划原子目标、紧急停用、冻结模型身份、公开信息脱敏及旧计划迁移。仅测试/证据/文档，见FRAGMENT_QUOTA_ACCEPTANCE.md；不修改487dbfc发布组合 | 固定旧业务66ec40e归档6/6（10.703秒），含真实loopback HTTP；首轮5/6为单轮非阻塞tick假设，改多轮后通过并保留证据。同书另一片段仍被拒绝是旧基线限制；新功能/浏览器/全仓待实现固定SHA，未称通过。零真实模型/Google/生产；未改版本/标签/Release，main仅追加本行 | Codex 独立验收 |
 
+| codex/public-budget-continuation-regression | 固定487dbfc写作回归最小修复：仅适配公共任务budget_wait及管理员恢复契约；真实HTTP读者两入口403、主管理员200，已付费提炼/片段和完整账本不变，只补缺失续写。其他方法AST不变，详见TRUNCATED_WRITING_CONTINUATION.md；不改业务/schema/路由 | 精确候选原样单项1失败（2.489秒）；修复单项1/1（4.442秒），相关续写/协议/任务/unknown/权限41/41（87.815秒，零跳过）；diff-check通过。模拟模型、本机HTTP；原CI936项6失败保留，未称全仓放行。未改版本/标签/Release/main | Codex 写作 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
