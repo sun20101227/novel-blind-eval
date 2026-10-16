@@ -1,0 +1,14 @@
+{
+  "baseline": "66ec40e824943fa369dddeb9b295350d856a2450",
+  "tests": 6,
+  "failures": [],
+  "errors": [],
+  "elapsed_seconds": 10.703,
+  "archive_unchanged": true,
+  "passed": true,
+  "scope": "Frozen baseline observations; not next-feature or release acceptance",
+  "known_limit": "Distinct fragments with the same whole-book hash are still blocked",
+  "real_model_requests": 0,
+  "real_google_requests": 0,
+  "production_writes": 0
+}

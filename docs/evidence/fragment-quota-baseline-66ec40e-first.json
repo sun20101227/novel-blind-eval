@@ -1,0 +1,16 @@
+{
+  "baseline": "66ec40e824943fa369dddeb9b295350d856a2450",
+  "tests": 6,
+  "failures": [
+    "__main__.make_suite.<locals>.Baseline.test_03_concurrent_plans_share_total_and_both_reserve"
+  ],
+  "errors": [],
+  "elapsed_seconds": 10.578,
+  "archive_unchanged": true,
+  "passed": false,
+  "scope": "Frozen baseline observations; not next-feature or release acceptance",
+  "known_limit": "Distinct fragments with the same whole-book hash are still blocked",
+  "real_model_requests": 0,
+  "real_google_requests": 0,
+  "production_writes": 0
+}
