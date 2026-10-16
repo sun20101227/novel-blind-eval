@@ -126,12 +126,32 @@ class PublicInventoryTest(unittest.TestCase):
 
     def test_multiple_plans_atomically_share_global_target_and_source_reservation(self):
         self.plan('A', target_inventory=2); self.plan('B', target_inventory=2)
-        with ThreadPoolExecutor(8) as pool:
-            list(pool.map(lambda _: self.tick(), range(8)))
+        # Competing notifications intentionally coalesce: one nonblocking tick
+        # cannot promise one admission per caller. Force that branch, then
+        # prove later scheduler passes fill both plans without exceeding two.
+        with tasks._lock:
+            with ThreadPoolExecutor(8) as pool:
+                self.assertEqual(list(pool.map(lambda _: plans.tick(), range(8))), [False] * 8)
+        with db.read() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM human_ai_tasks').fetchone()[0], 0)
+        for _ in range(3):
+            with ThreadPoolExecutor(8) as pool:
+                list(pool.map(lambda _: plans.tick(), range(8)))
+            with db.read() as c:
+                self.assertLessEqual(c.execute('SELECT COUNT(*) FROM human_ai_tasks').fetchone()[0], 2)
         with db.read() as c:
             rows = list(c.execute('SELECT * FROM human_ai_tasks'))
             self.assertEqual(len(rows), 2)
             self.assertEqual(len({r[0] for r in c.execute('SELECT plan_id FROM human_ai_plan_tasks')}), 2)
+        before = [tuple(r) for r in rows]
+        with db.connect() as c:
+            c.execute('UPDATE human_ai_plans SET next_due=0')
+            db.set_meta(c,'human_ai_inventory_next','0')
+        with patch.object(llm,'chat') as no_send, ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda _: plans.tick(),range(8)))
+            no_send.assert_not_called()
+        with db.read() as c:
+            self.assertEqual([tuple(r) for r in c.execute('SELECT * FROM human_ai_tasks')],before)
         with patch.object(llm, 'chat', side_effect=[fixture.PROMPT,fixture.DRAFT]) as model:
             tasks.process(rows[0]['id']); tasks.process(rows[1]['id'])
             self.assertEqual(model.call_count, 2)
