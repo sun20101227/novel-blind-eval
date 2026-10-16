@@ -160,6 +160,8 @@
 
 | codex/public-stock-acceptance | 独立追加全站最后一次额度双worker真实HTTP测试、不可变旧库捕获工具和脱敏证据；旧main真实scheduler生成7ready/3failed/1uncertain及真实claim变体，数据库只留本地忽略目录；见PUBLIC_STOCK_ACCEPTANCE.md。后端/前端固定SHA与迁移契约仍待交 | 新增1项失败：发送/额度各1、账本重试不变及无泄漏通过，但两task均failed应budget_wait；累计14个不同发送方法分批10过4红，非单轮。两份旧快照hash已固定，尚未新候选迁移；原8项/13项断言保留。仅测试/工具/报告，无业务/版本/main/标签/Release操作 | Codex 独立验收 |
 
+| codex/public-stock-acceptance | 固定公共组合866b9f8（后端66ec40e+前端8c68ee4）独立22项、旧SQLite副本迁移3份、权限与模型失效领取、双源预算重试、去重与20次上限、unknown保全；新增3工具与原始失败/最终证据，见PUBLIC_STOCK_ACCEPTANCE.md。三份DB只留忽略outputs | 22/22（73.790秒）及Node180/180；真实HTTP控制器/双账号与CUA三页四尺寸通过，业务hash前后相同。保留原14项13过1权限错误、admin-only单源失败及字数夹具首失败；适配不改原工具/断言。最终含writing全量/包待固定SHA；无业务/版本/main/标签/Release或生产操作 | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

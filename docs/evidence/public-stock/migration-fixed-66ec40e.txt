@@ -1,0 +1,3 @@
+old-seven-ready.db: pass
+old-one-claimed.db: pass
+Preservation checks: 2 passed; 0 failed

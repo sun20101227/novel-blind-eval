@@ -1,0 +1,10 @@
+test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait) ... human_ai.prepare error=febdac77f36e
+human_ai.prepare error=0a3ff3c785c2
+human_ai.prepare error=62a884f73ff4
+human_ai.prepare error=800d0e431b69
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 5.525s
+
+OK

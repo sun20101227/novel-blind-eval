@@ -2,7 +2,7 @@
 
 本轮按用户要求验收服务器共享内容：上传书籍、人工 AI 成品和已发布长篇对照面向合格读者共享；账户仍拥有各自的阅读、曝光与投票历史。验收分支 `codex/public-stock-acceptance` 只添加独立检查工具、证据与报告，不改业务实现、原测试、版本或发布。
 
-初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端分支 `codex/public-server-inventory`，前端固定提交及 API 契约待交付。当前仅进行基线检查，不将主线的既有通过项称为公共库存改造已通过。
+初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端固定 `66ec40e824943fa369dddeb9b295350d856a2450`、前端固定 `8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64` 的公共组合已独立通过本轮22项与Node180项，详见下方固定组合结果。后续含writing修复的最终全量和包检查尚未完成；下文基线红灯仍作为历史证据保留。
 
 ## 已确认的实现和缺口
 
@@ -122,10 +122,32 @@ claimed 变体通过真实 HTTP 领取已有正文产生，领取不新增模型
 
 此时只完成旧数据捕获，**尚未在新候选执行迁移**。旧 fixture 替换了 `llm.chat`，因此包含真实 `blind_calls` 未知行，但 `site_model_calls` 为空；不得据此声称非空全站未知账本的迁移已经覆盖。该部分需另加真实 transport 旧快照或注明来源的持久种子。捕获工具 SHA256 为 `62b4f43ab8fded590ea51019c929dd0f91d6155970cabdcfbc1db27a414b541d`。
 
+## 固定公共组合独立结果（10月11日执行，10月16日恢复核对并归档）
+
+组合 `866b9f80c8b38037afc87fb6d7978d57a7020711` 合入后端 `66ec40e` 和前端 `8c68ee4`，只解决协调板追加行冲突并保留双方记录。组合树为 `c6b6149dd2be0bbac3c9a528338b7b96ac187069`，业务树 `0b3f511d16440a28242cac649ce7b9c00493a176`，static树 `1234c0ca848dbb7eb5a2268c7e5e3be996b47c9a`。原归档所有文件与固定SHA的新git archive逐字节匹配；`.bat`按仓库属性输出CRLF，因此不与其LF Git blob混比。见[固定应用封套](evidence/public-stock/fixed-application-envelope.json)。
+
+独立工具 [`review_public_stock_candidate.py`](../tools/review_public_stock_candidate.py) SHA256 `f7792e7a931ce1cdb45ff3872300ddf9444ee86b3e406ae2f0ce815a186af642`：**22/22，73.790秒，0失败/错误/跳过**，见[JSON](evidence/public-stock/combination-866b9f8-independent.json)、[日志](evidence/public-stock/combination-866b9f8-independent.txt)。业务文件运行前后hash相同。原发送工具在归档内从 `388b28e` 原样复制，哈希不变；新工具继承13项原方法，仅预算方法做经总控认可的契约适配：两名worker各有合格不同来源，并通过明确管理员操作重试，仍严格检查发送1、全站记账1、两个budget_wait、无槽位泄漏、重试不重放且两本账逐行不变。
+
+额外8项覆盖：真实HTTP主管理员维护/非主管理员及原owner拒绝/客户端伪造admin字段拒绝/CSRF；多计划最后目标槽位只预留1次，同一source不新发模型；无源stop_reason、60秒指数退避至1小时、实际20次当日上限及重启保持；模型禁用/默认解析失败时已有成品仍可领；全站1与个人0分离，待核验不填0，状态读取无模型/下载/来源扫描/补库写入，损坏schema为unavailable；真实旧claimed复用和旧owner无维护权；旧model_wait与新管理员HTTP绑定、不同source补库，原身份/正文/账本不变；真实旧site unknown在迁移、两账号新key、重复process、未确认重试和取消后仍不清账、不重发。
+
+**必须保留的失败及适配记录：**
+
+- 原样388b28工具在66ec40e上14项为13通过、1错误（36.070秒）：普通owner重试403。其observations实际为budget_wait/failed，不能称两任务等待已通过；状态断言位于重试之后尚未执行。[原JSON](evidence/public-stock/sends-fixed-66ec40e-original.json)、[原日志](evidence/public-stock/sends-fixed-66ec40e-original.txt)。这些原工具的candidate字段是外层验收仓库388b28e，实际业务66ec40e由封套和归档hash明确，不改原证据。
+- 仅改管理员重试的首适配14项为13过1失败（42.045秒）：第二worker因唯一来源被全局预留而failed，属于新source去重契约。随后给两个worker分别提供独立合格来源才通过，另加单源去重负例保留保护。[首适配JSON](evidence/public-stock/sends-fixed-66ec40e-adapted.json)、[日志](evidence/public-stock/sends-fixed-66ec40e-adapted.txt)、[双源定向通过](evidence/public-stock/budget-fixed-66ec40e-final.json)。
+- 合约首轮5项4过1失败：新source合成原文30次重复过长，旧fixture正文不足实际70%字数，业务正确拒绝。仅将新source缩为20次重复使原文/正文长度匹配，保留全部断言；定向通过后在最终22项单轮通过。[首轮](evidence/public-stock/contract-fixed-66ec40e-initial.json)、[复验](evidence/public-stock/refill-fixed-66ec40e-final.json)。
+
+[`review_public_stock_migration.py`](../tools/review_public_stock_migration.py) SHA256 `ccbc94c80b158a7fe56d331232eed6718f504def2bab847ffe1cd4009070b7a0`：源文件以只读immutable打开、校验hash、只迁移临时副本，前后固定应用hash。两份7正文旧库迁移均过，所有原非meta表原列逐值保留；仅允许plan添加目标字段，旧spec值/时间/模型保留。第二次init新增公共字段/迁移meta也完全相同（只排除通用data_version计数）。旧缺省目标通过契约 `plans.settings`有效读取12，保存时才持久化，第二次启动不漂移。[迁移结果](evidence/public-stock/migration-fixed-66ec40e.json)。
+
+另用 [`capture_legacy_site_unknown.py`](../tools/capture_legacy_site_unknown.py) SHA256 `62918c69c61c00d692f7347027cba22c082560ba637e3a82b2b71a3d7c0ce3d8` 在固定旧8ef9a51生成**独立合成历史样本**：真实scheduler、llm.chat、治理、slot和本机HTTP返回缺失finish元数据，1次发送形成1条blind unknown、1条site unknown、0正文。不是手写SQL账本，也不是7ready快照中的原记录。`old-site-unknown.db` SHA256 `60a4bb1a210d5afb0db950d077eefa04511b40e918126618e91378b8045de606`；[捕获manifest](evidence/public-stock/site-unknown-capture-manifest.json)、[日志](evidence/public-stock/capture-site-unknown.txt)、[迁移1/1](evidence/public-stock/migration-site-unknown-66ec40e.json)。全部三份DB只在忽略outputs目录，不入Git/发布。
+
+公共组合全量Node **180/180**（[日志](evidence/public-stock/combination-866b9f8-node.txt)）。原前端真实HTTP工具独立执行，控制器创建/更新/revision、目标与并发分离、不提交owners、合法synthetic模型/22–06跨日窗口、两读者同文本幂等投票和全站不扣减均通过。真实CUA浏览器已登录合成账号，保存停用计划目标24/并发2，刷新保留编辑、重载后持久化；工作台全站1/个人0；库存/工作台/jobs三页320、390、768、1440px均无横向溢出，console warning/error为空。该浏览器观察记录不冒充原始JSON自动断言；无线上配置变更。浏览器已关闭，10月16日核对14507端口已无监听。
+
+此轮公共组合已完成；**最终三分支尚未放行**。等待writing阶段修复固定SHA后才执行最终Python/Node、演进门禁、精确包和无凭据启动。旧6a00e2f上一版本全绿与本轮结果无关。仍无真实模型质量、生产吞吐、真实Drive或线上故障恢复结论。
+
 ## 交付依赖与当前状态
 
 - 后端需给出固定 SHA、迁移入口/版本、公共条目唯一键、逐读者票据关联、健康目标/并发/退避的精确定义，以及旧 claimed/来源下线的处理规则。
 - 前端需给出固定 SHA、API 字段映射和停止原因；新页面测试不能只检查字符串存在。
 - 总控已确认模型 ID 为 `gpt-6-astra`；线上非敏感标识 profile_id `ea211129b8b54d43a7874c5ec99549cd`、group_id `1aa58e65b4b34afd8112267b2e55e04c`。人工 AI generation/extraction、长篇 profile/memory、生成/分析/改进路由均同一绑定。独立测试使用另建合成绑定，不读取凭据、不调用线上。
 - 北京 UTC+8 每日 17:00（含）至21:00（不含）覆盖所有自动计划新增发送：选题、人工文本提炼、正文、摘要/压缩、对照分支、自动重试/恢复及演进。拿到槽位后再检查；窗口外不得新发，已经发出的请求允许收完保存，后续步骤等窗口。原禁用计划保持禁用；旧冻结未知任务不擅自换模型或恢复。首轮仅验证helper，后续必须增加真实发送边界模拟。
-- 当前后端与前端尚未交固定候选，完整组合验收未开始。基线有两项实质缺口；不得据本报告的标准表或其他9项通过判断已可发布。
+- 后端/前端固定公共组合专项已完成；最终含writing修复的完整候选待冻结及全量，不据公共22项通过判断可发布。归档保留旧全部红灯及夹具契约适配说明。
