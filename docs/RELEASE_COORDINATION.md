@@ -4,11 +4,10 @@
 
 ## 当前版本
 
-- 数字最大远端标签及当前 Latest：[`server-v2.6.11`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.11)，发布提交 `7acf0b1e09b599a519a925f06468e9b844fc87d5`。
-- [Linux预发布38068009007](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068009007)及[正式发布38068694911](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068694911)均成功：Python802/802、Node145/145、归档与无Google凭据启动通过。
-- 服务端只读桌面授权/提示词同步、Windows客户端便携包、完整对应源码、校验文件和客户端验收说明已发布。客户端应用05b533a、对应源码/打包75e01de；原目录322、提示词12、原页面组件样式47哈希不变。
-- Windows客户端真实EXE可见窗口与包内Chromium153云端页检查通过；原生WebView2内的云端页未直接观察。需要系统WebView2，EXE未签名。未执行生产服务器升级或替换现有软件。
-- 首轮Linux793项有2项测试政策依赖失败，已明确持久策略并补正反例；本机Windows全量原生异常退出未算通过。测试初始化清理修补不改变应用鉴权，最终以Linux802/802通过为准。
+- 当前已发布：`server-v2.6.14`；总控正在发布 `server-v2.6.15`，正式标签和 Release 流水线成功后更新最终记录。
+- 2.6.15 固定候选 `1442a57f695fdc64818ab74a6879339aeefd724b`，[CI 38924246130](https://github.com/sun20101227/novel-blind-eval/actions/runs/38924246130) 成功：Python936/936、Node180/180、包身份/权限/无凭据启动通过。
+- 独立公共22/22、相关36/36、确定性tick1/1、演进48/48；三份旧库迁移保全。候选包SHA256 `d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872`。正式发布包另行核对，不复用候选包哈希。
+- 未执行生产部署；下一阶段片段级去重、分类配额与预检不包含在本次发布中。旧候选487dbfc六项失败证据保留。
 - 历史误编号server-v2.5.003不参与版本计算；所有已有标签保持不变。
 
 ## 待合并（功能对话完成后在下面追加一行）
