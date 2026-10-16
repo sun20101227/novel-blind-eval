@@ -5,7 +5,7 @@ import time
 import uuid
 
 from . import auth, blind_protocol as blind, config, db, experiments, generation_control, llm, runtime
-from . import public_inventory as stock
+from . import public_inventory as stock, inventory_quotas as quotas
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS human_ai_tasks(
@@ -50,7 +50,7 @@ def status(c, owner, task_id):
     return dict(mode='human_ai', task=public(get(c, owner, task_id)))
 
 
-def enqueue(c, owner, target, *, automatic=False):
+def enqueue(c, owner, target, *, automatic=False, plan=None):
     if not automatic:
         ready = stock.candidates(c, owner)
         if ready:
@@ -75,7 +75,9 @@ def enqueue(c, owner, target, *, automatic=False):
                             "WHERE t.status IN ('failed','uncertain') ORDER BY t.updated_at DESC,t.id LIMIT 1").fetchone()
         if blocked:
             return blocked
-    blind.require(not guard['reason'], '公共库存补库暂缓：' + guard['reason'], 429)
+    quota_reason, group = quotas.admission(c, plan)
+    blind.require(not quota_reason, '公共库存配额暂缓：' + str(quota_reason), 409)
+    blind.require(not guard['reason'] or (group and guard['reason'] == 'failure_backoff'), '公共库存补库暂缓：' + guard['reason'], 429)
     if target is None:
         blind.require(llm.enabled(), '还没有配置大模型，暂时不能生成 AI 对照篇')
         target = blind.snapshot(llm.endpoint())
@@ -83,6 +85,7 @@ def enqueue(c, owner, target, *, automatic=False):
     c.execute("INSERT INTO human_ai_tasks(id,owner,status,stage,target,created_at,updated_at) VALUES(?,?,'queued','queued',?,?,?)",
               (tid, owner, blind.encode(target), db.now(), db.now()))
     stock.register(c, tid, 'plan' if automatic else 'reader')
+    quotas.register(c, tid, target, group['genre'] if group else None)
     return get(c, owner, tid)
 
 
@@ -180,6 +183,8 @@ def check(task_id, *, remote=True, sending=True):
         validate_source(c, row)
         from . import human_ai_inventory
         human_ai_inventory.check(c, row, sending=sending)
+        if sending:
+            quotas.check_send(c,row)
     if remote:
         validate_remote(row)
         check(task_id, remote=False, sending=sending)
@@ -197,6 +202,7 @@ def check_budget(c, task_id, messages, max_tokens):
     blind.require(row['status'] == 'running', '准备任务已取消', 409)
     from . import human_ai_inventory
     human_ai_inventory.check_budget(c, row, messages, max_tokens)
+    quotas.check_send(c,row)
     from . import model_governance
     limits = model_governance.settings(c)
     site_used = model_governance.totals(c, db.now()[:10])
@@ -252,7 +258,11 @@ def fail(task_id, exc):
         case = row['case_id'] or c.execute('SELECT id FROM blind_cases WHERE owner=? AND request_key=?', (row['owner'], 'pool:' + task_id)).fetchone()
         cid = case[0] if case and not isinstance(case, str) else case
         uncertain = c.execute("SELECT 1 FROM blind_calls WHERE case_id=? AND status IN ('sending','uncertain')", (cid or '',)).fetchone()
-        state = 'uncertain' if uncertain else 'cancelled' if row['stage'] == 'cancelled' else 'budget_wait' if isinstance(exc, (BudgetWait, Budget)) else 'failed'
+        plan = c.execute('SELECT p.spec,p.archived FROM human_ai_plans p JOIN human_ai_plan_tasks l ON l.plan_id=p.id '
+                         'WHERE l.task_id=?',(task_id,)).fetchone()
+        stopped = plan and (plan['archived'] or not json.loads(plan['spec']).get('enabled'))
+        cancelled = row['stage'] == 'cancelled' or (stopped and isinstance(exc,generation_control.Paused))
+        state = 'uncertain' if uncertain else 'cancelled' if cancelled else 'budget_wait' if isinstance(exc, (BudgetWait, Budget)) else 'failed'
         reason = '上次模型结果未知；请管理员核对后确认恢复，系统不会自动重发。' if uncertain else (str(exc) if isinstance(exc, (auth.AuthError, generation_control.Paused)) else '准备失败，请稍后重试；若持续失败请联系管理员。')
         if row['stage'] == 'selecting' and isinstance(exc, auth.AuthError) and '公共书库' in str(exc):
             number = 'source_unavailable'
@@ -278,10 +288,13 @@ def process(task_id):
         with db.read() as c:
             saved = c.execute('SELECT * FROM blind_cases WHERE id=?', (row['case_id'],)).fetchone()
             binding = c.execute('SELECT extraction_snapshot FROM human_ai_plan_tasks WHERE task_id=?', (task_id,)).fetchone()
+            group = c.execute('SELECT genre FROM human_ai_public_groups WHERE task_id=?', (task_id,)).fetchone()
         extraction = json.loads(binding[0]) if binding and binding[0] else None
-        case = dict(saved) if saved else blind.select_case(row['owner'], 'pool:' + task_id, json.loads(row['target']), extraction_snapshot=extraction)
+        genre = group[0] if group and group[0] != '*' else None
+        case = dict(saved) if saved else blind.select_case(row['owner'], 'pool:' + task_id, json.loads(row['target']), extraction_snapshot=extraction, source_genre=genre)
         with db.write(), db.connect() as c:
             c.execute('UPDATE human_ai_tasks SET case_id=?,updated_at=? WHERE id=?', (case['id'], db.now(), task_id))
+            quotas.source_selected(c, task_id, case['id'])
         check(task_id)
         validate_remote(dict(row, case_id=case['id']))
         blind.generate(case, json.loads(row['target']), max_calls=4)

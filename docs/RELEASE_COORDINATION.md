@@ -14,6 +14,7 @@
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/public-inventory-segments-quotas | 下一阶段公共来源片段坐标/内容去重、旁表保全旧unknown、按冻结非秘密模型身份与题材的可选配额、跨计划原子目标/分组预留、只读capabilities/preflight及逐读者计数；契约见PUBLIC_INVENTORY_OPTIMIZATION.md，不自动启用旧计划配额 | main6c70783上最终专项17+原公共10+索引2共29/29（50.090秒）；此前新专项+任务31/31、计划/库存/工作台29/29有重叠；失败夹具隔离另2/2。初次失败与修复证据保留，前端组合/独立/全量待固定SHA；无生产/真实模型/版本/标签/Release/main操作 | Codex |
 | codex/public-stock-ci-contracts | 固定487dbfc发布CI四项公共库存测试契约修正：普通用户403与显式管理员维护、真实后台公共共享/个人去重/缺口补库、非阻塞tick锁竞争后补齐及再次到期不超额；仅四测试及证据，应用/static不变，不混片段/配额优化 | 原样4项3失败1通过20.985秒；首轮4/4；最终关联17/17（52.498秒）。原CI并发失败保留，未放宽最终2条/两计划断言；无真实模型/生产/全仓/版本/标签/Release/main操作 | Codex |
 | codex/public-server-inventory | 固定66ec40e预算验收勘误与原日志存档：撤回“两task budget_wait已通过”的错误消息；实际observations为budget_wait/failed，原owner重试403发生在两状态与重试账本断言之前。另核对正式HTTP无源failed/source_wait、退避和新增来源恢复；见PUBLIC_SERVER_INVENTORY.md勘误段 | 原样388b28完整14项13通过1错误；两状态及重试账本后续断言未执行，待独立双来源夹具。作者HTTP无源探针1/1（2.764秒），首次cp1252输出错误保留；仅文档/证据，业务仍66ec40e，无版本/发布操作 | Codex |
 | codex/public-server-inventory | 服务器公共人工AI库存与逐读者发题/投票；旧ready/claimed共享且保留归属与账本；全站目标、多计划去重/预留、失败退避/尝试上限、窗口与预算状态、公共工作台计数；契约与迁移范围见PUBLIC_SERVER_INVENTORY.md | 定向分批计划/库存/工作台28、读者任务16通过；原固定发送边界8/8、跨账号2/2，最终固定SHA补充完整独立脚本结果交总控。模型/时段可配置，无生产/全仓/发版操作；未改版本/标签/Release/main | Codex |

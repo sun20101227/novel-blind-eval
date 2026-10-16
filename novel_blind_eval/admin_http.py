@@ -97,6 +97,13 @@ def human_ai(h, c, method, parts, q, b):
             return dict(human_ai_inventory.save(c, b, require_revision=True), can_edit=True)
     if parts[:2] == ['human-ai', 'plans']:
         from . import human_ai_plans
+        if parts == ['human-ai','plans','capabilities'] and method == 'GET':
+            from . import inventory_preflight
+            return dict(inventory_preflight.capabilities(c),can_edit=h.is_super_admin(c))
+        if parts == ['human-ai','plans','preflight'] and method == 'POST':
+            need(h.is_super_admin(c), '计划预检需要主管理员会话', 403)
+            from . import inventory_preflight
+            return inventory_preflight.report(c,b)
         if method == 'GET' and len(parts) in (2, 3):
             out = human_ai_plans.listing(c) if len(parts) == 2 else human_ai_plans.status(c, parts[2])
             return dict(out, can_edit=h.is_super_admin(c))

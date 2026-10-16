@@ -59,6 +59,7 @@ def _human(c, pid):
                             'AND length(trim(o.content))>0)').fetchone()[0],
         heldout=experiments.heldout_books(c),
         ready=rows(c, "SELECT t.id,t.case_id,t.target,t.owner,b.source_id,b.source_hash,b.source_ref,b.source_file_id," + plan_link + " AS plan_id,"
+                   "EXISTS(SELECT 1 FROM human_ai_public_fragments f WHERE f.case_id=b.id) AS segmented,"
                    "EXISTS(SELECT 1 FROM texts x JOIN premises p ON p.id=x.premise_id JOIN variants v ON v.id=x.variant_id "
                    "WHERE x.id=b.source_id AND x.active=1 AND x.archived=0 AND p.active=1 AND v.kind='human' "
                    "AND v.status='approved') AS local_live FROM human_ai_tasks t JOIN human_ai_public_tasks pt ON pt.task_id=t.id JOIN blind_cases b ON b.id=t.case_id "
@@ -67,8 +68,9 @@ def _human(c, pid):
                    "AND EXISTS(SELECT 1 FROM blind_outputs o "
                    "WHERE o.case_id=t.case_id AND o.target=t.target AND length(trim(o.content))>0) "
                    ),
-        exposures=rows(c, "SELECT source_id,source_hash FROM blind_exposures WHERE participant_id=? UNION ALL "
-                         "SELECT text_a,'' FROM issues WHERE participant_id=? UNION ALL SELECT text_b,'' FROM issues WHERE participant_id=?", (pid,pid,pid)) if pid else [],
+        exposures=rows(c, "SELECT source_id,source_hash,case_id,EXISTS(SELECT 1 FROM human_ai_public_fragments f WHERE f.case_id=e.case_id) AS segmented "
+                         "FROM blind_exposures e WHERE participant_id=? UNION ALL "
+                         "SELECT text_a,'','',0 FROM issues WHERE participant_id=? UNION ALL SELECT text_b,'','',0 FROM issues WHERE participant_id=?", (pid,pid,pid)) if pid else [],
         pid=pid)
 
 
@@ -126,9 +128,10 @@ def standard(data, signed_in):
 
 
 def human(data, signed_in):
-    source_ids = {str(r['source_id']) for r in data['exposures']}
-    source_hashes = {r['source_hash'] for r in data['exposures']}
-    mine = [r for r in data['ready'] if str(r['source_id']) not in source_ids and r['source_hash'] not in source_hashes]
+    mine = [r for r in data['ready'] if not any(
+        e.get('case_id') == r['case_id'] or ((not r.get('segmented') or not e.get('segmented')) and
+            (str(e['source_id']) == str(r['source_id']) or e['source_hash'] == r['source_hash']))
+        for e in data['exposures'])]
     candidates = [r for r in mine if experiments.book_key(r['source_ref']) not in data['heldout']
                   and (r['source_file_id'] or r['local_live'])]
     public_candidates = [r for r in data['ready'] if experiments.book_key(r['source_ref']) not in data['heldout']

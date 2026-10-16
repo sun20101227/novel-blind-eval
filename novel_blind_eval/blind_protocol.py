@@ -94,6 +94,15 @@ def exclusive(key):
 
 
 def unseen(c, participant, row):
+    cid = dict(row).get('id')
+    if cid and c.execute('SELECT 1 FROM human_ai_public_fragments WHERE case_id=?', (cid,)).fetchone():
+        if c.execute('SELECT 1 FROM blind_exposures e WHERE participant_id=? AND (case_id=? OR '
+                     '((source_id=? OR source_hash=?) AND NOT EXISTS '
+                     '(SELECT 1 FROM human_ai_public_fragments f WHERE f.case_id=e.case_id)))',
+                     (participant,cid,row['source_id'],row['source_hash'])).fetchone():
+            return False
+        return not c.execute('SELECT 1 FROM issues WHERE participant_id=? AND (text_a=? OR text_b=?)',
+                             (participant,row['source_id'],row['source_id'])).fetchone()
     if c.execute('SELECT 1 FROM blind_exposures WHERE participant_id=? AND (source_id=? OR source_hash=?)',
                  (participant, row['source_id'], row['source_hash'])).fetchone():
         return False
@@ -107,10 +116,12 @@ def reserved(c, participant, source_hash):
     return public_inventory.reserved(c, source_hash)
 
 
-def choose(c, owner, request_key, generator, external=None):
+def choose(c, owner, request_key, generator, external=None, *, source_genre=None):
     old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
     if old:
         return dict(old)
+    if not request_key.startswith('plot:') and (not external or external.get('fragment_identity')):
+        return _choose_fragment(c, owner, request_key, generator, external, source_genre)
     heldout = {experiments.book_key(x) for x in experiments.heldout_books(c)}
     chosen, count = None, 0
     if external:
@@ -164,6 +175,54 @@ def choose(c, owner, request_key, generator, external=None):
                str(external.get('file_id') or '') if external else '', row['uploaded_by'] or '{}',
                VERSION, PROMPT_VERSION, CONTEXT_VERSION, encode(generator), db.now()))
     return dict(c.execute('SELECT * FROM blind_cases WHERE id=?', (cid,)).fetchone())
+
+
+def _choose_fragment(c, owner, request_key, generator, external, source_genre):
+    from . import cloud_books, public_fragments as fragments
+    heldout = experiments.heldout_books(c)
+    chosen, count = None, 0
+    legacy = fragments.legacy_locks(c)
+    if external:
+        require(cloud_books._shared_allowed(c, external['item']), '原文已不符合公共盲测资格', 409)
+        identity = external['fragment_identity']
+        sid, sha = 'drive:' + external['file_id'], external['source_hash']
+        require(source_genre is None or identity['genre'] == source_genre, '公共书库暂无此题材的合格片段', 409)
+        require(fragments.available(c, identity, sid, sha), '公共书库片段已被预留', 409)
+        chosen = (dict(id=sid,source=external['name'],uploaded_by=encode(dict(
+            uploader_user_id=external.get('uploader_id',''),username=external.get('uploader_name','')))),
+            external['content'], sha, 0, external['content'], identity)
+    else:
+        rows = c.execute("SELECT t.id,substr(COALESCE(NULLIF(t.full_content,''),t.content),1,20000) body,"
+                         "p.source,p.uploaded_by,p.genre FROM texts t JOIN variants v ON v.id=t.variant_id "
+                         "JOIN premises p ON p.id=t.premise_id WHERE v.kind='human' AND v.status='approved' "
+                         "AND t.active=1 AND t.archived=0 AND p.active=1 AND p.mode='standard'")
+        for row in rows:
+            if not row['source'] or experiments.book_key(row['source']) in heldout:
+                continue
+            if c.execute('SELECT 1 FROM issues WHERE participant_id=? AND (text_a=? OR text_b=?)',
+                         (owner,row['id'],row['id'])).fetchone():
+                continue
+            if source_genre is not None and fragments.genre(row['genre']) != source_genre:
+                continue
+            body = fragments.normalize(row['body'])
+            sha = digest(body)
+            chapter = row['source'].rsplit('#',1)[-1].split(':',1)[0] if '#' in row['source'] else '0'
+            for start, fragment in fragments.pieces(body, min(MAX_FRAGMENT,llm.human_ai_max_chars())):
+                identity = fragments.identity(row['source'],chapter,body,start,fragment,source_genre=row['genre'])
+                if fragments.available(c,identity,row['id'],sha,legacy=legacy):
+                    count += 1
+                    if secrets.randbelow(count) == 0:
+                        chosen = (row,body,sha,start,fragment,identity)
+    require(chosen, '公共书库暂无新的合格非重叠片段（可能存在历史整书锁定）', 409)
+    row,body,sha,start,fragment,identity = chosen
+    cid = uuid.uuid4().hex
+    # Reservation precedes case insertion so it cannot see its own new case as legacy.
+    fragments.reserve(c,cid,identity,row['id'],sha)
+    c.execute('INSERT INTO blind_cases(id,owner,request_key,source_id,source_hash,source_ref,source_text,fragment_start,fragment,source_file_id,source_uploader,protocol,prompt_version,context_version,generator,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+              (cid,owner,request_key,row['id'],sha,row['source'],body,start,fragment,
+               external['file_id'] if external else '',row['uploaded_by'] or '{}',VERSION,PROMPT_VERSION,
+               'public-fragment-coordinates-v1',encode(generator),db.now()))
+    return dict(c.execute('SELECT * FROM blind_cases WHERE id=?',(cid,)).fetchone())
 
 
 def call(case_id, stage, snap, messages, max_tokens, validate, *, purpose='generation', max_calls=12, accept_truncated=False):
@@ -270,7 +329,7 @@ def generate(case, target, max_calls=12):
         return dict(c.execute('SELECT * FROM blind_outputs WHERE case_id=? AND target=?', (case['id'], encode(target))).fetchone())
 
 
-def select_case(owner, request_key, target, *, extraction_snapshot=None):
+def select_case(owner, request_key, target, *, extraction_snapshot=None, source_genre=None):
     """Called with a per-owner lease, outside the HTTP database connection."""
     with db.read() as c:
         old = c.execute('SELECT * FROM blind_cases WHERE owner=? AND request_key=?', (owner, request_key)).fetchone()
@@ -283,11 +342,17 @@ def select_case(owner, request_key, target, *, extraction_snapshot=None):
         def eligible(item):
             with db.read() as c:
                 source = dict(source_id='drive:' + item['file_id'], source_hash=item['source_hash'])
+                if not request_key.startswith('plot:') and item.get('fragment_identity'):
+                    from . import public_fragments as fragments
+                    return ((source_genre is None or item['fragment_identity']['genre'] == source_genre)
+                            and fragments.available(c,item['fragment_identity'],source['source_id'],source['source_hash']))
                 return unseen(c, owner, source) and not reserved(c, owner, source['source_hash'])
         external = cloud_books.random_shared_fragment(seed, eligible=eligible)
     extraction = extraction_snapshot if extraction_snapshot is not None else snapshot(models.resolve(purpose='analysis') or llm.endpoint())
     with db.write(), db.connect() as c:
-        case = choose(c, owner, request_key, extraction, external=external)
+        case = choose(c, owner, request_key, extraction, external=external, source_genre=source_genre)
+        if case.get('target'):
+            return case  # A concurrent caller already froze this request identity.
         c.execute('UPDATE blind_cases SET target=? WHERE id=?', (encode(target), case['id']))
         return dict(case, target=encode(target))
 

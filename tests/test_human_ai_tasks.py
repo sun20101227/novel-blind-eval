@@ -187,8 +187,10 @@ class TasksTest(unittest.TestCase):
         with db.write(), db.connect() as c:
             c.execute("UPDATE premises SET active=1 WHERE source='public-book#1'")
             source = c.execute('SELECT * FROM texts WHERE content=?', (fixture.SOURCE,)).fetchone()
+            premise = c.execute("INSERT INTO premises(text,source) VALUES('另一部合成书','another-public-book#1')").lastrowid
+            body = fixture.SOURCE.replace('她','他').replace('门','窗')
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
-                      (source['premise_id'],source['variant_id'],'另一份'+fixture.SOURCE,'另一份'+fixture.SOURCE,len(fixture.SOURCE)+3))
+                      (premise,source['variant_id'],body,body,len(body)))
         tid = self.request('budget')['task']['id']
         with patch.object(tasks, 'DAILY_CALLS', 0), patch.object(llm, 'chat') as model:
             tasks.process(tid)

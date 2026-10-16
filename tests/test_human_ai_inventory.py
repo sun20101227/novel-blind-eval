@@ -122,8 +122,10 @@ class InventoryTest(unittest.TestCase):
         second = self.reader()
         with db.connect() as c:
             source=c.execute('SELECT * FROM texts WHERE content=?',(fixture.SOURCE,)).fetchone()
+            premise=c.execute("INSERT INTO premises(text,source) VALUES('第二部合成书','second-public-book#1')").lastrowid
+            body=fixture.SOURCE.replace('她','他').replace('门','窗')
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
-                      (source['premise_id'],source['variant_id'],'第二份'+fixture.SOURCE,'第二份'+fixture.SOURCE,len(fixture.SOURCE)+3))
+                      (premise,source['variant_id'],body,body,len(body)))
         self.plan([self.client.pid, second.pid]); self.tick(); ready=self.row(); self.tick(); unknown=self.row()
         with patch.object(llm, 'chat', side_effect=[fixture.PROMPT, fixture.DRAFT, TimeoutError('private provider body')]):
             tasks.process(ready['id']); tasks.process(unknown['id'])

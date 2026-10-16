@@ -21,10 +21,13 @@ class PlanTest(unittest.TestCase):
         fixture.HumanAITest.setUp(self)
         with db.connect() as c:
             # Public generation deduplicates sources globally, so independent
-            # plans need genuinely different material, not different owners.
+            # plans need genuinely different books, not two versions of the
+            # same chapter (whose coordinates cannot safely be combined).
             original = c.execute('SELECT * FROM texts WHERE content=?', (fixture.SOURCE,)).fetchone()
+            second = c.execute("INSERT INTO premises(text,source) VALUES('第二部合成书','second-public-book#1')").lastrowid
+            body = fixture.SOURCE.replace('她','他').replace('门','窗')
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
-                      (original['premise_id'],original['variant_id'],'第二份'+fixture.SOURCE,'第二份'+fixture.SOURCE,len(fixture.SOURCE)+3))
+                      (second,original['variant_id'],body,body,len(body)))
             uid = c.execute('SELECT id FROM users WHERE participant_id=?', (self.client.pid,)).fetchone()[0]
             db.set_meta(c, 'primary_admin_identity', json.dumps([uid,self.client.pid]))
 

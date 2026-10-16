@@ -1,0 +1,126 @@
+test_archive_retains_unknown_ledger_and_cannot_reassign_task (test_human_ai_plans.PlanTest.test_archive_retains_unknown_ledger_and_cannot_reassign_task) ... human_ai.prepare error=5db9b451bd1b
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+ok
+test_concurrent_edit_only_one_revision_wins (test_human_ai_plans.PlanTest.test_concurrent_edit_only_one_revision_wins) ... http.response elapsed_ms=47
+ok
+test_crud_idempotency_revision_permissions_and_legacy_alias (test_human_ai_plans.PlanTest.test_crud_idempotency_revision_permissions_and_legacy_alias) ... http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+ok
+test_migration_is_atomic_repeatable_and_never_generates (test_human_ai_plans.PlanTest.test_migration_is_atomic_repeatable_and_never_generates) ... human_ai.prepare error=39d9dfa7da78
+ok
+test_one_plan_token_budget_cannot_block_another_plan (test_human_ai_plans.PlanTest.test_one_plan_token_budget_cannot_block_another_plan) ... human_ai.prepare error=9dd7bf3bd5f4
+human_ai.prepare error=56accb17d147
+FAIL
+test_parallel_plans_share_atomic_global_reservation (test_human_ai_plans.PlanTest.test_parallel_plans_share_atomic_global_reservation) ... human_ai.prepare error=ecc7106e21a4
+human_ai.prepare error=337eb58150f0
+ok
+test_pausing_one_plan_in_model_queue_blocks_send_and_preserves_other_plan (test_human_ai_plans.PlanTest.test_pausing_one_plan_in_model_queue_blocks_send_and_preserves_other_plan) ... human_ai.prepare error=05ee259d30f1
+human_ai.prepare error=856ae84f31d1
+FAIL
+test_plan_budgets_are_independent_and_global_budget_still_applies (test_human_ai_plans.PlanTest.test_plan_budgets_are_independent_and_global_budget_still_applies) ... human_ai.prepare error=dbc8d19cee17
+human_ai.prepare error=df4b9dc44152
+FAIL
+test_real_worker_prepares_two_plans_without_reader_warm (test_human_ai_plans.PlanTest.test_real_worker_prepares_two_plans_without_reader_warm) ... human_ai.prepare error=75f4523988cf
+FAIL
+test_two_models_frozen_before_source_selection_and_retry_keeps_operation_id (test_human_ai_plans.PlanTest.test_two_models_frozen_before_source_selection_and_retry_keeps_operation_id) ... human_ai.prepare error=a4bc5a6ee68d
+ok
+test_unknown_cancel_and_resaving_targets_never_mint_a_new_operation (test_human_ai_plans.PlanTest.test_unknown_cancel_and_resaving_targets_never_mint_a_new_operation) ... human_ai.prepare error=147448bef259
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+ok
+test_configuration_requires_primary_session_and_csrf (test_human_ai_inventory.InventoryTest.test_configuration_requires_primary_session_and_csrf) ... http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_day_budget_retains_extraction_and_resumes_next_utc_day (test_human_ai_inventory.InventoryTest.test_day_budget_retains_extraction_and_resumes_next_utc_day) ... human_ai.prepare error=e801b16e2670
+ok
+test_default_off_global_target_without_browser_or_reader_ownership (test_human_ai_inventory.InventoryTest.test_default_off_global_target_without_browser_or_reader_ownership) ... ok
+test_disable_plan_while_waiting_slot_prevents_send (test_human_ai_inventory.InventoryTest.test_disable_plan_while_waiting_slot_prevents_send) ... human_ai.prepare error=0d30dc4a5f32
+FAIL
+test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers (test_human_ai_inventory.InventoryTest.test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers) ... human_ai.prepare error=0289c9620fa8
+FAIL
+test_reader_cannot_cancel_shared_inventory_and_admin_can_pause (test_human_ai_inventory.InventoryTest.test_reader_cannot_cancel_shared_inventory_and_admin_can_pause) ... ok
+test_unknown_results_do_not_refill_or_replay (test_human_ai_inventory.InventoryTest.test_unknown_results_do_not_refill_or_replay) ... human_ai.prepare error=cbb92c9d4bf7
+ok
+test_admin_reader_key_only_and_readonly_route (test_workspace_inventory.InventoryHTTP.test_admin_reader_key_only_and_readonly_route) ... http.response elapsed_ms=46
+ok
+test_current_reader_reveals_skips_and_duplicate_pair_history (test_workspace_inventory.InventoryTest.test_current_reader_reveals_skips_and_duplicate_pair_history) ... ok
+test_human_claimed_stays_public_but_not_automatically_readable (test_workspace_inventory.InventoryTest.test_human_claimed_stays_public_but_not_automatically_readable) ... ok
+test_human_missing_local_source_and_no_session (test_workspace_inventory.InventoryTest.test_human_missing_local_source_and_no_session) ... ok
+test_long_group_states_incomplete_chapters_and_revocation (test_workspace_inventory.InventoryTest.test_long_group_states_incomplete_chapters_and_revocation) ... ok
+test_long_units_two_arms_not_two_books_scores_never_counted (test_workspace_inventory.InventoryTest.test_long_units_two_arms_not_two_books_scores_never_counted) ... ok
+test_multiple_plans_count_tasks_not_overlapping_audiences_or_default (test_workspace_inventory.InventoryTest.test_multiple_plans_count_tasks_not_overlapping_audiences_or_default) ... ok
+test_singleton_inventory_scope_not_recent_fifty_or_reader_warm (test_workspace_inventory.InventoryTest.test_singleton_inventory_scope_not_recent_fifty_or_reader_warm) ... ok
+test_snapshot_is_detached_and_queries_are_batched (test_workspace_inventory.InventoryTest.test_snapshot_is_detached_and_queries_are_batched) ... ok
+test_standard_pool_stale_archive_private_holdout_and_pairs (test_workspace_inventory.InventoryTest.test_standard_pool_stale_archive_private_holdout_and_pairs) ... ok
+test_unknown_records_and_category_errors_do_not_become_zero (test_workspace_inventory.InventoryTest.test_unknown_records_and_category_errors_do_not_become_zero) ... ok
+
+======================================================================
+FAIL: test_one_plan_token_budget_cannot_block_another_plan (test_human_ai_plans.PlanTest.test_one_plan_token_budget_cannot_block_another_plan)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_plans.py", line 215, in test_one_plan_token_budget_cannot_block_another_plan
+    self.assertEqual(chat.call_count,2);self.assertEqual(self.task(a['plan']['id'])['status'],'budget_wait')
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_pausing_one_plan_in_model_queue_blocks_send_and_preserves_other_plan (test_human_ai_plans.PlanTest.test_pausing_one_plan_in_model_queue_blocks_send_and_preserves_other_plan)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_plans.py", line 243, in test_pausing_one_plan_in_model_queue_blocks_send_and_preserves_other_plan
+    self.assertEqual(len(sent),2);self.assertEqual(self.task(b['plan']['id'])['status'],'ready')
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 2
+
+======================================================================
+FAIL: test_plan_budgets_are_independent_and_global_budget_still_applies (test_human_ai_plans.PlanTest.test_plan_budgets_are_independent_and_global_budget_still_applies)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_plans.py", line 132, in test_plan_budgets_are_independent_and_global_budget_still_applies
+    self.assertEqual(chat.call_count,2)
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_real_worker_prepares_two_plans_without_reader_warm (test_human_ai_plans.PlanTest.test_real_worker_prepares_two_plans_without_reader_warm)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_plans.py", line 188, in test_real_worker_prepares_two_plans_without_reader_warm
+    else:self.fail('plans did not prepare without warm')
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: plans did not prepare without warm
+
+======================================================================
+FAIL: test_disable_plan_while_waiting_slot_prevents_send (test_human_ai_inventory.InventoryTest.test_disable_plan_while_waiting_slot_prevents_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_inventory.py", line 69, in test_disable_plan_while_waiting_slot_prevents_send
+    self.assertEqual(self.row()['status'], 'cancelled')
+AssertionError: 'failed' != 'cancelled'
+- failed
++ cancelled
+
+
+======================================================================
+FAIL: test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers (test_human_ai_inventory.InventoryTest.test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_inventory.py", line 137, in test_new_configuration_preserves_ready_unknown_snapshots_and_ledgers
+    self.assertEqual({t['status'] for t in view['tasks']}, {'ready', 'uncertain'})
+AssertionError: Items in the first set but not the second:
+'failed'
+Items in the second set but not the first:
+'uncertain'
+
+----------------------------------------------------------------------
+Ran 29 tests in 53.188s
+
+FAILED (failures=6)

@@ -1,0 +1,25 @@
+test_invalid_or_failed_generation_never_creates_half_a_battle (test_human_ai.HumanAITest.test_invalid_or_failed_generation_never_creates_half_a_battle) ... http.response elapsed_ms=47
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+human_ai.prepare error=fc3b5dcebdf3
+human_ai.prepare error=3e48887f4c43
+human_ai.prepare error=d51db6ba7501
+ok
+test_invalid_or_failed_generation_never_creates_half_a_battle (test_human_ai.HumanAICloudTest.test_invalid_or_failed_generation_never_creates_half_a_battle) ... http.response elapsed_ms=47
+http.response elapsed_ms=61
+http.response elapsed_ms=47
+http.response elapsed_ms=63
+http.response elapsed_ms=46
+http.response elapsed_ms=63
+human_ai.prepare error=1528dd25b105
+human_ai.prepare error=6c910cb2c9de
+human_ai.prepare error=faf327bda693
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 7.178s
+
+OK

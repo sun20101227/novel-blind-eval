@@ -120,8 +120,8 @@ def shared_allowed(item):
 
 def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
     """Choose a reproducible eligible chapter while keeping source metadata internal."""
-    from . import human_ai_library, llm
-    maximum = maximum or llm.human_ai_max_chars()
+    from . import human_ai_library, llm, public_fragments
+    maximum = min(2000, maximum or llm.human_ai_max_chars())
     cloud.store.begin_task()
     try:
         page, items = '', []
@@ -143,15 +143,12 @@ def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
                 name, raw = read(item['id'], shared=True)
             except (ValueError, drive.DriveError, auth.AuthError):
                 continue
-            chapters = human_ai_library.chapters(novel.decode(raw))
+            chapters = list(enumerate(human_ai_library.chapters(novel.decode(raw))))
             rng.shuffle(chapters)
-            for title, content in chapters:
-                text = content.strip()
-                n = len(''.join(text.split()))
-                if n >= minimum:
-                    if len(text) > maximum:
-                        start = rng.randrange(len(text) - maximum + 1)
-                        text = text[start:start + maximum].strip()
+            for chapter, (title, content) in chapters:
+                pieces = list(public_fragments.pieces(content, maximum))
+                rng.shuffle(pieces)
+                for start, text in pieces:
                     if len(''.join(text.split())) < minimum:
                         continue
                     props = item.get('appProperties', {})
@@ -159,6 +156,8 @@ def random_shared_fragment(seed, minimum=200, maximum=None, eligible=None):
                                 source_hash=hashlib.sha256(raw).hexdigest(),
                                 uploader_id=props.get('uploader_user_id', ''),
                                 uploader_name=props.get('uploader_name', ''), seed=int(seed), item=item)
+                    sample['fragment_identity'] = public_fragments.identity(name,chapter,content,start,text,
+                                                                           source_genre=props.get('genre'))
                     if eligible is None or eligible(sample):
                         return sample
         raise auth.AuthError('公共书库暂无符合长度要求的片段', 409)

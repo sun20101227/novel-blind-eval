@@ -1,0 +1,86 @@
+test_cloud_reconnect_keeps_battle_and_releases_task (test_human_ai.HumanAICloudTest.test_cloud_reconnect_keeps_battle_and_releases_task) ... ok
+test_extraction_and_generation_keep_distinct_frozen_endpoints (test_human_ai.HumanAICloudTest.test_extraction_and_generation_keep_distinct_frozen_endpoints) ... ok
+test_invalid_or_failed_generation_never_creates_half_a_battle (test_human_ai.HumanAICloudTest.test_invalid_or_failed_generation_never_creates_half_a_battle) ... http.response elapsed_ms=61
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+http.response elapsed_ms=47
+http.response elapsed_ms=61
+http.response elapsed_ms=47
+human_ai.prepare error=cd1c8a21f9d9
+human_ai.prepare error=9995536b43d6
+human_ai.prepare error=60668867bf8e
+ok
+test_plot_logic_uses_hidden_extraction_and_replays_public_case (test_human_ai.HumanAICloudTest.test_plot_logic_uses_hidden_extraction_and_replays_public_case) ... ok
+test_public_protocol_rejects_source_and_keeps_prompt_private (test_human_ai.HumanAICloudTest.test_public_protocol_rejects_source_and_keeps_prompt_private) ... http.response elapsed_ms=47
+ok
+test_public_samples_stay_out_of_all_public_and_training_paths (test_human_ai.HumanAICloudTest.test_public_samples_stay_out_of_all_public_and_training_paths) ... ok
+test_request_key_replays_confirmed_battle_without_another_model_call (test_human_ai.HumanAICloudTest.test_request_key_replays_confirmed_battle_without_another_model_call) ... ok
+test_slow_book_read_releases_database_for_other_http_requests (test_human_ai.HumanAICloudTest.test_slow_book_read_releases_database_for_other_http_requests) ... ok
+test_unknown_result_cannot_be_rebilled_by_same_or_new_key (test_human_ai.HumanAICloudTest.test_unknown_result_cannot_be_rebilled_by_same_or_new_key) ... human_ai.prepare error=6b9638a16d42
+ok
+test_vote_binding_retry_and_complete_fragments (test_human_ai.HumanAICloudTest.test_vote_binding_retry_and_complete_fragments) ... http.response elapsed_ms=46
+http.response elapsed_ms=63
+ok
+test_extraction_and_generation_keep_distinct_frozen_endpoints (test_human_ai.HumanAITest.test_extraction_and_generation_keep_distinct_frozen_endpoints) ... ok
+test_invalid_or_failed_generation_never_creates_half_a_battle (test_human_ai.HumanAITest.test_invalid_or_failed_generation_never_creates_half_a_battle) ... http.response elapsed_ms=0
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+human_ai.prepare error=89fbcdae3433
+human_ai.prepare error=ab33eed9b612
+human_ai.prepare error=f42a1b43091a
+ok
+test_plot_logic_uses_hidden_extraction_and_replays_public_case (test_human_ai.HumanAITest.test_plot_logic_uses_hidden_extraction_and_replays_public_case) ... ok
+test_public_protocol_rejects_source_and_keeps_prompt_private (test_human_ai.HumanAITest.test_public_protocol_rejects_source_and_keeps_prompt_private) ... http.response elapsed_ms=15
+ok
+test_public_samples_stay_out_of_all_public_and_training_paths (test_human_ai.HumanAITest.test_public_samples_stay_out_of_all_public_and_training_paths) ... ok
+test_request_key_replays_confirmed_battle_without_another_model_call (test_human_ai.HumanAITest.test_request_key_replays_confirmed_battle_without_another_model_call) ... ok
+test_unknown_result_cannot_be_rebilled_by_same_or_new_key (test_human_ai.HumanAITest.test_unknown_result_cannot_be_rebilled_by_same_or_new_key) ... human_ai.prepare error=97696d839a22
+ok
+test_vote_binding_retry_and_complete_fragments (test_human_ai.HumanAITest.test_vote_binding_retry_and_complete_fragments) ... http.response elapsed_ms=0
+http.response elapsed_ms=16
+ok
+test_ready_drive_book_requalification (test_human_ai_tasks.CloudTasksTest.test_ready_drive_book_requalification) ... human_ai.prepare error=3e6c520b9237
+ok
+test_status_reads_confirmed_snapshot_during_slow_upload (test_human_ai_tasks.CloudTasksTest.test_status_reads_confirmed_snapshot_during_slow_upload) ... ok
+test_alias_key_stays_idempotent_after_claim_and_refill (test_human_ai_tasks.TasksTest.test_alias_key_stays_idempotent_after_claim_and_refill) ... ok
+test_cancel_while_waiting_for_model_slot_never_sends (test_human_ai_tasks.TasksTest.test_cancel_while_waiting_for_model_slot_never_sends) ... human_ai.prepare error=6a65b7a1980f
+ok
+test_concurrent_admission_and_claim_only_generate_once (test_human_ai_tasks.TasksTest.test_concurrent_admission_and_claim_only_generate_once) ... ok
+test_empty_pool_stage_permissions_and_cancel_running (test_human_ai_tasks.TasksTest.test_empty_pool_stage_permissions_and_cancel_running) ... http.response elapsed_ms=14
+http.response elapsed_ms=0
+human_ai.prepare error=2a669d2de2ab
+ok
+test_failed_retry_reuses_extraction_and_scrubs_error (test_human_ai_tasks.TasksTest.test_failed_retry_reuses_extraction_and_scrubs_error) ... human_ai.prepare error=13ba49d6e378
+ok
+test_legacy_case_and_battle_use_original_key (test_human_ai_tasks.TasksTest.test_legacy_case_and_battle_use_original_key) ... ok
+test_legacy_unknown_is_adopted_and_never_automatically_replayed (test_human_ai_tasks.TasksTest.test_legacy_unknown_is_adopted_and_never_automatically_replayed) ... ok
+test_ready_new_holdout_and_retry_capacity (test_human_ai_tasks.TasksTest.test_ready_new_holdout_and_retry_capacity) ... human_ai.prepare error=15256208a379
+ok
+test_ready_source_invalidation_and_budget_refuse_without_model (test_human_ai_tasks.TasksTest.test_ready_source_invalidation_and_budget_refuse_without_model) ... human_ai.prepare error=b9fd93ca89fe
+human_ai.prepare error=0defd7581231
+FAIL
+test_restart_reuses_confirmed_output_and_stops_unknown (test_human_ai_tasks.TasksTest.test_restart_reuses_confirmed_output_and_stops_unknown) ... ok
+test_unknown_requires_primary_admin_ack_even_after_cancel (test_human_ai_tasks.TasksTest.test_unknown_requires_primary_admin_ack_even_after_cancel) ... human_ai.prepare error=7e9fa8cbc0f2
+http.response elapsed_ms=14
+http.response elapsed_ms=14
+ok
+test_warm_claim_refill_and_old_key_replay (test_human_ai_tasks.TasksTest.test_warm_claim_refill_and_old_key_replay) ... ok
+
+======================================================================
+FAIL: test_ready_source_invalidation_and_budget_refuse_without_model (test_human_ai_tasks.TasksTest.test_ready_source_invalidation_and_budget_refuse_without_model)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\account-management-complete\novel xunlian\tests\test_human_ai_tasks.py", line 195, in test_ready_source_invalidation_and_budget_refuse_without_model
+    self.assertEqual(self.status(tid)['status'], 'budget_wait')
+AssertionError: 'failed' != 'budget_wait'
+- failed
++ budget_wait
+
+
+----------------------------------------------------------------------
+Ran 32 tests in 77.038s
+
+FAILED (failures=1)

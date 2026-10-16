@@ -1,0 +1,36 @@
+{
+  "base": "6c70783",
+  "logs_sha256": {
+    "inventory-neighbor-plans.txt": "3faec5b3db541dd372fe8000132c525df5325265ab7684096202a2e0a7267b4c",
+    "inventory-neighbor-workers.txt": "9a6e5bf4463be7f061dbd637d77f4406186d17f22b550ebcd76656b7d94c55dd",
+    "inventory-neighbor-plans-final.txt": "6743e80810ddcc7ebc111a095d654a896ddb99e1389b6bc377557d91f8c55f4b",
+    "inventory-optimization-delivery.txt": "db3bf0c66f8e16d924c0a3a25b141b5ec831ec71fc4958ca0a646ad7b48370ce",
+    "inventory-optimization-main-final.txt": "ed0f3033d68ec1291405d62ad6e074332daedc749176b5c5ab7085ef1bc07957",
+    "inventory-fixture-isolation-final.txt": "ec89dc4b25ce9673206a4e179fb38df08348b259de86d7873ac352120ca3a576"
+  },
+  "source_sha256": {
+    "novel_blind_eval/admin_http.py": "099ffc4745a27f6be9d98470a75dd079f3edf0d9b4b073d4ad2019ed35e3b362",
+    "novel_blind_eval/blind_protocol.py": "963290d087c5e60d534dce68bca4e9858e749394b50b49c91b6b2e9fba23575c",
+    "novel_blind_eval/cloud_books.py": "4e56d24eea5c799a1b8da2787a9c767666f4c6f8145fabd92072c1a6856d2a4a",
+    "novel_blind_eval/human_ai_plans.py": "42f88fccf8fb5e67fc4868e1c204e8323f6cd97482e037cd70dd1e8e77aba5fa",
+    "novel_blind_eval/human_ai_tasks.py": "2cc6323e62ddfd8c0713a0f1d90fd6ad4a2c0ed53cb17643a6bfb0d1625932d2",
+    "novel_blind_eval/public_inventory.py": "7d4b92c96afa0ea721af80726a2265c33eb85af11aaea6dd45aa491ad510c149",
+    "novel_blind_eval/workspace_inventory.py": "249b74e0c724b2b533f64eac01b0eb31a4b262eecc983af3786af8f3a300edb2",
+    "novel_blind_eval/inventory_quotas.py": "b823a4f0d2c35b100c47a83813cd3e761f97279f91749601926ddc4544b4b9d6",
+    "novel_blind_eval/public_fragments.py": "e48c917c6949885e7180ba60bf19d82f176b39b3723807f5e20a71053c8c0421",
+    "novel_blind_eval/inventory_preflight.py": "db259e1e01cb487a786847ae55985f3e0804b36b151130ecdf55efe6be3bc327",
+    "tests/test_inventory_optimization.py": "5cc0e5ab21c16af90faba015597c852661ce2658d54a11af32fa37800932cb9d",
+    "tests/test_public_server_inventory.py": "ae87d096c13ea07253fbf1f7f9925d03d08719c6d7dc05d1e36a715c33cbc869",
+    "tests/test_readme_version.py": "05f92c8312b38b58bce425865975a77f260dee1c3d674877d2e88ea1083e41f9",
+    "tests/test_human_ai.py": "338047cb9e78a57c5345185a2e25b1741f0629b7b75a5d977f78eabdd535676f",
+    "tests/test_human_ai_tasks.py": "c79a8e4a28ebdd9df31197f62953610c0829744e875c99c79191a9beb8762aed",
+    "tests/test_human_ai_plans.py": "3f27a8cb79cab7f0c042a5a9ee31af27cee653361a7ebe2b93c93f6b87e1a813",
+    "tests/test_human_ai_inventory.py": "9feced2521eda71966be6680a73279c45bb1e11917fea33c993dabacd2255098",
+    "tests/test_workspace_inventory.py": "a04fff45e2a617ca4e8857a52dfa0c19ffd2b8ab550fc21ec8a5ef4524c57e08"
+  },
+  "final": "new 17 + public 10 + documentation 2 = 29/29, 50.090s after merging main6c70783",
+  "earlier": "31/31 new+tasks; 29/29 plans+inventory+workspace; overlapping scopes, not one unique total",
+  "fixture_isolation": "2/2 local+Drive failed-generation fixture resets; 7.178s",
+  "initial_failures": "29 methods:6 failed; 32 methods:1 failed. Same-chapter multiple-version fixtures replaced with distinct books, plus pre-send disabled task classification corrected.",
+  "limitations": "Synthetic models and Drive, localhost HTTP only; no real provider/Google/production, frontend combination or full-suite claim."
+}

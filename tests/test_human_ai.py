@@ -167,6 +167,8 @@ class HumanAITest(unittest.TestCase):
                 for table in ('premises', 'texts', 'issues'):
                     self.assertEqual(c.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0], before[table])
                 c.execute('DELETE FROM human_ai_requests')
+                c.execute('DELETE FROM human_ai_public_fragments')
+                c.execute('DELETE FROM human_ai_public_groups')
                 c.execute('DELETE FROM human_ai_tasks')
                 c.execute('DELETE FROM blind_calls')
                 c.execute('DELETE FROM blind_cases')

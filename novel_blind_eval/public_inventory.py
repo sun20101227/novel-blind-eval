@@ -3,7 +3,7 @@ import json
 import time
 from datetime import datetime
 
-from . import db
+from . import db, public_fragments, inventory_quotas
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS human_ai_public_tasks(
@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS human_ai_public_tasks(
 CREATE TABLE IF NOT EXISTS human_ai_public_issues(
  case_id TEXT NOT NULL, participant_id TEXT NOT NULL, text_a INTEGER NOT NULL, text_b INTEGER NOT NULL,
  PRIMARY KEY(case_id,participant_id));
-"""
+""" + public_fragments.SCHEMA + inventory_quotas.SCHEMA
 SERVER_OWNER = 'server-public-inventory'
 HEALTHY_PENDING = "('queued','running','budget_wait')"
 DAILY_ATTEMPTS = 20
@@ -44,6 +44,7 @@ def migrate(c):
     c.execute('INSERT OR IGNORE INTO human_ai_public_issues SELECT b.case_id,b.participant_id,b.text_a,b.text_b '
               'FROM blind_battles b JOIN human_ai_tasks t ON t.case_id=b.case_id '
               'JOIN human_ai_public_tasks p ON p.task_id=t.id')
+    inventory_quotas.migrate(c)
 
 
 def reserved(c, source_hash):
