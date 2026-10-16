@@ -361,7 +361,9 @@ def stream_result(response, protocol, deadline, on_delta=None):
         data = json.loads(raw)
         kind, text = data.get("type", ""), ""
         if data.get("error") or kind in ("error", "response.failed"):
-            raise ModelError("模型流式响应失败")
+            # An in-band error does not prove that the accepted request was
+            # unbilled. Keep the reservation and require explicit confirmation.
+            raise ModelError("模型服务返回流式错误，完整结果及计费未确认", uncertain=True)
         model = data.get("model", model)
         if protocol == "openai":
             choice = (data.get("choices") or [{}])[0]

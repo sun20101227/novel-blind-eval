@@ -27,7 +27,12 @@ _stages = {}
 
 
 def mark_phase(run_id, phase):
-    _stages[threading.get_ident()] = (run_id, phase)
+    worker = threading.get_ident()
+    # Only a live named-task unit owns a phase. Direct arena calls must not
+    # leave stale records that can match a later database's reused run IDs.
+    if worker in _stages:
+        sid, _, _ = _stages[worker]
+        _stages[worker] = (sid, run_id, phase)
 
 
 class Error(ValueError):
@@ -89,7 +94,8 @@ def execution(c, task, run_ids):
     p, spec = task['progress'], task['spec']
     marks = ','.join('?' for _ in run_ids)
     calls = [dict(r) for r in c.execute(f'SELECT turn,status FROM long_context_calls WHERE run_id IN ({marks}) ORDER BY id DESC', run_ids)] if run_ids else []
-    unknown = any(r['status'] in ('sending', 'uncertain') for r in calls) and task['id'] not in _active
+    legacy_stream = any(lc.legacy_stream_failure(c, rid) for rid in run_ids) if task['error'] == 'stream' else False
+    unknown = (legacy_stream or any(r['status'] in ('sending', 'uncertain') for r in calls)) and task['id'] not in _active
     active = task['id'] in _active
     reqrow = c.execute('SELECT request FROM long_context_runs WHERE id=?', (task['current_run'],)).fetchone()
     req = json.loads(reqrow[0]) if reqrow else {}
@@ -97,7 +103,8 @@ def execution(c, task, run_ids):
     if calls and calls[0]['turn'] <= -2:
         phase = 'memory'
     if active:
-        phase = next((stage for rid, stage in list(_stages.values()) if rid in run_ids), phase)
+        phase = next((stage for sid, rid, stage in list(_stages.values())
+                      if sid == task['id'] and rid in run_ids), phase)
     state, code = 'queued', 'capacity_wait' if task['error'] == 'capacity_wait' else 'queued'
     if task['status'] == 'completed':
         state, code, phase = 'completed', 'completed', 'completed'
@@ -486,6 +493,7 @@ def process(sid):
 
 def unit(sid):
     acquired = False
+    _stages[threading.get_ident()] = (sid, None, 'source')
     try:
         if config.STORAGE_BACKEND == 'drive':
             cloud.store.begin_task()

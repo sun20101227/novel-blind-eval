@@ -1,0 +1,49 @@
+test_disabled_long_plan_and_out_of_window_tick_never_send (__main__.AdminRetrySends.test_disabled_long_plan_and_out_of_window_tick_never_send) ... ok
+test_evolution_real_slot_wait_crossing_21_never_sends_proposal (__main__.AdminRetrySends.test_evolution_real_slot_wait_crossing_21_never_sends_proposal) ... evolution.worker error=73199c8c3ba1
+evolution.plan error=852af290e546
+ok
+test_evolution_sent_proposal_saves_then_later_steps_wait (__main__.AdminRetrySends.test_evolution_sent_proposal_saves_then_later_steps_wait) ... ok
+test_human_actual_slot_wait_crossing_21_sends_nothing (__main__.AdminRetrySends.test_human_actual_slot_wait_crossing_21_sends_nothing) ... human_ai.prepare error=c9db33bd89eb
+ok
+test_human_extraction_finishes_outside_window_then_resumes_without_replay (__main__.AdminRetrySends.test_human_extraction_finishes_outside_window_then_resumes_without_replay) ... human_ai.prepare error=10bbfcb5c633
+ok
+test_human_final_sent_generation_can_save_ready_after_21 (__main__.AdminRetrySends.test_human_final_sent_generation_can_save_ready_after_21) ... ok
+test_human_normal_two_steps_use_only_confirmed_model_binding (__main__.AdminRetrySends.test_human_normal_two_steps_use_only_confirmed_model_binding) ... ok
+test_human_pause_after_durable_reservation_preserves_budget_wait (__main__.AdminRetrySends.test_human_pause_after_durable_reservation_preserves_budget_wait) ... human_ai.prepare error=a2d6fe6df801
+ok
+test_long_comparison_arms_share_window_and_keep_completed_branch (__main__.AdminRetrySends.test_long_comparison_arms_share_window_and_keep_completed_branch) ... ok
+test_long_confirmed_topic_saved_and_chapter_waits_for_window (__main__.AdminRetrySends.test_long_confirmed_topic_saved_and_chapter_waits_for_window) ... ok
+test_long_memory_saved_after_21_and_not_regenerated_on_resume (__main__.AdminRetrySends.test_long_memory_saved_after_21_and_not_regenerated_on_resume) ... ok
+test_long_memory_slot_crossing_21_prevents_compression_send (__main__.AdminRetrySends.test_long_memory_slot_crossing_21_prevents_compression_send) ... long_context.call error=9ad1ff135865
+ok
+test_long_model_topic_slot_crossing_21_prevents_send (__main__.AdminRetrySends.test_long_model_topic_slot_crossing_21_prevents_send) ... long_context.call error=8dc29cde0afb
+ok
+test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait) ... human_ai.prepare error=72f035e72468
+human_ai.prepare error=35e54a48df9c
+human_ai.prepare error=5fce11f4221d
+human_ai.prepare error=92812feec17b
+FAIL
+
+======================================================================
+FAIL: test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_candidate.py", line 74, in test_two_human_workers_share_last_site_call_and_resume_as_budget_wait
+    self.assertEqual(states, ['budget_wait', 'budget_wait'], 'Global budget Paused must not strand healthy tasks as failed')
+AssertionError: Lists differ: ['budget_wait', 'failed'] != ['budget_wait', 'budget_wait']
+
+First differing element 1:
+'failed'
+'budget_wait'
+
+- ['budget_wait', 'failed']
+?                  ^  ^^^
+
++ ['budget_wait', 'budget_wait']
+?                  ^^^^^^^^  ^
+ : Global budget Paused must not strand healthy tasks as failed
+
+----------------------------------------------------------------------
+Ran 14 tests in 42.045s
+
+FAILED (failures=1)

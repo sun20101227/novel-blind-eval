@@ -1,0 +1,113 @@
+{
+  "candidate": "8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98",
+  "tree": "01559908485051f1a9e1547f405625181aa4cd01",
+  "suite": "all",
+  "script_sha256": "bc5cd554ae11b6bb7663464539da0a7ad50d306de35fe7a4ab61baa7e83b2b6b",
+  "tests": 11,
+  "failures": 2,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "test_user_uploads.UserUploads.test_cross_user_library_reads_are_anonymous_for_cookie_and_personal_key",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_all_upload_sources_share_reads_but_only_admins_see_attribution",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_library_still_requires_login_invitation_and_csrf",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_reading_never_grants_mutation_or_admin_access",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_catalog_paginates_across_owners_and_strips_internal_metadata",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.HumanPublic.test_a_prepared_group_is_reusable_by_b_without_generation",
+      "result": "fail",
+      "reason": "202 != 200 : B must receive the existing public group, not a new owner-bound queued task: {\"mode\": \"human_ai\", \"queued\": true, \"task\": {\"id\": \"0560833c6511432a91c7eca289ab3cf6\", \"kind\": \"human_ai\", \"status\": \"queued\", \"stage\": \"queued\", \"error\": \"\", \"error_code\": \"\", \"retryable\": false, \"needs_ack\": false, \"claimable\": false, \"cancellable\": true, \"updated_at\": \"2026-10-11T09:51:14+00:00\"}, \"request_key\": \"public-b\"}"
+    },
+    {
+      "test": "__main__.HumanPublic.test_existing_login_and_csrf_policy_remains_enforced",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LongPublic.test_same_published_group_two_readers_have_independent_history",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyInventory.test_restarting_legacy_ready_failed_unknown_preserves_all_rows_and_output",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyInventory.test_seven_ready_and_failed_unknown_do_not_permanently_block_healthy_refill",
+      "result": "fail",
+      "reason": "False is not true : Server stock below target must admit a distinct healthy task instead of being limited to one slot per account"
+    },
+    {
+      "test": "__main__.WindowBoundary.test_beijing_17_to_21_is_start_inclusive_end_exclusive",
+      "result": "pass"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.HumanPublic.test_a_prepared_group_is_reusable_by_b_without_generation",
+      "a_status": 200,
+      "b_status": 202,
+      "b_queued": true,
+      "read_model_calls": 0
+    },
+    {
+      "test": "__main__.LongPublic.test_same_published_group_two_readers_have_independent_history",
+      "shared_comparison": true,
+      "independent_reader_issues": 2,
+      "score_rows": 4,
+      "duplicate_vote_rows": 0
+    },
+    {
+      "test": "__main__.LegacyInventory.test_restarting_legacy_ready_failed_unknown_preserves_all_rows_and_output",
+      "old_ready": 7,
+      "old_failed": 3,
+      "old_uncertain": 1,
+      "repeated_initialization_preserved": true,
+      "model_calls": 0,
+      "frozen_rows_sha256": "b173f9337c68808013f2286a79dee4fdc249d8be301358752c466018dfbc06fa",
+      "limitation": "Application-level synthetic llm.chat; site budget/transport acceptance is separate"
+    },
+    {
+      "test": "__main__.LegacyInventory.test_seven_ready_and_failed_unknown_do_not_permanently_block_healthy_refill",
+      "ready": 7,
+      "failed": 3,
+      "uncertain": 1,
+      "configured_max": 12,
+      "service_state": "worker_stopped",
+      "admitted": false,
+      "model_calls": 0,
+      "task_count_before": 11,
+      "task_count_after": 11
+    },
+    {
+      "test": "__main__.WindowBoundary.test_beijing_17_to_21_is_start_inclusive_end_exclusive",
+      "utc_offset": 480,
+      "start": "17:00",
+      "end": "21:00",
+      "boundary_cases": 4,
+      "limitation": "Window helper only; post-slot send boundary must be tested on fixed public-stock implementation"
+    }
+  ],
+  "scope": "Temporary stores, real loopback HTTP, synthetic llm.chat and FakeDrive; no production or paid model calls",
+  "pending": [
+    "fixed backend/frontend SHA",
+    "public migration contract",
+    "global budget and concurrent slots",
+    "post-slot time-window boundary",
+    "model binding IDs",
+    "browser and public count contract"
+  ]
+}

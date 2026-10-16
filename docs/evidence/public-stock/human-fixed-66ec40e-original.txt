@@ -1,0 +1,12 @@
+test_a_prepared_group_is_reusable_by_b_without_generation (__main__.HumanPublic.test_a_prepared_group_is_reusable_by_b_without_generation) ... http.response elapsed_ms=0
+http.response elapsed_ms=14
+ok
+test_existing_login_and_csrf_policy_remains_enforced (__main__.HumanPublic.test_existing_login_and_csrf_policy_remains_enforced) ... http.response elapsed_ms=16
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 5.639s
+
+OK

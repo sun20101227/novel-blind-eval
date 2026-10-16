@@ -1,0 +1,28 @@
+test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send (test_arena_remote_guard.RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send) ... human_ai.prepare error=5f2372302487
+ok
+test_primary_configuration_no_browser_preparation_claim_and_bounded_refill (test_arena_user_journeys.InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill) ... http.response elapsed_ms=0
+http.response elapsed_ms=93
+http.response elapsed_ms=14
+http.response elapsed_ms=16
+ok
+test_multiple_plans_atomically_share_global_target_and_source_reservation (test_public_server_inventory.PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation) ... human_ai.prepare error=f1fedc0614fb
+ok
+test_holdout_private_ai_nontext_and_corrupt_files_are_excluded (test_shared_download_pool.SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded) ... http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=77
+http.response elapsed_ms=78
+http.response elapsed_ms=63
+human_ai.prepare error=ee9b75c1d7e1
+http.response elapsed_ms=61
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 15.344s
+
+OK

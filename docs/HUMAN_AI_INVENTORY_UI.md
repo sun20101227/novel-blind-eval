@@ -1,5 +1,7 @@
 # 人工 AI 库存配置页补齐
 
+公共库存版的当前配置与统计说明见 [PUBLIC_INVENTORY_UI.md](PUBLIC_INVENTORY_UI.md)。目标账号选择已改为全站公共目标与独立生成并发上限；下文为旧单计划版本的历史记录。
+
 本文记录 `385ab77` 的单计划 UI 修复；后续独立多计划实现与最新接口见 [HUMAN_AI_MULTI_PLANS.md](HUMAN_AI_MULTI_PLANS.md)。
 
 入口为 `/human-ai-inventory#inventoryForm`。此提交仍为全站单一计划，页面明确说明保存是更新配置，不提供虚构的新增多计划入口；独立多计划按 `HUMAN_AI_MULTI_PLAN_DESIGN.md` 后续实施。

@@ -1,5 +1,6 @@
 """HTTP user journeys with real schedulers; model replies remain synthetic."""
 import json
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,7 @@ import test_human_ai as human_fixture
 import test_long_context_http as long_fixture
 from novel_blind_eval import config, db, llm, long_context_arena as arena
 from novel_blind_eval import long_context_tasks as long_tasks, human_ai_tasks as human_tasks
+from novel_blind_eval import human_ai_inventory, public_inventory
 
 
 class LongReviewJourney(unittest.TestCase):
@@ -83,9 +85,11 @@ class InventoryJourney(unittest.TestCase):
         while time.monotonic() < deadline:
             # Observation only: no reader warm/claim request drives the scheduler.
             with db.read() as c:
-                rows = c.execute("SELECT * FROM human_ai_tasks WHERE owner=? AND status='ready' AND id!=?", (self.client.pid, excluding)).fetchall()
+                rows = c.execute("SELECT t.* FROM human_ai_tasks t JOIN human_ai_public_tasks p ON p.task_id=t.id "
+                                 "WHERE t.status='ready' AND t.id!=?", (excluding,)).fetchall()
             if rows:
                 self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]['owner'], public_inventory.SERVER_OWNER)
                 return rows[0]['id']
             time.sleep(.05)
         self.fail('server scheduler did not prepare the inventory')
@@ -102,11 +106,14 @@ class InventoryJourney(unittest.TestCase):
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)', (pid, vid, source, source, len(source)))
         code, page = self.client.call('GET', '/human-ai-inventory')
         self.assertEqual(code, 200); self.assertIn('inventoryForm', page)
-        body = dict(enabled=True, owners=[self.client.pid], max_pending=1, interval_seconds=1, daily_calls=4, revision=0)
+        body = dict(enabled=True, target_inventory=1, max_pending=1, interval_seconds=1, daily_calls=4, revision=0)
         self.assertEqual(self.client.call('PUT', path, body, {'X-CSRF-Token': ''})[0], 403)
         self.assertEqual(self.client.call('PUT', path, body, {'X-Admin-Token': 'synthetic-inventory-token'})[0], 403)
         self.assertEqual(self.reader().call('PUT', path, body)[0], 403)
         self.assertEqual(self.client.call('PUT', path, body)[0], 200)
+        other = self.reader()
+        with db.connect() as c:
+            c.execute("UPDATE users SET role='reader' WHERE participant_id=?", (other.pid,))
         with patch.object(llm, 'chat', side_effect=lambda messages, **kw: human_fixture.PROMPT if kw['max_tokens'] == 1600 else human_fixture.DRAFT) as model:
             human_tasks.start()
             try:
@@ -114,19 +121,60 @@ class InventoryJourney(unittest.TestCase):
                 self.assertEqual(model.call_count, 2)
                 code, claim = self.client.call('POST', '/api/human-ai', {'request_key': 'journey-claim'})
                 self.assertEqual(code, 200, claim); self.assertIn('battle', claim)
+                code, shared = other.call('POST', '/api/human-ai', {'request_key': 'other-claim'})
+                self.assertEqual(code, 200, shared)
+                pair = lambda result: {result['battle'][s]['id'] for s in ('a','b')}
+                self.assertEqual(pair(shared), pair(claim))
+                self.assertEqual(other.call('POST', '/api/human-ai/tasks/' + first + '/cancel', {})[0], 403)
+                with db.connect() as c:
+                    self.assertEqual(public_inventory.summary(c)['prepared'], 1)
+                    self.assertEqual(public_inventory.candidates(c, self.client.pid), [])
+                    self.assertEqual(public_inventory.candidates(c, other.pid), [])
+                    self.assertEqual(c.execute('SELECT COUNT(*) FROM human_ai_public_issues').fetchone()[0], 2)
+                    c.execute('UPDATE issues SET issued_at=issued_at-120')
+                for client, result in ((self.client,claim),(other,shared)):
+                    battle = result['battle']
+                    ballot = dict(a=battle['a']['id'],b=battle['b']['id'],winner='a',seconds=60)
+                    self.assertEqual(client.call('POST','/api/battle',ballot)[0],200)
+                    self.assertEqual(client.call('POST','/api/battle',ballot)[0],200)
+                # Actual scheduler wake after both claims: shared stock remains
+                # full and does not generate a replacement for either reader.
+                observed = threading.Event()
+                original_tick = human_ai_inventory.tick
+                def observe_tick():
+                    result = original_tick()
+                    observed.set()
+                    return result
+                with patch.object(human_ai_inventory,'tick',side_effect=observe_tick):
+                    human_tasks.kick()
+                    self.assertTrue(observed.wait(5), 'scheduler did not respond to a later wake')
+                self.assertEqual(model.call_count, 2)
+                with db.read() as c:
+                    self.assertEqual(c.execute('SELECT COUNT(*) FROM human_ai_tasks').fetchone()[0],1)
+                    self.assertEqual(c.execute('SELECT COUNT(*) FROM battles').fetchone()[0],2)
+                # A real global deficit, created by raising the target through
+                # the administrator API, refills without a reader warm request.
+                code, updated = self.client.call('PUT',path,dict(target_inventory=2,revision=1))
+                self.assertEqual(code,200,updated)
                 second = self.wait_ready(excluding=first)
                 self.assertNotEqual(first, second)
                 self.assertEqual(model.call_count, 4)
                 with db.read() as c:
-                    self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0], 1)
+                    self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0], 2)
                     self.assertEqual(c.execute('SELECT COUNT(*) FROM human_ai_inventory_tasks').fetchone()[0], 2)
+                    self.assertEqual(public_inventory.summary(c)['prepared'], 2)
+                    self.assertEqual(len(public_inventory.candidates(c,self.client.pid)),1)
                 self.assertEqual(self.client.call('POST', '/api/human-ai', {'request_key': 'journey-claim'})[1]['battle'], claim['battle'])
+                code, next_claim = self.client.call('POST','/api/human-ai',{'request_key':'journey-second'})
+                self.assertEqual(code,200,next_claim)
+                self.assertFalse(pair(next_claim) & pair(claim))
                 self.assertEqual(model.call_count, 4)
                 # Disable via the same primary-admin UI API, retaining the exact budget ledger.
-                self.assertEqual(self.client.call('PUT', path, {'enabled': False, 'revision': 1})[0], 200)
+                self.assertEqual(self.client.call('PUT', path, {'enabled': False, 'revision': 2})[0], 200)
                 self.assertEqual(self.client.call('GET', path)[1]['usage']['calls'], 4)
                 with db.read() as c:
-                    self.assertEqual(human_tasks.get(c, self.client.pid, second)['status'], 'cancelled')
+                    self.assertEqual(human_tasks.get(c, self.client.pid, second)['status'], 'ready')
+                    self.assertEqual(public_inventory.summary(c)['prepared'],2)
             finally:
                 human_tasks._stop.set(); human_tasks._wake.set()
                 human_tasks._thread.join(5)

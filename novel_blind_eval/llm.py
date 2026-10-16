@@ -140,7 +140,7 @@ def _response_text(response, deadline):
             if value:
                 event = json.loads(value)
                 if 'error' in event:
-                    raise ValueError('stream error')
+                    raise model_transport.ModelError('模型服务返回流式错误，完整结果及计费未确认', uncertain=True)
                 usage = event.get('usage') or usage
                 choice = (event.get('choices') or [{}])[0]
                 delta = choice.get('delta') or {}

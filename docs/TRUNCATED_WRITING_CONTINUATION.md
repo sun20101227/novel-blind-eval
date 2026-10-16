@@ -79,3 +79,20 @@ python -B -m unittest -v \
 本次验证：`python -B -m unittest -v test_server_safety test_api test_protocols test_writing_continuation_transport` **52/52，131.003 秒，exit 0**，分别为 13、17、5、17 项，零跳过。包含 native/legacy JSON/SSE 缺终止标记（即使有 `[DONE]`）仍 unknown、不续写不重发，以及明确结束但空正文的已知失败回归。AST 对照确认 `test_server_safety.py` 原 78 处断言调用未变。
 
 独立来源 `87561f2d26011277f2981bad399141038e3d1719:tests/test_release_audit_regressions.py` 原样导出到临时目录，SHA256 为 `96013c39f2b554bb2e334d2aaf538720097f5370ee9c2536e5fae9fbefe9f77f`；运行 `WireAndSetup` 两种续写方法及 `GenerationAccounting`：**4/4，12.884 秒，exit 0**。断言、来源文件及其他工作区均未修改。日志分别保存在本机 `outputs/safety-finish-fixture/affected-windows.txt` 和 `independent-windows.txt`。仅本地 HTTP、临时库与模拟 Drive/模型；本次未跑全仓和页面，不据此宣布最终组合可发布。
+
+## 公共库存预算暂停与恢复权限回归（2026-10-17）
+
+固定候选 `487dbfc2a1cd447b3ffee7c0bfb17b821395a661` 的 Linux CI `38920279764` 为 936 项、6 失败。本次只处理 `ContinuationTransport.test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap`：旧断言期待 `failed`，公共任务的预算耗尽契约已改为 `budget_wait`；后续读者直接 retry 也不再符合公共库存管理员维护契约。
+
+- 修改前，在精确 `487dbfc` 上原样单测 **1 项失败，2.489 秒**，复现 `budget_wait != failed`；原始 CI 日志只读核对，未修改验收工作区。
+- 仅改该测试：期待 `budget_wait`，通过真实本机 HTTP、有效读者/主管理员会话执行恢复权限检查。读者访问普通 retry 与管理员 retry 均为 403，任务及两份账本逐字段不变；主管理员使用现有确认恢复接口返回 200/queued，确认本身不发送模型请求、不改计费记录。
+- 每日额度由 2 调整到 3 后，只补一次缺失续写。原 case/fragment、提炼及截断正文的完整账本行保持不变；重复 process 不重放，最终 3 个物理请求、3 个独立全站操作身份、3 笔累计计费和 1 份成品。原正文连接断言保留。
+- AST 对照确认其他所有方法（包括缺终止标记、unknown、暂停、截断上限、断点复用）的代码和断言均未修改。应用、schema、路由、static 与候选相同。
+
+单项修复后 **1/1，4.442 秒**；相关回归 **41/41，87.815 秒，exit 0，零跳过**：
+
+```text
+PYTHONPATH=tests python -B -m unittest -v test_writing_continuation_transport test_protocols test_human_ai_tasks test_public_server_inventory.PublicInventoryTest.test_failed_supply_backoff_daily_attempt_bound_and_unknown_not_replayed test_release_audit_regressions.GenerationAccounting test_release_audit_regressions.RetryAuthority
+```
+
+本机证据保存在 `outputs/public-budget-continuation/before-487dbfc.txt`、`after-targeted.txt` 和 `related-regression.txt`；修复分支从固定候选创建，按协作规则合入 `origin/main` 的 `1fd28c1`（仅协调板追加，冲突保留双方记录）。未调用真实模型、Google 或生产，未改版本/标签/Release、未推 main。本次未重跑全仓和页面，其他 5 项失败与最终组合放行由对应负责人和总控处理。

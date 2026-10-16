@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import patch
 
 import test_human_ai as fixture
-from novel_blind_eval import config, db, llm, models, human_ai_tasks as tasks, blind_protocol as blind
+from novel_blind_eval import auth, config, db, llm, models, human_ai_tasks as tasks, blind_protocol as blind
 
 
 class RemoteGuardTest(unittest.TestCase):
@@ -51,11 +51,23 @@ class RemoteGuardTest(unittest.TestCase):
         with patch.object(self.fixture.store.client, 'file_info', side_effect=slow), patch.object(llm, '_legacy_chat') as wire:
             thread = threading.Thread(target=tasks.process, args=(tid,)); thread.start()
             cancellation = None
+            cancellation_errors = []
+            def cancel_as_admin():
+                try:
+                    tasks.control('', tid, 'cancel', admin=True)
+                except Exception as exc:
+                    cancellation_errors.append(exc)
             try:
                 self.assertTrue(entered.wait(5))
-                cancellation = threading.Thread(target=tasks.control, args=(self.client.pid, tid, 'cancel'))
+                # A request owner cannot maintain shared stock. The privileged
+                # service operation must still finish while remote I/O waits.
+                with self.assertRaises(auth.AuthError) as denied:
+                    tasks.control(self.client.pid, tid, 'cancel')
+                self.assertEqual(denied.exception.status, 403)
+                cancellation = threading.Thread(target=cancel_as_admin)
                 cancellation.start(); cancellation.join(2)
                 self.assertFalse(cancellation.is_alive(), 'cancellation waited for remote metadata under a DB lock')
+                self.assertEqual(cancellation_errors, [])
                 with db.read() as c:
                     self.assertEqual(tasks.get(c, self.client.pid, tid)['status'], 'cancelled')
             finally:
@@ -64,3 +76,6 @@ class RemoteGuardTest(unittest.TestCase):
                     cancellation.join(5)
             self.assertFalse(thread.is_alive())
             wire.assert_not_called()
+            with db.read() as c:
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 0)
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_outputs').fetchone()[0], 0)

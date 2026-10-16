@@ -1,0 +1,42 @@
+{
+  "candidate": "66ec40e824943fa369dddeb9b295350d856a2450",
+  "application": {
+    "files": 81,
+    "git_tree": "0b3f511d16440a28242cac649ce7b9c00493a176"
+  },
+  "application_after": {
+    "files": 81,
+    "git_tree": "0b3f511d16440a28242cac649ce7b9c00493a176"
+  },
+  "tool_sha256": "59823720d4481c59ff6dc536171b55b225afec44018c90646864fef048d365d4",
+  "inherited_sends_sha256": "a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a",
+  "tests": 5,
+  "failures": 1,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.PublicHTTP.test_http_control_requires_primary_admin_and_rejects_forged_fields",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_ready_reuse_with_disabled_model_and_public_personal_counts",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_status_is_readonly_and_damaged_schema_never_reports_zero",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyContract.test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows",
+      "result": "fail",
+      "reason": "'failed' != 'ready'\n- failed\n+ ready\n : 模型输出未满足评测约束，未发布样本"
+    }
+  ],
+  "observations": [],
+  "scope": "Fixed archive, isolated SQLite, synthetic credentials/model replies; sends suite uses real loopback model HTTP; contract suite uses synthetic llm.chat for setup/refill"
+}

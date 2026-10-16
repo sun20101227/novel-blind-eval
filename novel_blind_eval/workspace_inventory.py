@@ -54,14 +54,21 @@ def _human(c, pid):
     return dict(
         plan_mode='multiple' if multiple else 'singleton', plan_count=plan_counts[0], archived_plan_count=plan_counts[1],
         tasks=rows(c, 'SELECT status,COUNT(*) AS n FROM human_ai_tasks GROUP BY status'),
+        generated=c.execute('SELECT COUNT(DISTINCT t.case_id) FROM human_ai_tasks t JOIN human_ai_public_tasks p ON p.task_id=t.id '
+                            'WHERE EXISTS(SELECT 1 FROM blind_outputs o WHERE o.case_id=t.case_id AND o.target=t.target '
+                            'AND length(trim(o.content))>0)').fetchone()[0],
         heldout=experiments.heldout_books(c),
-        ready=rows(c, "SELECT t.id,t.case_id,t.target,t.owner,b.source_ref,b.source_file_id," + plan_link + " AS plan_id,"
+        ready=rows(c, "SELECT t.id,t.case_id,t.target,t.owner,b.source_id,b.source_hash,b.source_ref,b.source_file_id," + plan_link + " AS plan_id,"
                    "EXISTS(SELECT 1 FROM texts x JOIN premises p ON p.id=x.premise_id JOIN variants v ON v.id=x.variant_id "
                    "WHERE x.id=b.source_id AND x.active=1 AND x.archived=0 AND p.active=1 AND v.kind='human' "
-                   "AND v.status='approved') AS local_live FROM human_ai_tasks t JOIN blind_cases b ON b.id=t.case_id "
-                   "WHERE t.status='ready' AND t.owner=b.owner AND EXISTS(SELECT 1 FROM blind_outputs o "
+                   "AND v.status='approved') AS local_live FROM human_ai_tasks t JOIN human_ai_public_tasks pt ON pt.task_id=t.id JOIN blind_cases b ON b.id=t.case_id "
+                   "WHERE t.status IN ('ready','claimed') AND b.protocol='public-blind-v1' AND b.request_key NOT LIKE 'plot:%' "
+                   "AND t.rowid=(SELECT MIN(x.rowid) FROM human_ai_tasks x WHERE x.case_id=t.case_id AND x.status IN ('ready','claimed')) "
+                   "AND EXISTS(SELECT 1 FROM blind_outputs o "
                    "WHERE o.case_id=t.case_id AND o.target=t.target AND length(trim(o.content))>0) "
-                   "AND NOT EXISTS(SELECT 1 FROM blind_battles bb WHERE bb.case_id=t.case_id)"),
+                   ),
+        exposures=rows(c, "SELECT source_id,source_hash FROM blind_exposures WHERE participant_id=? UNION ALL "
+                         "SELECT text_a,'' FROM issues WHERE participant_id=? UNION ALL SELECT text_b,'' FROM issues WHERE participant_id=?", (pid,pid,pid)) if pid else [],
         pid=pid)
 
 
@@ -119,11 +126,17 @@ def standard(data, signed_in):
 
 
 def human(data, signed_in):
-    mine = [r for r in data['ready'] if r['owner'] == data['pid']]
+    source_ids = {str(r['source_id']) for r in data['exposures']}
+    source_hashes = {r['source_hash'] for r in data['exposures']}
+    mine = [r for r in data['ready'] if str(r['source_id']) not in source_ids and r['source_hash'] not in source_hashes]
     candidates = [r for r in mine if experiments.book_key(r['source_ref']) not in data['heldout']
                   and (r['source_file_id'] or r['local_live'])]
+    public_candidates = [r for r in data['ready'] if experiments.book_key(r['source_ref']) not in data['heldout']
+                         and (r['source_file_id'] or r['local_live'])]
     plan = sum(r['plan_id'] is not None for r in data['ready'])
-    return dict(state='ok', prepared=len(data['ready']), plan_prepared=plan,
+    return dict(state='ok', scope='server_public', prepared=len(data['ready']), generated=data['generated'], plan_prepared=plan,
+                available=None if public_candidates else 0, pending_validation=len(public_candidates),
+                validation_state='needs_validation' if public_candidates else 'known',
                 default_plan_prepared=sum(r['plan_id'] == 'default' for r in data['ready']),
                 other_prepared=len(data['ready']) - plan, plan_mode=data['plan_mode'],
                 plan_count=data['plan_count'], archived_plan_count=data['archived_plan_count'], tasks=states(data['tasks']),
@@ -211,7 +224,11 @@ def long_form(data, signed_in):
     for cid, pending in issues.items():
         if any(not i['ballot'] and available(cid, [i['run_a'], i['run_b']], i['turn']) for i in pending):
             candidates.add(cid)
-    return dict(state='ok', groups=len(groups), versions=len(runs), standalone_versions=standalone,
+    shared = long_form(dict(data, issues=[]), False) if data['issues'] else None
+    return dict(state='ok', scope='server_public', groups=len(groups), versions=len(runs), standalone_versions=standalone,
+                available=shared['available'] if shared else None if candidates or malformed or invalid else 0,
+                pending_validation=shared['pending_validation'] if shared else len(candidates) if not (malformed or invalid) else None,
+                validation_state=shared['validation_state'] if shared else 'needs_validation' if candidates or malformed or invalid else 'known',
                 generated_chapters=sum(len(chapters[r]) for r in runs), group_states=group_states,
                 version_states=states([dict(status=r['status'], n=1) for r in runs.values()]),
                 unknown_versions=invalid, invalid_publications=malformed, published_groups=len(published),

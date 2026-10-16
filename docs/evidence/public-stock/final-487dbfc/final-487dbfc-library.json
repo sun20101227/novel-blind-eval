@@ -1,0 +1,42 @@
+{
+  "candidate": "81a9a6648238ed95c14de75ff00235e1e25e9d97",
+  "tree": "3654cd2f320d58954c9df96d0c2302c0e2b70fe8",
+  "suite": "library",
+  "script_sha256": "bc5cd554ae11b6bb7663464539da0a7ad50d306de35fe7a4ab61baa7e83b2b6b",
+  "tests": 5,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "test_user_uploads.UserUploads.test_cross_user_library_reads_are_anonymous_for_cookie_and_personal_key",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_all_upload_sources_share_reads_but_only_admins_see_attribution",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_library_still_requires_login_invitation_and_csrf",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_reading_never_grants_mutation_or_admin_access",
+      "result": "pass"
+    },
+    {
+      "test": "test_user_uploads.UserUploads.test_shared_catalog_paginates_across_owners_and_strips_internal_metadata",
+      "result": "pass"
+    }
+  ],
+  "observations": [],
+  "scope": "Temporary stores, real loopback HTTP, synthetic llm.chat and FakeDrive; no production or paid model calls",
+  "pending": [
+    "fixed backend/frontend SHA",
+    "public migration contract",
+    "global budget and concurrent slots",
+    "post-slot time-window boundary",
+    "model binding IDs",
+    "browser and public count contract"
+  ]
+}

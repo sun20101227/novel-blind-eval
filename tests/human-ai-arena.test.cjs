@@ -13,7 +13,7 @@ const taskState=(status='queued')=>({mode:'human_ai',queued:true,task:{
   error:['failed','uncertain'].includes(status)?'脱敏失败原因':'',error_code:status==='failed'?'log-1':'',
 }});
 
-async function fixture({seen = false, done = false, taskApi} = {}) {
+async function fixture({seen = false, done = false, configured = true, taskApi} = {}) {
   const html = readFileSync(join(__dirname, '../static/arena.html'), 'utf8');
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const elements = new Map(), calls = [], messages = [], handlers = {};
@@ -39,7 +39,7 @@ async function fixture({seen = false, done = false, taskApi} = {}) {
         const result=await taskApi(path,options);
         if(result) return result;
       }
-      if(path==='/api/config')return {good:[],bad:[],llm:true,human_ai_max_chars:5000,human_ai_preset:'preset'};
+      if(path==='/api/config')return {good:[],bad:[],llm:configured,human_ai_max_chars:5000,human_ai_preset:'preset'};
       if(path==='/api/battle' && !options){
         if(done)return {done:true,played:0};
         return {played:0,battle:{a:{id:1,content:'甲'},b:{id:2,content:'乙'},intro:'情境'}};
@@ -79,6 +79,18 @@ test('returning readers can switch modes from the battle and exhausted pool', as
     await f.generate();
     assert.equal(f.$('#stage').hidden,false);
   }
+});
+test('public tasks are read-only for readers, even if legacy action flags are true',async()=>{
+  const r=taskState('failed');Object.assign(r.task,{scope:'server_public',can_control:false,cancellable:true,retryable:true});
+  const f=await fixture({taskApi:async()=>r});f.mode('human_ai');await settle();
+  assert.equal(f.$('#humanCancel').hidden,true);assert.equal(f.$('#humanRetry').hidden,true);
+  await f.click('#humanCancel');await f.click('#humanRetry');
+  assert.equal(f.calls.filter(c=>/\/(cancel|retry)$/.test(c.path)).length,0);
+});
+test('existing public content can be requested when new model generation is unconfigured',async()=>{
+  const f=await fixture({configured:false});f.mode('human_ai');await settle();await f.generate();
+  assert.ok(f.calls.some(c=>c.path==='/api/human-ai/warm'));
+  assert.ok(f.calls.some(c=>c.path==='/api/human-ai'));assert.equal(f.$('#stage').hidden,false);
 });
 
 test('generation is single-flight and a second human battle can be voted after reveal', async()=>{

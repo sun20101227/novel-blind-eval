@@ -4,17 +4,20 @@
 
 ## 当前版本
 
-- 数字最大远端标签及当前 Latest：[`server-v2.6.11`](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.11)，发布提交 `7acf0b1e09b599a519a925f06468e9b844fc87d5`。
-- [Linux预发布38068009007](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068009007)及[正式发布38068694911](https://github.com/sun20101227/novel-blind-eval/actions/runs/38068694911)均成功：Python802/802、Node145/145、归档与无Google凭据启动通过。
-- 服务端只读桌面授权/提示词同步、Windows客户端便携包、完整对应源码、校验文件和客户端验收说明已发布。客户端应用05b533a、对应源码/打包75e01de；原目录322、提示词12、原页面组件样式47哈希不变。
-- Windows客户端真实EXE可见窗口与包内Chromium153云端页检查通过；原生WebView2内的云端页未直接观察。需要系统WebView2，EXE未签名。未执行生产服务器升级或替换现有软件。
-- 首轮Linux793项有2项测试政策依赖失败，已明确持久策略并补正反例；本机Windows全量原生异常退出未算通过。测试初始化清理修补不改变应用鉴权，最终以Linux802/802通过为准。
+- 当前已发布：`server-v2.6.14`；总控正在发布 `server-v2.6.15`，正式标签和 Release 流水线成功后更新最终记录。
+- 2.6.15 固定候选 `1442a57f695fdc64818ab74a6879339aeefd724b`，[CI 38924246130](https://github.com/sun20101227/novel-blind-eval/actions/runs/38924246130) 成功：Python936/936、Node180/180、包身份/权限/无凭据启动通过。
+- 独立公共22/22、相关36/36、确定性tick1/1、演进48/48；三份旧库迁移保全。候选包SHA256 `d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872`。正式发布包另行核对，不复用候选包哈希。
+- 未执行生产部署；下一阶段片段级去重、分类配额与预检不包含在本次发布中。旧候选487dbfc六项失败证据保留。
 - 历史误编号server-v2.5.003不参与版本计算；所有已有标签保持不变。
 
 ## 待合并（功能对话完成后在下面追加一行）
 
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
+| codex/public-stock-ci-contracts | 固定487dbfc发布CI四项公共库存测试契约修正：普通用户403与显式管理员维护、真实后台公共共享/个人去重/缺口补库、非阻塞tick锁竞争后补齐及再次到期不超额；仅四测试及证据，应用/static不变，不混片段/配额优化 | 原样4项3失败1通过20.985秒；首轮4/4；最终关联17/17（52.498秒）。原CI并发失败保留，未放宽最终2条/两计划断言；无真实模型/生产/全仓/版本/标签/Release/main操作 | Codex |
+| codex/public-server-inventory | 固定66ec40e预算验收勘误与原日志存档：撤回“两task budget_wait已通过”的错误消息；实际observations为budget_wait/failed，原owner重试403发生在两状态与重试账本断言之前。另核对正式HTTP无源failed/source_wait、退避和新增来源恢复；见PUBLIC_SERVER_INVENTORY.md勘误段 | 原样388b28完整14项13通过1错误；两状态及重试账本后续断言未执行，待独立双来源夹具。作者HTTP无源探针1/1（2.764秒），首次cp1252输出错误保留；仅文档/证据，业务仍66ec40e，无版本/发布操作 | Codex |
+| codex/public-server-inventory | 服务器公共人工AI库存与逐读者发题/投票；旧ready/claimed共享且保留归属与账本；全站目标、多计划去重/预留、失败退避/尝试上限、窗口与预算状态、公共工作台计数；契约与迁移范围见PUBLIC_SERVER_INVENTORY.md | 定向分批计划/库存/工作台28、读者任务16通过；原固定发送边界8/8、跨账号2/2，最终固定SHA补充完整独立脚本结果交总控。模型/时段可配置，无生产/全仓/发版操作；未改版本/标签/Release/main | Codex |
+| codex/public-human-ai-stock | 公共库存前端：全站目标/本计划并发分离、移除owners选择与提交；管理卡片区分已生成/可评测/在途/失败和个人去重，停止原因与未知计费提示；共享任务读者只读，保留任意合法模型/窗口、revision与幂等。依赖后端固定66ec40e824943fa369dddeb9b295350d856a2450，见PUBLIC_INVENTORY_UI.md | 全量Node180/180（专项33）；真实前端脚本+固定后端归档HTTP创建/更新/合法模型与跨日窗口、双读者共享/幂等投票/全站计数不减通过；CUA三页320/390/768/1440无溢出、真实登录保存刷新、合成空/错/只读/旧后端/长名称/确认与编辑保护通过。仅临时SQLite与合成模型，无生产/真实Drive/付费调用；未重跑全仓Python/长篇链/发布门禁。未改版本/标签/Release/main | Codex 前端 |
 | codex/uncertain-confirmation-authority | 统一未知结果确认的主管理员/API key边界；密钥生命周期防次级管理员/旧口令升级；账户事务及延后动作重验撤销；纯key剧情生成、管理HTML白名单入口；逐项覆盖及初装/故障前置条件见ADMIN_KEY_AUTHORITY.md。后端与HTTP测试，不改static/models/llm/drive | 自有权限/页面/密钥专项分批24项通过；固定独立测试8032260与735672b原样复验结果随候选SHA交总控。不含模型/Google/生产/全仓验收；无版本/标签/Release/main操作 | Codex |
 | codex/quick-setup-safety | 管理员 API 密钥网页内存配置、跨页管理、轮换清除、权限显示、上传/下载接线与迟到结果保护；依赖后端固定17e5821d的受保护页面与生命周期授权，不合并其代码。前序63e883d快速配置修复保留；见 ADMIN_KEY_WEB_ACCESS.md | Node167/167；独立735672b管理员API3/3、8032260配置Node1/1（Python配置固定63e883d原样1/1）；固定后端归档+本前端真实loopback浏览器无Cookie跨页、模拟预算保存、错误key/清除/刷新及390px通过。无生产/付费模型/真实Drive/版本/标签/Release/main改动，整仓发布门禁交总控 | Codex |
 | codex/truncated-writing-continuation | 组合 dddf1e9 发布阻塞的小补丁：仅补 API MockLLM 已完成响应的 finish_reason/JSON 类型，空正文改为明确结束的空 content；新增真实 JSON/SSE native/legacy 缺终止标记仍 unknown、不续写不重发及已知空正文失败回归。所有既有 API 断言保持；不改应用/授权路由 | 本分支完整 test_api 17/17；续写＋协议 22/22；diff-check 通过。组合原9失败1错误与028b6bb对照17/17日志已只读核实；新组合/全量待独立验收。未调用真实模型或生产，未改版本/标签/Release/main | Codex 写作 |
@@ -156,7 +159,19 @@
 
 | codex/combination-audit-evidence | 四方组合独立验收报告、原始日志与两份临时HTTP/VM工具；最终组合分支codex/release-combination-recheck固定6a00e2f（树2926b5b），原应用/static/独立测试不变，包含负责人夹具4d22ad9、48a25c6及获准索引33f3a59；见RELEASE_COMBINATION_ACCEPTANCE.md | 最终Linux CI38125087805成功：Python920/920（521.198秒）、Node171/171、精确归档与无凭据启动通过；Windows安全/索引15/15、自进化48项及其余门禁通过。原浏览器跨页/预算/失败配置通过，原生确认工具阻断；补充VM+无Cookie真实HTTP7/7，非完整浏览器通过。保留两轮旧失败、命令/Windows异常；无真实服务/生产/版本/标签/Release/main操作 | Codex 独立验收 |
 
+| codex/public-stock-acceptance | 公共库存独立验收标准与基线工具；固定main8ef9a51，书库共享/脱敏、人工AI公共复用、长篇双读者、旧7ready+3failed+1uncertain及北京17–21边界。详见PUBLIC_STOCK_ACCEPTANCE.md；只测试/报告，后端/前端固定SHA及契约待交 | 首轮11项9过2失败（56.562秒，零错误/跳过）：B无法复用A成品而新建202队列；旧账号占位导致容量12仍不补库。长篇同组双读者、原书库5项、登录CSRF、同版本重复初始化与窗口helper通过；不替代新迁移/真实预算并发/浏览器组合，未改业务/版本/标签/Release/main | Codex 独立验收 |
+
+| codex/public-stock-acceptance | 独立追加全站最后一次额度双worker真实HTTP测试、不可变旧库捕获工具和脱敏证据；旧main真实scheduler生成7ready/3failed/1uncertain及真实claim变体，数据库只留本地忽略目录；见PUBLIC_STOCK_ACCEPTANCE.md。后端/前端固定SHA与迁移契约仍待交 | 新增1项失败：发送/额度各1、账本重试不变及无泄漏通过，但两task均failed应budget_wait；累计14个不同发送方法分批10过4红，非单轮。两份旧快照hash已固定，尚未新候选迁移；原8项/13项断言保留。仅测试/工具/报告，无业务/版本/main/标签/Release操作 | Codex 独立验收 |
+
+| codex/public-stock-acceptance | 固定公共组合866b9f8（后端66ec40e+前端8c68ee4）独立22项、旧SQLite副本迁移3份、权限与模型失效领取、双源预算重试、去重与20次上限、unknown保全；新增3工具与原始失败/最终证据，见PUBLIC_STOCK_ACCEPTANCE.md。三份DB只留忽略outputs | 22/22（73.790秒）及Node180/180；真实HTTP控制器/双账号与CUA三页四尺寸通过，业务hash前后相同。保留原14项13过1权限错误、admin-only单源失败及字数夹具首失败；适配不改原工具/断言。最终含writing全量/包待固定SHA；无业务/版本/main/标签/Release或生产操作 | Codex 独立验收 |
+| codex/long-review-stream-recovery | 2.6.14 长篇 SSE 错误恢复最小修复：native/legacy 流内错误保留未知计费、旧 stream/rejected 记录需明确确认、双臂恢复统一事务防部分提交、诊断不再误指流式协议不支持。已确认章节/模型/时段/预算保留，详见 LONG_CONTEXT_ARENA.md；未改公共库存领取或 schema/路由 | 新增真实 SSE/HTTP/模拟 Drive 专项3/3；Node171/171；相关后端81项80过1既有阶段断言失败，原样8ef9a51归档11项同一失败已复现；任务＋进度另18/18。未称全量通过；未读凭证/改线上/调用真实模型，未改版本/标签/Release/main | Codex 写作 |
+
+| codex/long-review-stream-recovery | 18d8f05 上阶段生命周期增量：仅活动具名任务 worker 登记阶段，查询匹配任务及 run，退出释放；修复直接 arena 残留 storage/chapter 导致后续选题误报。原进度模块7个方法/断言未改，保留旧红灯证据，见 LONG_CONTEXT_ARENA.md | 10月16日原81项顺序＋新增阶段3＋流错误恢复3共87/87（169.924秒，零跳过）；原复现顺序14/14、页面7/7保持既有证据。旧中断组合不计通过，原供评ERROR单项及本次组合通过但旧原因未知。仅临时库/模拟模型，无线上/公共库存/版本/标签/Release/main改动；三分支全量交独立验收 | Codex 写作 |
 | codex/fragment-quota-acceptance | aea7077c93497b19aaef228a123c3caa33140b6a：下一阶段片段去重、模型题材配额、只读预检独立验收标准与契约快照；覆盖legacy整书锁/unknown、跨计划原子目标、紧急停用、冻结模型身份、公开信息脱敏及旧计划迁移。仅测试/证据/文档，见FRAGMENT_QUOTA_ACCEPTANCE.md；不修改487dbfc发布组合 | 固定旧业务66ec40e归档6/6（10.703秒），含真实loopback HTTP；首轮5/6为单轮非阻塞tick假设，改多轮后通过并保留证据。同书另一片段仍被拒绝是旧基线限制；新功能/浏览器/全仓待实现固定SHA，未称通过。零真实模型/Google/生产；未改版本/标签/Release，main仅追加本行 | Codex 独立验收 |
+
+| codex/public-budget-continuation-regression | 固定487dbfc写作回归最小修复：仅适配公共任务budget_wait及管理员恢复契约；真实HTTP读者两入口403、主管理员200，已付费提炼/片段和完整账本不变，只补缺失续写。其他方法AST不变，详见TRUNCATED_WRITING_CONTINUATION.md；不改业务/schema/路由 | 精确候选原样单项1失败（2.489秒）；修复单项1/1（4.442秒），相关续写/协议/任务/unknown/权限41/41（87.815秒，零跳过）；diff-check通过。模拟模型、本机HTTP；原CI936项6失败保留，未称全仓放行。未改版本/标签/Release/main | Codex 写作 |
+| codex/public-stock-acceptance | 固定最终487dbfc含writing的独立验收与CI38920279764原始失败/包证据；新增确定性tick后续补齐及不超目标检查；索引修复5dd9692仅两行，见PUBLIC_STOCK_ACCEPTANCE.md及final-487dbfc/FAILURE_ANALYSIS.md | Linux Python936项930过6失败（469.765秒），Node180/180、精确825文件包与无凭据启动成功，整体不放行。独立22/22、writing17/17、书库5/5、长篇1/1、演进48项门禁通过；tick1/1、索引覆盖2/2。后端/writing已接修复，等待固定SHA；不改业务/原测试/版本/标签/Release/main，不混新优化 | Codex 独立验收 |
+| codex/public-stock-acceptance | 最终固定候选1442a57（ca2b8cc+5dd9692+4c4a517三项测试/索引修复，业务tree保持a0b4e1b）独立验收完成，原487dbfc六失败保留42ccb63；完整证据见PUBLIC_STOCK_ACCEPTANCE.md及evidence/public-stock/final-1442a57 | Linux CI38924246130成功：Python936/936（504.701秒）、Node180/180、830文件精确包及无凭据启动通过；独立22/22、相关36/36、确定性tick1/1、演进48门禁全过。包SHA256 d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872；模型/Drive合成，无生产/版本/标签/Release/main操作，不混新优化，交总控发版 | Codex 独立验收 |
 
 ## 已合并功能记录
 

@@ -1,0 +1,8 @@
+test_http_source_wait_keeps_failed_and_reports_reason (__main__.HttpSource.test_http_source_wait_keeps_failed_and_reports_reason) ... human_ai.prepare error=d17c71e07b23
+ok
+{"candidate": "66ec40e824943fa369dddeb9b295350d856a2450", "http": [200, 200, 200], "task_status": "failed", "error_code": "source_unavailable", "service_state": "source_wait", "stop_reason": "\u6ca1\u6709\u65b0\u7684\u5408\u683c\u516c\u5171\u4e66\u6e90\uff0c\u9000\u907f\u540e\u518d\u6b21\u68c0\u67e5", "calls": 0, "repeated_ticks": 3, "no_source_model_calls": 0, "new_source_task": "ready", "new_source_calls": 2, "limitation": "Temporary SQLite and real HTTP handler; endpoint, open window, backoff clock and live-worker heartbeat are synthetic"}
+
+----------------------------------------------------------------------
+Ran 1 test in 2.764s
+
+OK
