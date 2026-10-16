@@ -2,7 +2,7 @@
 
 本轮按用户要求验收服务器共享内容：上传书籍、人工 AI 成品和已发布长篇对照面向合格读者共享；账户仍拥有各自的阅读、曝光与投票历史。验收分支 `codex/public-stock-acceptance` 只添加独立检查工具、证据与报告，不改业务实现、原测试、版本或发布。
 
-初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端固定 `66ec40e824943fa369dddeb9b295350d856a2450`、前端固定 `8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64` 的公共组合已独立通过本轮22项与Node180项，详见下方固定组合结果。含writing修复的最终候选487dbfc已经完成全量：Python936项930通过、6失败；Node180通过，精确包和无凭据启动通过。**候选不放行**，失败归因与修复交接见末节；下文基线红灯作为历史证据保留。
+初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端固定 `66ec40e824943fa369dddeb9b295350d856a2450`、前端固定 `8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64` 的公共组合已独立通过本轮22项与Node180项，详见下方固定组合结果。含writing修复的首个完整候选487dbfc出现6项全量失败，原证据保留；测试契约/索引修复后的最终候选**1442a57验收通过：Linux Python936/936、Node180/180，精确包和无凭据启动通过**，详见末节。仅交总控合并发版，本对话未部署或发布。
 
 ## 已确认的实现和缺口
 
@@ -168,10 +168,30 @@ writing专项使用真实本机SSE和HTTP、模拟Drive：五种协议流内错�
 
 独立补充真实锁争用检查1/1、1.405秒：7个竞争者跳过，首轮1条，后续tick必须补齐2条；再次到期8次并发不能超目标且原任务逐行不变，模型0。原并发方法仅单跑一次通过（2.430秒），不覆盖或抵消CI失败。索引独立修复提交5dd9692只加两行；固定候选临时文档副本覆盖该索引，原测试2/2、0.005秒。没有修改业务或原断言，没有生产部署或线上未知计费确认操作。
 
+## 修复后固定候选1442a57（10月17日）
+
+总控交付的后端测试修复ca2b8cc、索引修复5dd9692、writing预算/管理员恢复测试4c4a517已逐项审查并单独cherry-pick，冻结为 **`1442a57f695fdc64818ab74a6879339aeefd724b`**，树 `f1c2cdf42b8b404ed5f7b273873be911776e5798`。同步main仅纳入协调板记录，没有纳入下一阶段业务。相对487dbfc，业务树仍为 `a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f`，页面树仍为 `1234c0ca848dbb7eb5a2268c7e5e3be996b47c9a`，版本和发布说明目录无差异。
+
+修复保留并加强读者403/合法管理员维护、远端metadata等待时取消不持DB锁、两读者同组独立投票与个人去重、领取后不重复补库、提高全站目标后真实worker补缺、暂停保留成品、预算暂停后保留片段与两本账且只续写一次等保护。并发测试必须在后续调度中精确补齐2条，两计划再次到期也不能超额。5个测试文件中仅预期6个方法（含wait_ready）变动，其他49个方法AST完全相同，方法集合没有减少；后端源码及原日志hash与负责人manifest一致。[源码范围核验](evidence/public-stock/final-1442a57/final-1442a57-test-scope.json)。
+
+| 独立复验 | 固定1442a57结果 |
+|---|---|
+| 原固定公共/迁移/窗口/预算工具 | 22/22，49.616秒，零失败/错误/跳过；[JSON](evidence/public-stock/final-1442a57/final-1442a57-independent.json)、[日志](evidence/public-stock/final-1442a57/final-1442a57-independent.txt) |
+| 四后端模块、全部续写transport与索引 | 36/36，82.950秒，零跳过；[日志](evidence/public-stock/final-1442a57/final-1442a57-contract-regression.txt) |
+| 独立确定性真实锁争用/后续补齐/目标不超额 | 1/1，1.482秒；[JSON](evidence/public-stock/final-1442a57/final-1442a57-tick-liveness.json) |
+| 演进完整门禁 | 11模块48/48，测试时间合计99.060秒，校准/成本/回滚/权限/秘密等门禁全过；[日志](evidence/public-stock/final-1442a57/final-1442a57-gate.txt) |
+| 运行后源码身份 | 830个归档文件逐字节等于固定候选git archive，业务源码hash前后一致；[manifest](evidence/public-stock/final-1442a57/manifest.json) |
+
+[CI38924246130](https://github.com/sun20101227/novel-blind-eval/actions/runs/38924246130)最终**成功**：Linux Python **936/936、504.701秒、零失败/错误/跳过**；Node **180/180、2328.600234毫秒、零失败/跳过**；精确构建和无凭据启动/权限/无本地业务库检查全部通过。[Python日志](evidence/public-stock/final-1442a57/ci-python.txt)、[Node日志](evidence/public-stock/final-1442a57/ci-node.txt)、[环境](evidence/public-stock/final-1442a57/ci-environment.txt)、[启动核验](evidence/public-stock/final-1442a57/ci-verify.txt)。
+
+原artifact ID12056262542，13,174,630字节，SHA256 `994fb08f48f6a8ad96757e716532805c513114bcd1901322a6d1859fd6614b4b`，与GitHub digest相同且ZIP CRC通过。服务器包13,127,038字节，SHA256 **`d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872`**；830个文件逐字节等于1442a57的git archive，install manifest文件清单和提交SHA匹配，无数据库或私密生成目录。[包校验文件](evidence/public-stock/final-1442a57/ci-package-sha256.txt)、[完整manifest](evidence/public-stock/final-1442a57/manifest.json)。原ZIP和安装包仅留忽略outputs目录。
+
+**结论：1442a57在本轮定义的范围内验收通过，交总控合并发版。** 本对话保持候选不变，最后证据单独提交验收分支，不改版本或发标签/Release，不部署生产。原487dbfc的6项完整失败证据固定在42ccb63，修复归因、原断言和新证据均留档；没有用单跑绿色覆盖全量失败。模型/Drive使用合成数据，既有真实本机HTTP/浏览器证据不代表真实模型质量、生产吞吐或线上Drive故障恢复已验证。
+
 ## 交付依赖与当前状态
 
-- 后端固定66ec40e及契约已验收；当前等待本轮四项失败的独立修复SHA，不混入下一阶段片段去重/分类配额改造。
+- 后端固定66ec40e及契约、修复ca2b8cc、前端8c68ee4和writing修复4c4a517已在最终1442a57独立/全量验证；下一阶段片段去重、分类配额和预检优化未纳入。
 - 前端固定8c68ee4的页面/真实HTTP及浏览器检查已完成；当前全量Node180/180。
 - 总控已确认模型 ID 为 `gpt-6-astra`；线上非敏感标识 profile_id `ea211129b8b54d43a7874c5ec99549cd`、group_id `1aa58e65b4b34afd8112267b2e55e04c`。人工 AI generation/extraction、长篇 profile/memory、生成/分析/改进路由均同一绑定。独立测试使用另建合成绑定，不读取凭据、不调用线上。
 - 北京 UTC+8 每日 17:00（含）至21:00（不含）覆盖所有自动计划新增发送：选题、人工文本提炼、正文、摘要/压缩、对照分支、自动重试/恢复及演进。拿到槽位后再检查；窗口外不得新发，已经发出的请求允许收完保存，后续步骤等窗口。原禁用计划保持禁用；旧冻结未知任务不擅自换模型或恢复。首轮helper与后续实际发送边界模拟分开留档。
-- 固定487dbfc最终全量失败，暂不放行；等待后端/writing测试修复SHA与5dd9692索引补丁合成下一固定候选，独立专项后再全量。保留487dbfc及旧全部红灯与适配说明。
+- 固定1442a57最终验收完成，Linux全量/精确包/启动与独立专项均通过；总控负责正式版本元数据与发布。487dbfc及旧全部红灯、适配说明和原始日志继续保留。

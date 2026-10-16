@@ -1,0 +1,1 @@
+Server archive verified: commit, assets, bootstrap, permissions, and no local business database.

@@ -165,6 +165,8 @@
 
 | codex/public-stock-acceptance | 固定最终487dbfc含writing的独立验收与CI38920279764原始失败/包证据；新增确定性tick后续补齐及不超目标检查；索引修复5dd9692仅两行，见PUBLIC_STOCK_ACCEPTANCE.md及final-487dbfc/FAILURE_ANALYSIS.md | Linux Python936项930过6失败（469.765秒），Node180/180、精确825文件包与无凭据启动成功，整体不放行。独立22/22、writing17/17、书库5/5、长篇1/1、演进48项门禁通过；tick1/1、索引覆盖2/2。后端/writing已接修复，等待固定SHA；不改业务/原测试/版本/标签/Release/main，不混新优化 | Codex 独立验收 |
 
+| codex/public-stock-acceptance | 最终固定候选1442a57（ca2b8cc+5dd9692+4c4a517三项测试/索引修复，业务tree保持a0b4e1b）独立验收完成，原487dbfc六失败保留42ccb63；完整证据见PUBLIC_STOCK_ACCEPTANCE.md及evidence/public-stock/final-1442a57 | Linux CI38924246130成功：Python936/936（504.701秒）、Node180/180、830文件精确包及无凭据启动通过；独立22/22、相关36/36、确定性tick1/1、演进48门禁全过。包SHA256 d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872；模型/Drive合成，无生产/版本/标签/Release/main操作，不混新优化，交总控发版 | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
