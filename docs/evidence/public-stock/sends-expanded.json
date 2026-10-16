@@ -1,0 +1,32 @@
+{
+  "candidate": "9f3c2e694c757edffcd7532fff1e9ef26ba3d2cc",
+  "script_sha256": "3e82d1726241ab4897b07f1bb63125366081682272b8e36a51eaf9152e97259a",
+  "tests": 5,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.SendBoundary.test_evolution_real_slot_wait_crossing_21_never_sends_proposal",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_evolution_sent_proposal_saves_then_later_steps_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_comparison_arms_share_window_and_keep_completed_branch",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_memory_saved_after_21_and_not_regenerated_on_resume",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_memory_slot_crossing_21_prevents_compression_send",
+      "result": "pass"
+    }
+  ],
+  "observations": [],
+  "scope": "Actual loopback HTTP model transport; real llm.chat, models.slot, governance and request guards; only schedules clock is synthetic"
+}

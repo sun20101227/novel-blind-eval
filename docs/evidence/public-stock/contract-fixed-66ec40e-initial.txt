@@ -1,0 +1,44 @@
+test_http_control_requires_primary_admin_and_rejects_forged_fields (__main__.PublicHTTP.test_http_control_requires_primary_admin_and_rejects_forged_fields) ... http.response elapsed_ms=15
+http.response elapsed_ms=30
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=30
+http.response elapsed_ms=16
+http.response elapsed_ms=15
+http.response elapsed_ms=46
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=14
+http.response elapsed_ms=16
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+ok
+test_ready_reuse_with_disabled_model_and_public_personal_counts (__main__.PublicHTTP.test_ready_reuse_with_disabled_model_and_public_personal_counts) ... ok
+test_status_is_readonly_and_damaged_schema_never_reports_zero (__main__.PublicHTTP.test_status_is_readonly_and_damaged_schema_never_reports_zero) ... ok
+test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task (__main__.LegacyContract.test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task) ... http.response elapsed_ms=30
+http.response elapsed_ms=30
+ok
+test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows (__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows) ... human_ai.prepare error=f37fc328a66a
+FAIL
+
+======================================================================
+FAIL: test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows (__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_candidate.py", line 278, in test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows
+    self.assertEqual(new['status'], 'ready', new['error'])
+AssertionError: 'failed' != 'ready'
+- failed
++ ready
+ : 模型输出未满足评测约束，未发布样本
+
+----------------------------------------------------------------------
+Ran 5 tests in 15.568s
+
+FAILED (failures=1)

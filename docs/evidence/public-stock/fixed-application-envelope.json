@@ -1,0 +1,26 @@
+{
+  "archives": [
+    {
+      "candidate": "66ec40e824943fa369dddeb9b295350d856a2450",
+      "tree": "94f2f2c2a27dd3f2213c0e919f69715bf1e2036e",
+      "tracked_files": 770,
+      "archive_file_list_sha256": "533f6d16e76cc01ef9b840585ec7179d35955254d91731811ab58b27ee56681a",
+      "all_archive_bytes_match": true
+    },
+    {
+      "candidate": "866b9f80c8b38037afc87fb6d7978d57a7020711",
+      "tree": "c6b6149dd2be0bbac3c9a528338b7b96ac187069",
+      "tracked_files": 773,
+      "archive_file_list_sha256": "5ed3ac053d622e19346fc30cca5a2292e99cabfc3bb8fc51f80c2b43104be7e5",
+      "all_archive_bytes_match": true
+    }
+  ],
+  "archive_note": "Exact fresh git archive bytes compared; .bat files use repository eol=crlf attribute, so raw Git blob hash is not used for those files. Application Python blobs independently match fixed Git tree before/after in test reports.",
+  "original_json_candidate_note": "Original unmodified tools ran inside git archive under acceptance repository, so their candidate field reports outer 388b28e. sends-fixed-66ec40e-original and human-fixed-66ec40e-original used application 66ec40e, verified above. Do not treat outer repository HEAD as application.",
+  "public_combination": {
+    "backend": "66ec40e824943fa369dddeb9b295350d856a2450",
+    "frontend": "8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64",
+    "merge": "866b9f80c8b38037afc87fb6d7978d57a7020711"
+  },
+  "scope": "No production or external model/Drive calls; three captured DB files remain local only"
+}

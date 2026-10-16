@@ -1,0 +1,6 @@
+test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows (__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.967s
+
+OK

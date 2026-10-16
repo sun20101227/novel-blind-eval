@@ -1,0 +1,38 @@
+{
+  "candidate": "388b28e6b5790b932438c90fc9c5cbddc01467ac",
+  "tree": "44c13f49c2ee3c27cb3b17392880b8b5731f758c",
+  "suite": "human",
+  "script_sha256": "bc5cd554ae11b6bb7663464539da0a7ad50d306de35fe7a4ab61baa7e83b2b6b",
+  "tests": 2,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.HumanPublic.test_a_prepared_group_is_reusable_by_b_without_generation",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.HumanPublic.test_existing_login_and_csrf_policy_remains_enforced",
+      "result": "pass"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.HumanPublic.test_a_prepared_group_is_reusable_by_b_without_generation",
+      "a_status": 200,
+      "b_status": 200,
+      "b_queued": false,
+      "read_model_calls": 0
+    }
+  ],
+  "scope": "Temporary stores, real loopback HTTP, synthetic llm.chat and FakeDrive; no production or paid model calls",
+  "pending": [
+    "fixed backend/frontend SHA",
+    "public migration contract",
+    "global budget and concurrent slots",
+    "post-slot time-window boundary",
+    "model binding IDs",
+    "browser and public count contract"
+  ]
+}

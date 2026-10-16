@@ -1,0 +1,28 @@
+test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated (__main__.PublicHTTP.test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated) ... human_ai.prepare error=36e0b797bb76
+ok
+test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap (__main__.PublicHTTP.test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap) ... human_ai.prepare error=986fd484f229
+human_ai.prepare error=7f4624b6994d
+human_ai.prepare error=bb4d9cf77f26
+human_ai.prepare error=641f99ccd145
+human_ai.prepare error=a26abc0e33fd
+human_ai.prepare error=0d7ee9849d62
+human_ai.prepare error=7184021635ff
+human_ai.prepare error=0759e8132749
+human_ai.prepare error=c8a3e92cbeb4
+human_ai.prepare error=55e1fd2999ba
+human_ai.prepare error=65e637e88b0b
+human_ai.prepare error=909ed236633f
+human_ai.prepare error=d9883137c895
+human_ai.prepare error=58206a9458d9
+human_ai.prepare error=fa2811dc6877
+human_ai.prepare error=89761ec4ec48
+human_ai.prepare error=b0c9e054703d
+human_ai.prepare error=571f6a0bebc8
+human_ai.prepare error=65ee73a1b5ea
+human_ai.prepare error=4f6d8c0faf6b
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 9.274s
+
+OK
