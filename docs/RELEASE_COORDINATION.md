@@ -157,6 +157,8 @@
 
 | codex/combination-audit-evidence | 四方组合独立验收报告、原始日志与两份临时HTTP/VM工具；最终组合分支codex/release-combination-recheck固定6a00e2f（树2926b5b），原应用/static/独立测试不变，包含负责人夹具4d22ad9、48a25c6及获准索引33f3a59；见RELEASE_COMBINATION_ACCEPTANCE.md | 最终Linux CI38125087805成功：Python920/920（521.198秒）、Node171/171、精确归档与无凭据启动通过；Windows安全/索引15/15、自进化48项及其余门禁通过。原浏览器跨页/预算/失败配置通过，原生确认工具阻断；补充VM+无Cookie真实HTTP7/7，非完整浏览器通过。保留两轮旧失败、命令/Windows异常；无真实服务/生产/版本/标签/Release/main操作 | Codex 独立验收 |
 
+| codex/fragment-quota-acceptance | aea7077c93497b19aaef228a123c3caa33140b6a：下一阶段片段去重、模型题材配额、只读预检独立验收标准与契约快照；覆盖legacy整书锁/unknown、跨计划原子目标、紧急停用、冻结模型身份、公开信息脱敏及旧计划迁移。仅测试/证据/文档，见FRAGMENT_QUOTA_ACCEPTANCE.md；不修改487dbfc发布组合 | 固定旧业务66ec40e归档6/6（10.703秒），含真实loopback HTTP；首轮5/6为单轮非阻塞tick假设，改多轮后通过并保留证据。同书另一片段仍被拒绝是旧基线限制；新功能/浏览器/全仓待实现固定SHA，未称通过。零真实模型/Google/生产；未改版本/标签/Release，main仅追加本行 | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |
