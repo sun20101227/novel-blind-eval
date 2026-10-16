@@ -443,7 +443,17 @@ def pause(c, run_id):
     return {'id': int(run_id), 'status': state}
 
 
-def retry(c, run_id, acknowledge_uncertain=False):
+def legacy_stream_failure(c, run_id):
+    """Read old misclassified stream failures without rewriting paid history."""
+    if not c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND status='rejected'", (run_id,)).fetchone():
+        return False
+    return c.execute("SELECT 1 FROM long_context_tasks WHERE error='stream' AND current_run IN ("
+                     "SELECT run_id FROM long_context_task_runs WHERE run_id=? UNION "
+                     "SELECT t.preparation_run FROM long_context_task_reviews t JOIN long_context_reviews r ON r.id=t.review_id "
+                     "WHERE r.baseline_run=? OR r.candidate_run=?)", (run_id, run_id, run_id)).fetchone() is not None
+
+
+def retry(c, run_id, acknowledge_uncertain=False, *, commit=True):
     row = c.execute('SELECT status FROM long_context_runs WHERE id=?', (int(run_id),)).fetchone()
     if not row:
         raise ValueError('研究任务不存在')
@@ -454,12 +464,17 @@ def retry(c, run_id, acknowledge_uncertain=False):
         raise ValueError('研究任务正在运行或中断状态尚未确认')
     if row['status'] == 'finished':
         return {'id': int(run_id), 'status': 'finished'}
-    pending = c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND status IN ('sending','uncertain')", (int(run_id),)).fetchone()
+    legacy_stream = legacy_stream_failure(c, int(run_id))
+    pending = legacy_stream or c.execute("SELECT 1 FROM long_context_calls WHERE run_id=? AND status IN ('sending','uncertain')", (int(run_id),)).fetchone()
     if pending and acknowledge_uncertain is not True:
         raise ValueError('上次调用结果未确认，须确认可能重复计费后恢复')
-    with db.tx(c):
+    # A paired review owns the outer transaction: neither arm may commit
+    # before the other arm's confirmation checks have passed.
+    with db.tx(c) if commit else nullcontext():
         if pending:
             c.execute("UPDATE long_context_calls SET status='acknowledged',acknowledged_at=? WHERE run_id=? AND status IN ('sending','uncertain')", (db.now(), int(run_id)))
+        if legacy_stream:
+            c.execute("UPDATE long_context_calls SET status='acknowledged',acknowledged_at=? WHERE run_id=? AND status='rejected'", (db.now(), int(run_id)))
         if acknowledge_uncertain is True:
             from . import model_governance
             model_governance.acknowledge_task(c, 'long_context', [str(int(run_id))], 'long-context-retry')

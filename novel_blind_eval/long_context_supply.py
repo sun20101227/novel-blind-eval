@@ -254,7 +254,7 @@ def action(c, rid, operation, acknowledge=False):
         if operation == 'resume':
             require(row['status'] not in ('closed', 'cancelled'), '已关闭复评不能重启', 409)
             for run in (row['baseline_run'], row['candidate_run']):
-                arena.retry(c, run, acknowledge)
+                arena.retry(c, run, acknowledge, commit=False)
                 c.execute("UPDATE long_context_calls SET status='acknowledged',acknowledged_at=? WHERE run_id=? AND status='rejected'", (db.now(), run))
             c.execute("UPDATE long_context_reviews SET enabled=1,status='queued',error='',updated_at=? WHERE id=?", (db.now(), rid))
         else:

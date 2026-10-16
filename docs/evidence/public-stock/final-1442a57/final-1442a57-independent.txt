@@ -1,0 +1,82 @@
+test_disabled_long_plan_and_out_of_window_tick_never_send (__main__.AdminRetrySends.test_disabled_long_plan_and_out_of_window_tick_never_send) ... ok
+test_evolution_real_slot_wait_crossing_21_never_sends_proposal (__main__.AdminRetrySends.test_evolution_real_slot_wait_crossing_21_never_sends_proposal) ... evolution.worker error=923703353781
+evolution.plan error=6781ca8f5688
+ok
+test_evolution_sent_proposal_saves_then_later_steps_wait (__main__.AdminRetrySends.test_evolution_sent_proposal_saves_then_later_steps_wait) ... ok
+test_human_actual_slot_wait_crossing_21_sends_nothing (__main__.AdminRetrySends.test_human_actual_slot_wait_crossing_21_sends_nothing) ... human_ai.prepare error=d22fd0c39d63
+ok
+test_human_extraction_finishes_outside_window_then_resumes_without_replay (__main__.AdminRetrySends.test_human_extraction_finishes_outside_window_then_resumes_without_replay) ... human_ai.prepare error=f755a3d7a775
+ok
+test_human_final_sent_generation_can_save_ready_after_21 (__main__.AdminRetrySends.test_human_final_sent_generation_can_save_ready_after_21) ... ok
+test_human_normal_two_steps_use_only_confirmed_model_binding (__main__.AdminRetrySends.test_human_normal_two_steps_use_only_confirmed_model_binding) ... ok
+test_human_pause_after_durable_reservation_preserves_budget_wait (__main__.AdminRetrySends.test_human_pause_after_durable_reservation_preserves_budget_wait) ... human_ai.prepare error=e11b1ed98675
+ok
+test_long_comparison_arms_share_window_and_keep_completed_branch (__main__.AdminRetrySends.test_long_comparison_arms_share_window_and_keep_completed_branch) ... ok
+test_long_confirmed_topic_saved_and_chapter_waits_for_window (__main__.AdminRetrySends.test_long_confirmed_topic_saved_and_chapter_waits_for_window) ... ok
+test_long_memory_saved_after_21_and_not_regenerated_on_resume (__main__.AdminRetrySends.test_long_memory_saved_after_21_and_not_regenerated_on_resume) ... ok
+test_long_memory_slot_crossing_21_prevents_compression_send (__main__.AdminRetrySends.test_long_memory_slot_crossing_21_prevents_compression_send) ... long_context.call error=85244e1c5e9b
+ok
+test_long_model_topic_slot_crossing_21_prevents_send (__main__.AdminRetrySends.test_long_model_topic_slot_crossing_21_prevents_send) ... long_context.call error=2f70db046086
+ok
+test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait) ... human_ai.prepare error=70b34728d2cb
+human_ai.prepare error=b9f8264e58d7
+human_ai.prepare error=86bb734c710f
+human_ai.prepare error=c49bd06365d3
+ok
+test_http_control_requires_primary_admin_and_rejects_forged_fields (__main__.PublicHTTP.test_http_control_requires_primary_admin_and_rejects_forged_fields) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=31
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=14
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+http.response elapsed_ms=16
+ok
+test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated (__main__.PublicHTTP.test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated) ... human_ai.prepare error=0936a4ce4665
+ok
+test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap (__main__.PublicHTTP.test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap) ... human_ai.prepare error=8f74a6f0fa61
+human_ai.prepare error=005b57666713
+human_ai.prepare error=a70c75290a2a
+human_ai.prepare error=154c77c70fa8
+human_ai.prepare error=4d7e1c950c5d
+human_ai.prepare error=f22038790af5
+human_ai.prepare error=ce7531af3bbf
+human_ai.prepare error=7a21e69b99b6
+human_ai.prepare error=251022d963e0
+human_ai.prepare error=56a240da4b2d
+human_ai.prepare error=544ec5693896
+human_ai.prepare error=b58351002710
+human_ai.prepare error=c195db2ac672
+human_ai.prepare error=885195563073
+human_ai.prepare error=c1d25967cf62
+human_ai.prepare error=03d5274c288b
+human_ai.prepare error=f29c330b56e2
+human_ai.prepare error=840b74d1005b
+human_ai.prepare error=89d415883a94
+human_ai.prepare error=c92963dfd23b
+ok
+test_ready_reuse_with_disabled_model_and_public_personal_counts (__main__.PublicHTTP.test_ready_reuse_with_disabled_model_and_public_personal_counts) ... ok
+test_status_is_readonly_and_damaged_schema_never_reports_zero (__main__.PublicHTTP.test_status_is_readonly_and_damaged_schema_never_reports_zero) ... ok
+test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task (__main__.LegacyContract.test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows (__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows) ... ok
+test_real_old_site_unknown_is_not_cleared_replayed_or_bypassed_by_reader_keys (__main__.UnknownContract.test_real_old_site_unknown_is_not_cleared_replayed_or_bypassed_by_reader_keys) ... http.response elapsed_ms=15
+ok
+
+----------------------------------------------------------------------
+Ran 22 tests in 49.616s
+
+OK

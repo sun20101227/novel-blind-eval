@@ -20,6 +20,11 @@ class PlanTest(unittest.TestCase):
     def setUp(self):
         fixture.HumanAITest.setUp(self)
         with db.connect() as c:
+            # Public generation deduplicates sources globally, so independent
+            # plans need genuinely different material, not different owners.
+            original = c.execute('SELECT * FROM texts WHERE content=?', (fixture.SOURCE,)).fetchone()
+            c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
+                      (original['premise_id'],original['variant_id'],'第二份'+fixture.SOURCE,'第二份'+fixture.SOURCE,len(fixture.SOURCE)+3))
             uid = c.execute('SELECT id FROM users WHERE participant_id=?', (self.client.pid,)).fetchone()[0]
             db.set_meta(c, 'primary_admin_identity', json.dumps([uid,self.client.pid]))
 
@@ -73,8 +78,8 @@ class PlanTest(unittest.TestCase):
         task=self.task(owner)
         with patch.object(llm,'chat',side_effect=TimeoutError('private')) as chat:
             tasks.process(task['id']);self.assertFalse(self.tick());self.assertEqual(chat.call_count,1)
-        conflict=self.view(waiter)['conflicts'][0]
-        self.assertEqual(conflict['plan_id'],owner);self.assertEqual(conflict['status'],'uncertain')
+        self.assertEqual(self.view(waiter)['public_inventory']['uncertain'],1)
+        self.assertEqual(self.view(waiter)['conflicts'],[])
         path=f'/api/admin/human-ai/plans/{owner}/tasks/{task["id"]}'
         self.assertEqual(self.client.call('POST',path+'/retry',{})[0],409)
         self.assertEqual(self.client.call('POST',path+'/cancel',{})[0],200)
@@ -112,7 +117,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(view['tasks'][0]['status'],'uncertain')
         self.assertEqual(self.client.call('PUT',path,{'revision':2,'enabled':True})[0],409)
         b=self.create('B');self.assertFalse(self.tick())
-        self.assertEqual(self.view(b['plan']['id'])['conflicts'][0]['plan_id'],a['plan']['id'])
+        self.assertEqual(self.view(b['plan']['id'])['public_inventory']['uncertain'],1)
         self.assertEqual(self.client.call('POST',f'/api/admin/human-ai/plans/{b["plan"]["id"]}/tasks/{tid}/cancel',{'acknowledge_uncertain':True})[0],404)
 
     def test_plan_budgets_are_independent_and_global_budget_still_applies(self):
@@ -133,7 +138,8 @@ class PlanTest(unittest.TestCase):
     def test_two_models_frozen_before_source_selection_and_retry_keeps_operation_id(self):
         extraction=dict(fixture.ENDPOINT,model='analysis-original')
         with patch.object(models,'resolve',return_value=extraction):a=self.create('A')
-        self.tick();task=self.task(a['plan']['id']);seen=[]
+        with patch.object(models,'resolve',return_value=extraction):self.tick()
+        task=self.task(a['plan']['id']);seen=[]
         @contextmanager
         def scope(**identity):
             seen.append(identity['operation_id']);yield

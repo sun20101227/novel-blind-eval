@@ -1,0 +1,102 @@
+{
+  "candidate": "388b28e6b5790b932438c90fc9c5cbddc01467ac",
+  "script_sha256": "a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a",
+  "tests": 14,
+  "failures": 0,
+  "errors": 1,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.SendBoundary.test_disabled_long_plan_and_out_of_window_tick_never_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_evolution_real_slot_wait_crossing_21_never_sends_proposal",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_evolution_sent_proposal_saves_then_later_steps_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_actual_slot_wait_crossing_21_sends_nothing",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_extraction_finishes_outside_window_then_resumes_without_replay",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_final_sent_generation_can_save_ready_after_21",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_normal_two_steps_use_only_confirmed_model_binding",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_pause_after_durable_reservation_preserves_budget_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_comparison_arms_share_window_and_keep_completed_branch",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_confirmed_topic_saved_and_chapter_waits_for_window",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_memory_saved_after_21_and_not_regenerated_on_resume",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_memory_slot_crossing_21_prevents_compression_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_long_model_topic_slot_crossing_21_prevents_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "result": "error",
+      "reason": "公共库存任务由管理员维护，读者只记录自己的评测历史"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.SendBoundary.test_human_actual_slot_wait_crossing_21_sends_nothing",
+      "wire_requests": 0,
+      "task_status": "budget_wait",
+      "site_statuses": []
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_final_sent_generation_can_save_ready_after_21",
+      "wire_requests": 2,
+      "saved_outputs": 1,
+      "task_status": "ready"
+    },
+    {
+      "test": "__main__.SendBoundary.test_human_pause_after_durable_reservation_preserves_budget_wait",
+      "wire_requests": 0,
+      "task_status": "budget_wait",
+      "site_statuses": [
+        "not_sent"
+      ]
+    },
+    {
+      "test": "__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "wire_requests": 1,
+      "site_calls": 1,
+      "task_states": [
+        "budget_wait",
+        "failed"
+      ],
+      "site_statuses": [
+        "succeeded"
+      ]
+    }
+  ],
+  "scope": "Actual loopback HTTP model transport; real llm.chat, models.slot, governance and request guards; only schedules clock is synthetic"
+}

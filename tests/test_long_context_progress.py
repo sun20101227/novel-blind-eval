@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import test_long_context_http as fixture
 from novel_blind_eval import auth, db, llm, runtime, cloud_books, long_context_tasks as tasks
+from novel_blind_eval import long_context_arena as arena, blind_protocol
 
 
 class ProgressJourney(unittest.TestCase):
@@ -121,3 +122,68 @@ class ProgressJourney(unittest.TestCase):
         self.assertEqual(done['progress']['calls'], 5)
         with db.read() as c:
             self.assertEqual(c.execute("SELECT COUNT(*) FROM long_context_calls WHERE run_id=? AND status='not_sent'", (done['current_run'],)).fetchone()[0], 1)
+
+    def test_direct_arena_success_and_failure_leave_no_named_worker_phase(self):
+        before = dict(tasks._stages)
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                with db.connect() as c:
+                    rid = arena.create(c, dict(source='信使在雨夜归来。', turns=1,
+                                              model_snapshot=blind_protocol.snapshot(llm.endpoint())))['id']
+                with patch.object(llm, 'chat', side_effect=TimeoutError('synthetic') if failed else None,
+                                  return_value='信使推开了门。'):
+                    if failed:
+                        with self.assertRaises(TimeoutError):
+                            arena.run(rid)
+                    else:
+                        self.assertEqual(arena.run(rid)['status'], 'finished')
+                self.assertEqual(tasks._stages, before, 'A completed direct run must not advertise a live named-task phase')
+
+    def test_live_worker_storage_phase_survives_until_save_then_is_released(self):
+        before = dict(tasks._stages)
+        entered, release = threading.Event(), threading.Event()
+        worker_ids = []
+        connect = db.connect
+        def slow_save():
+            # Hold the actual result-save boundary after mark_phase(storage),
+            # before opening the writer. Status reads stay independent.
+            if threading.get_ident() in worker_ids and not entered.is_set():
+                entered.set()
+                if not release.wait(8):
+                    raise TimeoutError('synthetic save wait')
+            return connect()
+        def model(*args, **kw):
+            worker_ids.append(threading.get_ident())
+            return '已确认的章节正文。'
+        code, task = self.admin.call('POST', '/api/admin/long-context/tasks', dict(
+            name='phase-storage', request_key='phase-storage', enabled=True,
+            spec=dict(source_mode='manual', source='信使在雨夜归来。', turns=1)))
+        self.assertEqual(code, 200, task)
+        sid = task['id']
+        with patch.object(llm, 'chat', side_effect=model), patch.object(db, 'connect', side_effect=slow_save):
+            tasks.start()
+            try:
+                self.assertTrue(entered.wait(5))
+                active = self.get(sid)
+                self.assertEqual(active['execution']['state'], 'running')
+                self.assertEqual(active['execution']['phase'], 'storage')
+                self.assertEqual(active['progress']['completed_turns'], 0)
+                self.assertFalse(active['execution']['model_wait_includes_response'])
+                release.set()
+                self.wait(sid, lambda x: x['status'] == 'completed')
+            finally:
+                release.set()
+                tasks.stop()
+        self.assertEqual(tasks._stages, before)
+
+    def test_failed_named_worker_releases_its_phase(self):
+        before = dict(tasks._stages)
+        sid = self.create('phase-failure')
+        with patch.object(llm, 'chat', side_effect=TimeoutError('synthetic')):
+            tasks.start()
+            try:
+                failed = self.wait(sid, lambda x: x['status'] == 'needs_review')
+                self.assertTrue(failed['execution']['requires_acknowledgement'])
+            finally:
+                tasks.stop()
+        self.assertEqual(tasks._stages, before)

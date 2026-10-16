@@ -1,0 +1,7 @@
+test_multiple_plans_atomically_share_global_target_and_source_reservation (test_public_server_inventory.PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation) ... human_ai.prepare error=63d94459e253
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 2.430s
+
+OK

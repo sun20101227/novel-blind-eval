@@ -1,0 +1,6 @@
+test_skipped_contenders_refill_on_later_tick_and_never_exceed_target (__main__.TickLiveness.test_skipped_contenders_refill_on_later_tick_and_never_exceed_target) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 1.405s
+
+OK

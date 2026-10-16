@@ -1,0 +1,25 @@
+test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait) ... human_ai.prepare error=2e9a36f00aeb
+human_ai.prepare error=95bd7f71f8bb
+human_ai.prepare error=a7dce5072f9d
+human_ai.prepare error=5f0b3b417f86
+FAIL
+
+======================================================================
+FAIL: test_two_human_workers_share_last_site_call_and_resume_as_budget_wait (__main__.SendBoundary.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\tools\review_public_stock_sends.py", line 207, in test_two_human_workers_share_last_site_call_and_resume_as_budget_wait
+    self.assertEqual(states, ['budget_wait', 'budget_wait'], 'Global budget Paused must not strand healthy tasks as failed')
+AssertionError: Lists differ: ['failed', 'failed'] != ['budget_wait', 'budget_wait']
+
+First differing element 0:
+'failed'
+'budget_wait'
+
+- ['failed', 'failed']
++ ['budget_wait', 'budget_wait'] : Global budget Paused must not strand healthy tasks as failed
+
+----------------------------------------------------------------------
+Ran 1 test in 4.153s
+
+FAILED (failures=1)

@@ -197,7 +197,15 @@ class SharedPool(unittest.TestCase):
             state = self.fx.alice.call('GET', '/api/human-ai/tasks/' + task, headers=self.fx.access)
             self.assertEqual(state[1]['task']['status'], 'failed', state)
             model.assert_not_called()
-            self.assertEqual(self.fx.alice.call('POST', '/api/human-ai/tasks/' + task + '/cancel', {}, self.fx.access)[0], 200)
+            self.assertEqual(self.fx.alice.call('POST', '/api/human-ai/tasks/' + task + '/cancel', {}, self.fx.access)[0], 403)
+            with db.read() as c:
+                self.assertEqual(human_ai_tasks.get(c, '', task, admin=True)['status'], 'failed')
+            # Reader-created public tasks have no plan-maintenance HTTP route;
+            # exercise the explicit administrator service boundary for cleanup.
+            maintained = human_ai_tasks.control('', task, 'cancel', admin=True)
+            self.assertEqual(maintained['task']['status'], 'cancelled')
+            with db.read() as c:
+                self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 0)
         for name, raw, props in [('private.txt', TEXT, {'visibility': 'private'}),
                                  ('ai.txt', TEXT, {'source_kind': 'ai'}), ('wrong.bin', TEXT, {}),
                                  ('nul.txt', b'\0' * 1000, {}), ('html.txt', b'<html>' + b'x' * 1000, {})]:

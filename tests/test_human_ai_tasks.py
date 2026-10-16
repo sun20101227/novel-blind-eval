@@ -27,7 +27,11 @@ class TasksTest(unittest.TestCase):
         return out['task']
 
     def control(self, tid, action):
-        return self.client.call('POST', '/api/human-ai/tasks/' + tid + '/' + action, {})
+        # Shared tasks are maintained by administrators, not the first reader.
+        try:
+            return 200, tasks.control('', tid, action, admin=True)
+        except auth.AuthError as exc:
+            return exc.status, {'error': str(exc)}
 
     def test_warm_claim_refill_and_old_key_replay(self):
         tid = self.request()['task']['id']
@@ -42,7 +46,7 @@ class TasksTest(unittest.TestCase):
         refill = self.request()['task']
         self.assertNotEqual(refill['id'], tid)
         with db.read() as c:
-            self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running','ready')").fetchone()[0], 1)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM human_ai_tasks WHERE status IN ('queued','running')").fetchone()[0], 1)
 
     def test_concurrent_admission_and_claim_only_generate_once(self):
         with ThreadPoolExecutor(8) as pool:
@@ -59,8 +63,8 @@ class TasksTest(unittest.TestCase):
     def test_empty_pool_stage_permissions_and_cancel_running(self):
         tid = self.request('empty')['task']['id']
         other = self.reader()
-        self.assertEqual(other.call('GET', '/api/human-ai/tasks/' + tid)[0], 404)
-        self.assertEqual(other.call('POST', '/api/human-ai/tasks/' + tid + '/cancel', {})[0], 404)
+        self.assertEqual(other.call('GET', '/api/human-ai/tasks/' + tid)[0], 200)
+        self.assertEqual(other.call('POST', '/api/human-ai/tasks/' + tid + '/cancel', {})[0], 403)
         self.assertEqual(self.client.call('POST', '/api/human-ai/tasks/' + tid + '/cancel', {}, {'X-CSRF-Token': ''})[0], 403)
         entered, release = threading.Event(), threading.Event()
         def reply(*args, **kwargs):
@@ -182,10 +186,13 @@ class TasksTest(unittest.TestCase):
         self.control(tid, 'cancel')
         with db.write(), db.connect() as c:
             c.execute("UPDATE premises SET active=1 WHERE source='public-book#1'")
+            source = c.execute('SELECT * FROM texts WHERE content=?', (fixture.SOURCE,)).fetchone()
+            c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
+                      (source['premise_id'],source['variant_id'],'另一份'+fixture.SOURCE,'另一份'+fixture.SOURCE,len(fixture.SOURCE)+3))
         tid = self.request('budget')['task']['id']
         with patch.object(tasks, 'DAILY_CALLS', 0), patch.object(llm, 'chat') as model:
             tasks.process(tid)
-            self.assertEqual(self.status(tid)['status'], 'failed')
+            self.assertEqual(self.status(tid)['status'], 'budget_wait')
             model.assert_not_called()
 
     def test_legacy_case_and_battle_use_original_key(self):
@@ -251,7 +258,7 @@ class CloudTasksTest(unittest.TestCase):
                 raise TimeoutError('fixture release missing')
             original(data)
         with patch.object(self.fixture.store.client, 'save_primary', side_effect=slow):
-            worker = threading.Thread(target=tasks.control, args=(self.client.pid, tid, 'cancel'))
+            worker = threading.Thread(target=tasks.control, args=('', tid, 'cancel'), kwargs={'admin':True})
             worker.start()
             try:
                 self.assertTrue(entered.wait(3))

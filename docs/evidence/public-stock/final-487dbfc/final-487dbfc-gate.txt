@@ -1,0 +1,172 @@
+Evolution release gates in C:\Users\ronfu\.codex\worktrees\release-combination-recheck\novel xunlian
+[gate] offline policy and release metadata
+[gate] tracked source sensitive-information scan
+[gate] deterministic calibration CLI
+[gate][retry-alert] full: recovered retry verified
+[gate][retry-alert] tail: recovered retry verified
+[gate][retry-alert] rolling_summary: recovered retry verified
+[gate][retry-alert] hierarchical: recovered retry verified
+[gate][retry-alert] character_memory: recovered retry verified
+[gate][retry-alert] event_memory: recovered retry verified
+[gate][retry-alert] retrieval: recovered retry verified
+[gate] plot logic leaderboard regression
+..
+----------------------------------------------------------------------
+Ran 2 tests in 1.844s
+
+OK
+[gate] long context regression
+.long_context.call error=300966fb71ae
+.
+----------------------------------------------------------------------
+Ran 2 tests in 4.343s
+
+OK
+[gate] long context score dashboard and redaction
+..
+----------------------------------------------------------------------
+Ran 2 tests in 1.905s
+
+OK
+[gate] deterministic long context calibration
+long_context.call error=15a033971d48
+long_context.call error=cc6633813b75
+long_context.call error=70816bd7d502
+long_context.call error=b8efae44b334
+long_context.call error=51a719993b53
+long_context.call error=b2c326aff8f4
+long_context.call error=77f3111a020f
+long_context.call error=d6c182ede577
+long_context.call error=a19ceff72ab4
+long_context.call error=87184a6b307e
+long_context.call error=d249ce33a5d5
+long_context.call error=421b3c288cea
+long_context.call error=92f0eab08373
+long_context.call error=a53d2a56d82d
+....
+----------------------------------------------------------------------
+Ran 4 tests in 12.026s
+
+OK
+[gate] offline evolution cost and rollback rehearsal
+..
+----------------------------------------------------------------------
+Ran 2 tests in 1.915s
+
+OK
+[gate] model evolution admin API contract
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+http.response elapsed_ms=0
+.http.response elapsed_ms=0
+.http.response elapsed_ms=0
+.
+----------------------------------------------------------------------
+Ran 3 tests in 5.733s
+
+OK
+[gate] continuous worker recovery and model budgets
+evolution.worker error=b139307b630e
+..evolution.worker error=afa0f2a82e2e
+.evolution.worker error=6017e7a3ecc1
+.evolution.worker error=5dc4fd5559e8
+.evolution.worker error=9ba0a5f31a33
+evolution.worker error=685509df3779
+evolution.worker error=54bd28c7dfd8
+...evolution.worker error=310a3aee23e4
+continuous synthetic HTTP: clients=3 requests=24 p95=31.00ms max=47.00ms
+...
+----------------------------------------------------------------------
+Ran 11 tests in 18.586s
+
+OK
+[gate] frozen human feedback split consumer contract
+...
+----------------------------------------------------------------------
+Ran 3 tests in 3.300s
+
+OK
+[gate] holdout contamination and rollback revocation P0 regressions
+PROBE cross-channel-holdout {"training_records": 0, "proposal_sent": false, "holdout_in_proposal": false}
+...evolution.worker error=6578d311aea6
+.evolution.worker error=840cc9e84f20
+PROBE rollback-queued {"new_model_calls": 0, "run_status": "failed"}
+.http.response elapsed_ms=31
+PROBE rollback-reactivation {"http": 403, "release_status": "rolled_back", "generation_items": 0}
+.evolution.worker error=97bcfd495bb6
+.
+----------------------------------------------------------------------
+Ran 7 tests in 10.166s
+
+OK
+[gate] production candidate publish and rollback
+..
+----------------------------------------------------------------------
+Ran 2 tests in 2.211s
+
+OK
+[gate] primary administrator HTTP permission boundary
+http.response elapsed_ms=63
+.http.response elapsed_ms=31
+http.response elapsed_ms=30
+http.response elapsed_ms=47
+http.response elapsed_ms=31
+http.response elapsed_ms=31
+http.response elapsed_ms=31
+http.response elapsed_ms=31
+http.response elapsed_ms=31
+http.response elapsed_ms=30
+.http.response elapsed_ms=313
+http.response elapsed_ms=296
+http.response elapsed_ms=296
+.http.response elapsed_ms=15
+http.response elapsed_ms=296
+http.response elapsed_ms=297
+.http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+.http.response elapsed_ms=16
+.http.response elapsed_ms=77
+http.response elapsed_ms=61
+http.response elapsed_ms=78
+http.response elapsed_ms=77
+http.response elapsed_ms=78
+http.response elapsed_ms=93
+http.response elapsed_ms=46
+http.response elapsed_ms=63
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=63
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+.http.response elapsed_ms=61
+http.response elapsed_ms=47
+http.response elapsed_ms=0
+http.response elapsed_ms=46
+.http.response elapsed_ms=31
+http.response elapsed_ms=61
+http.response elapsed_ms=46
+..
+----------------------------------------------------------------------
+Ran 10 tests in 38.074s
+
+OK
+[gate] all model-evolution release gates passed

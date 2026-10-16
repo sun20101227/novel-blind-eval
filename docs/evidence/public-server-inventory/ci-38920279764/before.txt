@@ -1,0 +1,63 @@
+test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send (test_arena_remote_guard.RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send) ... Exception in thread Thread-3 (control):
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\Lib\threading.py", line 1075, in _bootstrap_inner
+    self.run()
+  File "C:\Users\ronfu\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\Lib\threading.py", line 1012, in run
+    self._target(*self._args, **self._kwargs)
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\novel_blind_eval\human_ai_tasks.py", line 217, in control
+    blind.require(admin or not stock.contains(c, task_id), '公共库存任务由管理员维护，读者只记录自己的评测历史', 403)
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\novel_blind_eval\blind_protocol.py", line 54, in require
+    raise auth.AuthError(message, status)
+novel_blind_eval.auth.AuthError: 公共库存任务由管理员维护，读者只记录自己的评测历史
+human_ai.prepare error=2099c32a078e
+FAIL
+test_primary_configuration_no_browser_preparation_claim_and_bounded_refill (test_arena_user_journeys.InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill) ... http.response elapsed_ms=0
+http.response elapsed_ms=77
+http.response elapsed_ms=14
+FAIL
+test_multiple_plans_atomically_share_global_target_and_source_reservation (test_public_server_inventory.PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation) ... human_ai.prepare error=70cc4be39a89
+ok
+test_holdout_private_ai_nontext_and_corrupt_files_are_excluded (test_shared_download_pool.SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded) ... http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=61
+human_ai.prepare error=5c8a2360fff5
+http.response elapsed_ms=63
+FAIL
+
+======================================================================
+FAIL: test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send (test_arena_remote_guard.RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\tests\test_arena_remote_guard.py", line 60, in test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send
+    self.assertEqual(tasks.get(c, self.client.pid, tid)['status'], 'cancelled')
+AssertionError: 'running' != 'cancelled'
+- running
++ cancelled
+
+
+======================================================================
+FAIL: test_primary_configuration_no_browser_preparation_claim_and_bounded_refill (test_arena_user_journeys.InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\tests\test_arena_user_journeys.py", line 113, in test_primary_configuration_no_browser_preparation_claim_and_bounded_refill
+    first = self.wait_ready()
+            ^^^^^^^^^^^^^^^^^
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\tests\test_arena_user_journeys.py", line 91, in wait_ready
+    self.fail('server scheduler did not prepare the inventory')
+AssertionError: server scheduler did not prepare the inventory
+
+======================================================================
+FAIL: test_holdout_private_ai_nontext_and_corrupt_files_are_excluded (test_shared_download_pool.SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\public-stock-ci-fixes\novel xunlian\tests\test_shared_download_pool.py", line 200, in test_holdout_private_ai_nontext_and_corrupt_files_are_excluded
+    self.assertEqual(self.fx.alice.call('POST', '/api/human-ai/tasks/' + task + '/cancel', {}, self.fx.access)[0], 200)
+AssertionError: 403 != 200
+
+----------------------------------------------------------------------
+Ran 4 tests in 20.985s
+
+FAILED (failures=3)

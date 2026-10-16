@@ -1,0 +1,19 @@
+{
+  "candidate": "487dbfc2a1cd447b3ffee7c0bfb17b821395a661",
+  "application_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f",
+  "raw_logs_sha256": {
+    "before.txt": "cd286f0bec919ddf7afe0bfe429d6bdb98470d2dcb45e6d0bf5c6a4abd8fa9c5",
+    "after-four.txt": "e133b11b0bab40a4105829de916d595adda9e7a00885c2f534b047932c3f6589",
+    "final-seventeen.txt": "d28bb090f0d27a5ec4876eaf9160e5ccf2dea45e37178110e12926d466877dc8"
+  },
+  "tests_sha256": {
+    "test_arena_remote_guard.py": "aab5e45203dccc89901c9326b18c0109f61c97e042d6847efa7bcf9ed172041c",
+    "test_arena_user_journeys.py": "f379e5b88bd9e354c7053fa3182af97941b0ebab2eca51bf2ed85be62c3561f6",
+    "test_public_server_inventory.py": "ae87d096c13ea07253fbf1f7f9925d03d08719c6d7dc05d1e36a715c33cbc869",
+    "test_shared_download_pool.py": "cec9ec942b407d6273d45ef48d296f728ff015a1e0f302318e075bb9b96977d5"
+  },
+  "before": "4 tests: 3 failures, 1 pass; 20.985s. Original CI concurrent failure remains valid.",
+  "after_four": "4/4, 15.344s; before the extra due-again concurrent assertion",
+  "final": "17/17, 52.498s; includes due-again immutable task rows and zero sends",
+  "scope": "tests only; local HTTP, synthetic models/Drive. No production/full-suite claim."
+}

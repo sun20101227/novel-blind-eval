@@ -1,0 +1,51 @@
+test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send (test_arena_remote_guard.RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send) ... human_ai.prepare error=026ba138addb
+ok
+test_revoked_remote_source_while_waiting_slot_blocks_send_and_keeps_ledger (test_arena_remote_guard.RemoteGuardTest.test_revoked_remote_source_while_waiting_slot_blocks_send_and_keeps_ledger) ... human_ai.prepare error=1272629d7150
+ok
+test_primary_configuration_no_browser_preparation_claim_and_bounded_refill (test_arena_user_journeys.InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill) ... http.response elapsed_ms=0
+http.response elapsed_ms=63
+http.response elapsed_ms=15
+http.response elapsed_ms=14
+ok
+test_configured_window_edges_and_same_profile (test_public_server_inventory.PublicInventoryTest.test_configured_window_edges_and_same_profile) ... ok
+test_failed_supply_backoff_daily_attempt_bound_and_unknown_not_replayed (test_public_server_inventory.PublicInventoryTest.test_failed_supply_backoff_daily_attempt_bound_and_unknown_not_replayed) ... human_ai.prepare error=cf013233cdc7
+ok
+test_legacy_eleven_owners_migrate_unchanged_and_fill_healthy_gap (test_public_server_inventory.PublicInventoryTest.test_legacy_eleven_owners_migrate_unchanged_and_fill_healthy_gap) ... ok
+test_migration_never_adopts_plot_experiments_or_private_protocol_drafts (test_public_server_inventory.PublicInventoryTest.test_migration_never_adopts_plot_experiments_or_private_protocol_drafts) ... ok
+test_multiple_plans_atomically_share_global_target_and_source_reservation (test_public_server_inventory.PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation) ... human_ai.prepare error=0f157b16bbb9
+ok
+test_parallel_first_claim_has_one_pair_and_two_private_tickets (test_public_server_inventory.PublicInventoryTest.test_parallel_first_claim_has_one_pair_and_two_private_tickets) ... ok
+test_pausing_plan_preserves_ready_stock_and_provenance (test_public_server_inventory.PublicInventoryTest.test_pausing_plan_preserves_ready_stock_and_provenance) ... ok
+test_source_wait_is_stable_and_status_get_does_not_read_models_or_remote_books (test_public_server_inventory.PublicInventoryTest.test_source_wait_is_stable_and_status_get_does_not_read_models_or_remote_books) ... human_ai.prepare error=e205bc8f27f1
+ok
+test_two_readers_share_saved_pair_votes_and_no_model_configuration_needed (test_public_server_inventory.PublicInventoryTest.test_two_readers_share_saved_pair_votes_and_no_model_configuration_needed) ... http.response elapsed_ms=0
+http.response elapsed_ms=16
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+ok
+test_window_rechecked_after_model_slot_and_confirmed_final_response_saved (test_public_server_inventory.PublicInventoryTest.test_window_rechecked_after_model_slot_and_confirmed_final_response_saved) ... human_ai.prepare error=0799bc8c6ee0
+ok
+test_admin_user_and_system_originals_share_the_pool_and_keep_permissions (test_shared_download_pool.SharedPool.test_admin_user_and_system_originals_share_the_pool_and_keep_permissions) ... http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_drive_query_never_filters_public_provenance (test_shared_download_pool.SharedPool.test_drive_query_never_filters_public_provenance) ... ok
+test_holdout_private_ai_nontext_and_corrupt_files_are_excluded (test_shared_download_pool.SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded) ... http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=63
+http.response elapsed_ms=77
+http.response elapsed_ms=63
+human_ai.prepare error=4e3e41f71813
+http.response elapsed_ms=77
+http.response elapsed_ms=61
+http.response elapsed_ms=47
+http.response elapsed_ms=46
+http.response elapsed_ms=61
+http.response elapsed_ms=63
+ok
+test_real_http_discover_download_drive_and_blind_battle (test_shared_download_pool.SharedPool.test_real_http_discover_download_drive_and_blind_battle) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 52.498s
+
+OK

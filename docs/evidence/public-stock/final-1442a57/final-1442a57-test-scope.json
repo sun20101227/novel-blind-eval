@@ -1,0 +1,49 @@
+{
+  "base": "487dbfc",
+  "candidate": "1442a57",
+  "method_sets_unchanged": true,
+  "checks": [
+    {
+      "file": "tests/test_arena_remote_guard.py",
+      "changed_methods": [
+        "RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send"
+      ],
+      "unchanged_methods": 1,
+      "new_sha256": "aab5e45203dccc89901c9326b18c0109f61c97e042d6847efa7bcf9ed172041c"
+    },
+    {
+      "file": "tests/test_arena_user_journeys.py",
+      "changed_methods": [
+        "InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill",
+        "InventoryJourney.wait_ready"
+      ],
+      "unchanged_methods": 3,
+      "new_sha256": "f379e5b88bd9e354c7053fa3182af97941b0ebab2eca51bf2ed85be62c3561f6"
+    },
+    {
+      "file": "tests/test_public_server_inventory.py",
+      "changed_methods": [
+        "PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation"
+      ],
+      "unchanged_methods": 15,
+      "new_sha256": "ae87d096c13ea07253fbf1f7f9925d03d08719c6d7dc05d1e36a715c33cbc869"
+    },
+    {
+      "file": "tests/test_shared_download_pool.py",
+      "changed_methods": [
+        "SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded"
+      ],
+      "unchanged_methods": 6,
+      "new_sha256": "cec9ec942b407d6273d45ef48d296f728ff015a1e0f302318e075bb9b96977d5"
+    },
+    {
+      "file": "tests/test_writing_continuation_transport.py",
+      "changed_methods": [
+        "ContinuationTransport.test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap"
+      ],
+      "unchanged_methods": 24,
+      "new_sha256": "db285a342d027366ed69e7e305fd389a0cedb477c5ca8f06e39c2aa2e53edec3"
+    }
+  ],
+  "unchanged_methods": 49
+}

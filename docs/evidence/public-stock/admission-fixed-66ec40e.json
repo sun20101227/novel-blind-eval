@@ -1,0 +1,29 @@
+{
+  "candidate": "66ec40e824943fa369dddeb9b295350d856a2450",
+  "application": {
+    "files": 81,
+    "git_tree": "0b3f511d16440a28242cac649ce7b9c00493a176"
+  },
+  "application_after": {
+    "files": 81,
+    "git_tree": "0b3f511d16440a28242cac649ce7b9c00493a176"
+  },
+  "tool_sha256": "7cdcef7ea726d06651cb7a027e5fe5ceea991ea3d7ac2054c029c412db493cd6",
+  "inherited_sends_sha256": "a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a",
+  "tests": 2,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.PublicHTTP.test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap",
+      "result": "pass"
+    }
+  ],
+  "observations": [],
+  "scope": "Fixed archive, isolated SQLite, synthetic credentials/model replies; sends suite uses real loopback model HTTP; contract suite uses synthetic llm.chat for setup/refill"
+}
