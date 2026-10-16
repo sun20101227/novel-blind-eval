@@ -173,6 +173,8 @@
 | codex/public-stock-acceptance | 固定最终487dbfc含writing的独立验收与CI38920279764原始失败/包证据；新增确定性tick后续补齐及不超目标检查；索引修复5dd9692仅两行，见PUBLIC_STOCK_ACCEPTANCE.md及final-487dbfc/FAILURE_ANALYSIS.md | Linux Python936项930过6失败（469.765秒），Node180/180、精确825文件包与无凭据启动成功，整体不放行。独立22/22、writing17/17、书库5/5、长篇1/1、演进48项门禁通过；tick1/1、索引覆盖2/2。后端/writing已接修复，等待固定SHA；不改业务/原测试/版本/标签/Release/main，不混新优化 | Codex 独立验收 |
 | codex/public-stock-acceptance | 最终固定候选1442a57（ca2b8cc+5dd9692+4c4a517三项测试/索引修复，业务tree保持a0b4e1b）独立验收完成，原487dbfc六失败保留42ccb63；完整证据见PUBLIC_STOCK_ACCEPTANCE.md及evidence/public-stock/final-1442a57 | Linux CI38924246130成功：Python936/936（504.701秒）、Node180/180、830文件精确包及无凭据启动通过；独立22/22、相关36/36、确定性tick1/1、演进48门禁全过。包SHA256 d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872；模型/Drive合成，无生产/版本/标签/Release/main操作，不混新优化，交总控发版 | Codex 独立验收 |
 
+| codex/fragment-quota-acceptance | 固定后端1cd93fd+前端5255587组成6b37105（树e743b2a），仅协调记录冲突保留双方；独立原样归档、父版本真实旧库迁移、真实模型HTTP多轮入库/跨账号领取/故障恢复；见FRAGMENT_QUOTA_FIXED_REVIEW.md。证实三处阻塞：低目标计划饿死合法模型配额、最后配额停用后超额任务仍发送、同日提高预算不自动恢复 | 固定组合独立24项21通过3失败、无错误/跳过（88.5秒）；前端专项27/27、原样JS+HTTP通过，文档2/2。旧库93表逐行保全，unknown不重发；首轮3夹具问题及全部失败证据保留。不是组合放行/生产长跑或独立浏览器通过，长篇待固定修复；仅测试/报告/证据，未改业务/版本/标签/Release/main | Codex 独立验收 |
+
 ## 已合并功能记录
 
 | 分支 | 功能提交 / 主线合并 | 内容 | 总控验证 |

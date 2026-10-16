@@ -1,0 +1,19 @@
+{
+  "combination": "6b37105c99c088aeb45e7164800e957ad5a4e56e",
+  "tree": "e743b2a583fb92352d640aa964d0b0ce5f808c9e",
+  "backend": "1cd93fd334a03ce8a9b4de572b87398032ffe1d5",
+  "frontend": "5255587b094dc4e5bc6195c6b73185c353cedeac",
+  "backend_directory_matches_fixed": true,
+  "static_directory_matches_fixed": true,
+  "conflict_resolution": "Only removed coordination conflict markers, keeping both rows",
+  "ui_archive_unchanged": true,
+  "ui_archive_files": 888,
+  "node": {
+    "tests": 27,
+    "passed": 27,
+    "failed": 0
+  },
+  "frontend_http": "passed original fixture/script",
+  "independent_browser": "not performed",
+  "release_gate": "blocked by three backend regressions"
+}

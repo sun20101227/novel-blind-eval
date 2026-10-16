@@ -1,0 +1,85 @@
+test_actual_drive_chapter_parser_provides_distinct_reserved_cells (__main__.suite.<locals>.Acceptance.test_actual_drive_chapter_parser_provides_distinct_reserved_cells) ... ok
+test_different_plan_caps_use_global_max_and_fill_late_group (__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group) ... FAIL
+test_disabling_last_quota_still_blocks_over_target_unclassified_task (__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task) ... FAIL
+test_drive_preflight_has_zero_upload_download_and_offline_is_not_success (__main__.suite.<locals>.Acceptance.test_drive_preflight_has_zero_upload_download_and_offline_is_not_success) ... http.response elapsed_ms=0
+ok
+test_emergency_disable_during_sent_final_preserves_result (__main__.suite.<locals>.Acceptance.test_emergency_disable_during_sent_final_preserves_result) ... ok
+test_explicit_model_failure_and_manual_retry_preserve_case_and_counts (__main__.suite.<locals>.Acceptance.test_explicit_model_failure_and_manual_retry_preserve_case_and_counts) ... human_ai.prepare error=290b23179a8f
+ok
+test_fragments_actual_selection_concurrent_alias_and_coordinates (__main__.suite.<locals>.Acceptance.test_fragments_actual_selection_concurrent_alias_and_coordinates) ... ok
+test_holdout_other_chapter_and_send_time_revocation (__main__.suite.<locals>.Acceptance.test_holdout_other_chapter_and_send_time_revocation) ... human_ai.prepare error=3b3f81ac46b5
+ok
+test_http_global_max_normalization_and_validation_boundaries (__main__.suite.<locals>.Acceptance.test_http_global_max_normalization_and_validation_boundaries) ... http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=16
+http.response elapsed_ms=0
+ok
+test_missing_group_and_plan_budget_do_not_starve_healthy_group (__main__.suite.<locals>.Acceptance.test_missing_group_and_plan_budget_do_not_starve_healthy_group) ... human_ai.prepare error=c181b7a00453
+human_ai.prepare error=71391aa1e9c0
+ok
+test_model_identity_full_snapshot_and_secret_rotation (__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation) ... ok
+test_overlap_containment_adjacency_version_and_transaction_rollback (__main__.suite.<locals>.Acceptance.test_overlap_containment_adjacency_version_and_transaction_rollback) ... ok
+test_preflight_all_tables_read_only_and_unknown_values (__main__.suite.<locals>.Acceptance.test_preflight_all_tables_read_only_and_unknown_values) ... ok
+test_preflight_http_permissions_use_real_admin_key_and_sessions (__main__.suite.<locals>.Acceptance.test_preflight_http_permissions_use_real_admin_key_and_sessions) ... http.response elapsed_ms=15
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=15
+http.response elapsed_ms=0
+http.response elapsed_ms=14
+http.response elapsed_ms=16
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_preflight_window_budget_and_unavailable_model_are_saveable (__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable) ... ok
+test_quota_shrink_while_actually_waiting_slot_blocks_new_send (__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send) ... human_ai.prepare error=7dca523d5e4f
+ok
+test_raising_budget_same_day_automatically_resumes_confirmed_step (__main__.suite.<locals>.Acceptance.test_raising_budget_same_day_automatically_resumes_confirmed_step) ... human_ai.prepare error=de975d006b9f
+FAIL
+test_real_legacy_database_migration_rows_and_unknown_not_replayed (__main__.suite.<locals>.Acceptance.test_real_legacy_database_migration_rows_and_unknown_not_replayed) ... ok
+test_repeated_readers_claim_same_inventory_without_extra_generation (__main__.suite.<locals>.Acceptance.test_repeated_readers_claim_same_inventory_without_extra_generation) ... ok
+test_site_single_call_budget_is_atomic_across_real_workers (__main__.suite.<locals>.Acceptance.test_site_single_call_budget_is_atomic_across_real_workers) ... human_ai.prepare error=b12caca0b348
+human_ai.prepare error=7ef377a0efaf
+ok
+test_slow_final_unknown_and_budget_resume_preserve_checkpoints (__main__.suite.<locals>.Acceptance.test_slow_final_unknown_and_budget_resume_preserve_checkpoints) ... human_ai.prepare error=3fd39e8d107a
+human_ai.prepare error=41a710a912fd
+ok
+test_two_models_real_http_complete_fairly_and_stop_at_total (__main__.suite.<locals>.Acceptance.test_two_models_real_http_complete_fairly_and_stop_at_total) ... ok
+test_two_preflights_then_atomic_http_enable_and_stale_revision (__main__.suite.<locals>.Acceptance.test_two_preflights_then_atomic_http_enable_and_stale_revision) ... http.response elapsed_ms=15
+http.response elapsed_ms=0
+ok
+test_window_pause_then_next_window_reuses_extraction (__main__.suite.<locals>.Acceptance.test_window_pause_then_next_window_reuses_extraction) ... human_ai.prepare error=fef0a27bf761
+ok
+
+======================================================================
+FAIL: test_different_plan_caps_use_global_max_and_fill_late_group (__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\d2bc\novel xunlian\tools\review_fragment_quota_candidate.py", line 508, in test_different_plan_caps_use_global_max_and_fill_late_group
+    self.assertEqual(view['summary']['prepared'],4,'lower-cap plan must fill its group under the shared max target')
+AssertionError: 2 != 4 : lower-cap plan must fill its group under the shared max target
+
+======================================================================
+FAIL: test_disabling_last_quota_still_blocks_over_target_unclassified_task (__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\d2bc\novel xunlian\tools\review_fragment_quota_candidate.py", line 527, in test_disabling_last_quota_still_blocks_over_target_unclassified_task
+    self.assertEqual(len(self.seen),before,'removing the last quota must not disable the reduced total-cap guard')
+AssertionError: 4 != 2 : removing the last quota must not disable the reduced total-cap guard
+
+======================================================================
+FAIL: test_raising_budget_same_day_automatically_resumes_confirmed_step (__main__.suite.<locals>.Acceptance.test_raising_budget_same_day_automatically_resumes_confirmed_step)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\d2bc\novel xunlian\tools\review_fragment_quota_candidate.py", line 614, in test_raising_budget_same_day_automatically_resumes_confirmed_step
+    self.assertEqual(self.rows('human_ai_tasks')[0]['status'],'ready',
+AssertionError: 'budget_wait' != 'ready'
+- budget_wait
++ ready
+ : same-day budget increase must resume automatically without manual task retry
+
+----------------------------------------------------------------------
+Ran 24 tests in 88.129s
+
+FAILED (failures=3)

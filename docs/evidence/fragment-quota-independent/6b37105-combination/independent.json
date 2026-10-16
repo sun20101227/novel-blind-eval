@@ -1,0 +1,195 @@
+{
+  "tests": 24,
+  "ids": [
+    "__main__.suite.<locals>.Acceptance.test_actual_drive_chapter_parser_provides_distinct_reserved_cells",
+    "__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group",
+    "__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task",
+    "__main__.suite.<locals>.Acceptance.test_drive_preflight_has_zero_upload_download_and_offline_is_not_success",
+    "__main__.suite.<locals>.Acceptance.test_emergency_disable_during_sent_final_preserves_result",
+    "__main__.suite.<locals>.Acceptance.test_explicit_model_failure_and_manual_retry_preserve_case_and_counts",
+    "__main__.suite.<locals>.Acceptance.test_fragments_actual_selection_concurrent_alias_and_coordinates",
+    "__main__.suite.<locals>.Acceptance.test_holdout_other_chapter_and_send_time_revocation",
+    "__main__.suite.<locals>.Acceptance.test_http_global_max_normalization_and_validation_boundaries",
+    "__main__.suite.<locals>.Acceptance.test_missing_group_and_plan_budget_do_not_starve_healthy_group",
+    "__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation",
+    "__main__.suite.<locals>.Acceptance.test_overlap_containment_adjacency_version_and_transaction_rollback",
+    "__main__.suite.<locals>.Acceptance.test_preflight_all_tables_read_only_and_unknown_values",
+    "__main__.suite.<locals>.Acceptance.test_preflight_http_permissions_use_real_admin_key_and_sessions",
+    "__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable",
+    "__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send",
+    "__main__.suite.<locals>.Acceptance.test_raising_budget_same_day_automatically_resumes_confirmed_step",
+    "__main__.suite.<locals>.Acceptance.test_real_legacy_database_migration_rows_and_unknown_not_replayed",
+    "__main__.suite.<locals>.Acceptance.test_repeated_readers_claim_same_inventory_without_extra_generation",
+    "__main__.suite.<locals>.Acceptance.test_site_single_call_budget_is_atomic_across_real_workers",
+    "__main__.suite.<locals>.Acceptance.test_slow_final_unknown_and_budget_resume_preserve_checkpoints",
+    "__main__.suite.<locals>.Acceptance.test_two_models_real_http_complete_fairly_and_stop_at_total",
+    "__main__.suite.<locals>.Acceptance.test_two_preflights_then_atomic_http_enable_and_stale_revision",
+    "__main__.suite.<locals>.Acceptance.test_window_pause_then_next_window_reuses_extraction"
+  ],
+  "passed": false,
+  "failures": [
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 508, in test_different_plan_caps_use_global_max_and_fill_late_group\n    self.assertEqual(view['summary']['prepared'],4,'lower-cap plan must fill its group under the shared max target')\nAssertionError: 2 != 4 : lower-cap plan must fill its group under the shared max target\n"
+    },
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 527, in test_disabling_last_quota_still_blocks_over_target_unclassified_task\n    self.assertEqual(len(self.seen),before,'removing the last quota must not disable the reduced total-cap guard')\nAssertionError: 4 != 2 : removing the last quota must not disable the reduced total-cap guard\n"
+    },
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_raising_budget_same_day_automatically_resumes_confirmed_step",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 614, in test_raising_budget_same_day_automatically_resumes_confirmed_step\n    self.assertEqual(self.rows('human_ai_tasks')[0]['status'],'ready',\nAssertionError: 'budget_wait' != 'ready'\n- budget_wait\n+ ready\n : same-day budget increase must resume automatically without manual task retry\n"
+    }
+  ],
+  "errors": [],
+  "observations": {
+    "test_different_plan_caps_use_global_max_and_fill_late_group": {
+      "summary": {
+        "target": 4,
+        "prepared": 2,
+        "reserved": 0,
+        "deficit": 2,
+        "quota_mode": true,
+        "over_target": 0,
+        "quota_conflict": false
+      },
+      "groups": [
+        {
+          "group_key": "c4b2b2c91d6518e6b66601ad0fe194fa724bfb773b1eec58d400d86b06d03aea",
+          "model_key": "4ca41e15a5192a4a336667f60b002d6e49f875e180d74c1e65c8b895df6f8abc",
+          "model": "B",
+          "plan_ids": [
+            "171f4ce28a4c4f37b0014c04c3fdfd5d"
+          ],
+          "genre": "y",
+          "target": 2,
+          "prepared": 0,
+          "reserved": 0,
+          "deficit": 2
+        },
+        {
+          "group_key": "6071980e744d0681f8cc1e6f3a375ca2dde855186e5a5ff6a65fb1f066e913a4",
+          "model_key": "6764d7de525d7bd6290a1b8fb2b20ebf75ea44e3726ffaecc1044eecf22062c1",
+          "model": "A",
+          "plan_ids": [
+            "5ed0a408bd984331ac6e3727166921e8"
+          ],
+          "genre": "x",
+          "target": 2,
+          "prepared": 2,
+          "reserved": 0,
+          "deficit": 0
+        }
+      ],
+      "models": [
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    "test_disabling_last_quota_still_blocks_over_target_unclassified_task": {
+      "wire_before": 2,
+      "wire_after": 4,
+      "summary": {
+        "target": 1,
+        "prepared": 2,
+        "reserved": 0,
+        "deficit": 0,
+        "quota_mode": false,
+        "over_target": 1,
+        "quota_conflict": false
+      },
+      "states": [
+        "ready",
+        "ready"
+      ]
+    },
+    "test_fragments_actual_selection_concurrent_alias_and_coordinates": {
+      "cases": 4,
+      "wire_requests": 0
+    },
+    "test_holdout_other_chapter_and_send_time_revocation": {
+      "wire_requests": 1,
+      "state": "failed"
+    },
+    "test_missing_group_and_plan_budget_do_not_starve_healthy_group": {
+      "states": [
+        "ready",
+        "failed",
+        "budget_wait"
+      ],
+      "models": [
+        "B",
+        "B",
+        "A"
+      ]
+    },
+    "test_raising_budget_same_day_automatically_resumes_confirmed_step": {
+      "wire_requests": 1,
+      "task": "budget_wait",
+      "call_statuses": [
+        "succeeded"
+      ]
+    },
+    "test_real_legacy_database_migration_rows_and_unknown_not_replayed": {
+      "old_tables": 93,
+      "legacy_book_lock": 2,
+      "unknown_id_preserved": true,
+      "wire_requests": 0
+    },
+    "test_repeated_readers_claim_same_inventory_without_extra_generation": {
+      "prepared": 3,
+      "reader_issues": 6,
+      "wire_requests": 6
+    },
+    "test_site_single_call_budget_is_atomic_across_real_workers": {
+      "wire_requests": 1,
+      "states": [
+        "budget_wait",
+        "budget_wait"
+      ]
+    },
+    "test_slow_final_unknown_and_budget_resume_preserve_checkpoints": {
+      "wire_requests": 3,
+      "status_http_seconds": 0.016,
+      "states": [
+        "ready",
+        "uncertain"
+      ]
+    },
+    "test_two_models_real_http_complete_fairly_and_stop_at_total": {
+      "models": [
+        "A",
+        "A",
+        "B",
+        "B",
+        "A",
+        "A",
+        "B",
+        "B"
+      ],
+      "summary": {
+        "target": 4,
+        "prepared": 4,
+        "reserved": 0,
+        "deficit": 0,
+        "quota_mode": true,
+        "over_target": 0,
+        "quota_conflict": false
+      }
+    },
+    "test_two_preflights_then_atomic_http_enable_and_stale_revision": {
+      "statuses": [
+        409,
+        200
+      ],
+      "wire_requests": 0
+    },
+    "test_window_pause_then_next_window_reuses_extraction": {
+      "clock_only_simulation": true,
+      "wire_requests": 2
+    }
+  },
+  "seconds": 88.5
+}

@@ -1,0 +1,102 @@
+{
+  "tests": 16,
+  "ids": [
+    "__main__.suite.<locals>.Acceptance.test_actual_drive_chapter_parser_provides_distinct_reserved_cells",
+    "__main__.suite.<locals>.Acceptance.test_emergency_disable_during_sent_final_preserves_result",
+    "__main__.suite.<locals>.Acceptance.test_fragments_actual_selection_concurrent_alias_and_coordinates",
+    "__main__.suite.<locals>.Acceptance.test_holdout_other_chapter_and_send_time_revocation",
+    "__main__.suite.<locals>.Acceptance.test_http_global_max_normalization_and_validation_boundaries",
+    "__main__.suite.<locals>.Acceptance.test_missing_group_and_plan_budget_do_not_starve_healthy_group",
+    "__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation",
+    "__main__.suite.<locals>.Acceptance.test_overlap_containment_adjacency_version_and_transaction_rollback",
+    "__main__.suite.<locals>.Acceptance.test_preflight_all_tables_read_only_and_unknown_values",
+    "__main__.suite.<locals>.Acceptance.test_preflight_http_permissions_use_real_admin_key_and_sessions",
+    "__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable",
+    "__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send",
+    "__main__.suite.<locals>.Acceptance.test_real_legacy_database_migration_rows_and_unknown_not_replayed",
+    "__main__.suite.<locals>.Acceptance.test_site_single_call_budget_is_atomic_across_real_workers",
+    "__main__.suite.<locals>.Acceptance.test_two_models_real_http_complete_fairly_and_stop_at_total",
+    "__main__.suite.<locals>.Acceptance.test_two_preflights_then_atomic_http_enable_and_stale_revision"
+  ],
+  "passed": false,
+  "failures": [
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 479, in test_preflight_window_budget_and_unavailable_model_are_saveable\n    self.assertEqual(code,200,out)\nAssertionError: 401 != 200 : {'error': '需要管理员账号'}\n"
+    },
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 423, in test_quota_shrink_while_actually_waiting_slot_blocks_new_send\n    self.assertTrue(waiting,'must observe an actual queued model slot')\nAssertionError: False is not true : must observe an actual queued model slot\n"
+    }
+  ],
+  "errors": [
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 292, in test_model_identity_full_snapshot_and_secret_rotation\n    self.assertEqual(quotas.model_key(self.snap()), key)\n                                      ^^^^^^^^^^^\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 174, in snap\n    return models.select_snapshot(c, self.profiles[model])\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"C:\\Users\\ronfu\\AppData\\Local\\Temp\\fragment-quota-independent-l6hidifw\\candidate\\novel_blind_eval\\models.py\", line 347, in select_snapshot\n    validate_snapshot(c, snap)\n  File \"C:\\Users\\ronfu\\AppData\\Local\\Temp\\fragment-quota-independent-l6hidifw\\candidate\\novel_blind_eval\\models.py\", line 358, in validate_snapshot\n    require(g[\"revision\"] == g[\"catalog_revision\"], \"分组凭据已更换，请等待重新获取目录\")\n  File \"C:\\Users\\ronfu\\AppData\\Local\\Temp\\fragment-quota-independent-l6hidifw\\candidate\\novel_blind_eval\\models.py\", line 104, in require\n    raise ValueError(message)\nValueError: 分组凭据已更换，请等待重新获取目录\n"
+    }
+  ],
+  "observations": {
+    "test_fragments_actual_selection_concurrent_alias_and_coordinates": {
+      "cases": 4,
+      "wire_requests": 0
+    },
+    "test_holdout_other_chapter_and_send_time_revocation": {
+      "wire_requests": 1,
+      "state": "failed"
+    },
+    "test_missing_group_and_plan_budget_do_not_starve_healthy_group": {
+      "states": [
+        "ready",
+        "failed",
+        "budget_wait"
+      ],
+      "models": [
+        "B",
+        "B",
+        "A"
+      ]
+    },
+    "test_real_legacy_database_migration_rows_and_unknown_not_replayed": {
+      "old_tables": 93,
+      "legacy_book_lock": 2,
+      "unknown_id_preserved": true,
+      "wire_requests": 0
+    },
+    "test_site_single_call_budget_is_atomic_across_real_workers": {
+      "wire_requests": 1,
+      "states": [
+        "budget_wait",
+        "budget_wait"
+      ]
+    },
+    "test_two_models_real_http_complete_fairly_and_stop_at_total": {
+      "models": [
+        "A",
+        "A",
+        "B",
+        "B",
+        "A",
+        "A",
+        "B",
+        "B"
+      ],
+      "summary": {
+        "target": 4,
+        "prepared": 4,
+        "reserved": 0,
+        "deficit": 0,
+        "quota_mode": true,
+        "over_target": 0,
+        "quota_conflict": false
+      }
+    },
+    "test_two_preflights_then_atomic_http_enable_and_stale_revision": {
+      "statuses": [
+        200,
+        409
+      ],
+      "wire_requests": 0
+    }
+  },
+  "seconds": 48.906
+}

@@ -1,0 +1,31 @@
+test_different_plan_caps_use_global_max_and_fill_late_group (__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group) ... FAIL
+test_disabling_last_quota_still_blocks_over_target_unclassified_task (__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task) ... FAIL
+test_model_identity_full_snapshot_and_secret_rotation (__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation) ... ok
+test_preflight_window_budget_and_unavailable_model_are_saveable (__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable) ... ok
+test_quota_shrink_while_actually_waiting_slot_blocks_new_send (__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send) ... human_ai.prepare error=302000e72846
+ok
+test_repeated_readers_claim_same_inventory_without_extra_generation (__main__.suite.<locals>.Acceptance.test_repeated_readers_claim_same_inventory_without_extra_generation) ... ok
+test_slow_final_unknown_and_budget_resume_preserve_checkpoints (__main__.suite.<locals>.Acceptance.test_slow_final_unknown_and_budget_resume_preserve_checkpoints) ... human_ai.prepare error=2f917f06fceb
+human_ai.prepare error=1eac9cf2cb5f
+ok
+
+======================================================================
+FAIL: test_different_plan_caps_use_global_max_and_fill_late_group (__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\d2bc\novel xunlian\tools\review_fragment_quota_candidate.py", line 508, in test_different_plan_caps_use_global_max_and_fill_late_group
+    self.assertEqual(view['summary']['prepared'],4,'lower-cap plan must fill its group under the shared max target')
+AssertionError: 2 != 4 : lower-cap plan must fill its group under the shared max target
+
+======================================================================
+FAIL: test_disabling_last_quota_still_blocks_over_target_unclassified_task (__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\d2bc\novel xunlian\tools\review_fragment_quota_candidate.py", line 527, in test_disabling_last_quota_still_blocks_over_target_unclassified_task
+    self.assertEqual(len(self.seen),before,'removing the last quota must not disable the reduced total-cap guard')
+AssertionError: 4 != 2 : removing the last quota must not disable the reduced total-cap guard
+
+----------------------------------------------------------------------
+Ran 7 tests in 29.384s
+
+FAILED (failures=2)

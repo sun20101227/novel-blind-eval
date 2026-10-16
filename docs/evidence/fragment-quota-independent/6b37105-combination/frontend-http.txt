@@ -1,0 +1,6 @@
+http.response elapsed_ms=14
+http.response elapsed_ms=14
+http.response elapsed_ms=31
+PASS: new backend read-only warnings, unknown costs, legacy book lock, stale revision and atomic cross-plan quota conflict; emergency disable succeeds.
+PASS: preflight real frontend/HTTP; exact legacy fields, model snapshots, owners, revision and quota/preflight behavior.
+PASS: preflight HTTP roundtrip; no model calls, tasks or paid ledger.

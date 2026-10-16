@@ -1,6 +1,6 @@
 # 片段、模型题材配额与预检：独立验收标准 v1
 
-这是下一阶段的独立验收分支 `codex/fragment-quota-acceptance`。只提交测试、契约快照与证据，不修改业务实现、前端或当前发布组合。**当前结论是标准与旧基线已建立，新功能验收尚未执行。**
+这是下一阶段的独立验收分支 `codex/fragment-quota-acceptance`。只提交测试、契约快照与证据，不修改业务实现、前端或当前发布组合。本文保留首次冻结标准与旧基线；后续固定组合独立结果见 [FRAGMENT_QUOTA_FIXED_REVIEW.md](FRAGMENT_QUOTA_FIXED_REVIEW.md)：24 项中 3 处后端阻塞，尚不能放行。
 
 ## 固定输入与证据
 

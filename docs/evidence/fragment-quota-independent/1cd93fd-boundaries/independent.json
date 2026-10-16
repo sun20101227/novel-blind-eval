@@ -1,0 +1,102 @@
+{
+  "tests": 7,
+  "ids": [
+    "__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group",
+    "__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task",
+    "__main__.suite.<locals>.Acceptance.test_model_identity_full_snapshot_and_secret_rotation",
+    "__main__.suite.<locals>.Acceptance.test_preflight_window_budget_and_unavailable_model_are_saveable",
+    "__main__.suite.<locals>.Acceptance.test_quota_shrink_while_actually_waiting_slot_blocks_new_send",
+    "__main__.suite.<locals>.Acceptance.test_repeated_readers_claim_same_inventory_without_extra_generation",
+    "__main__.suite.<locals>.Acceptance.test_slow_final_unknown_and_budget_resume_preserve_checkpoints"
+  ],
+  "passed": false,
+  "failures": [
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_different_plan_caps_use_global_max_and_fill_late_group",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 508, in test_different_plan_caps_use_global_max_and_fill_late_group\n    self.assertEqual(view['summary']['prepared'],4,'lower-cap plan must fill its group under the shared max target')\nAssertionError: 2 != 4 : lower-cap plan must fill its group under the shared max target\n"
+    },
+    {
+      "test": "__main__.suite.<locals>.Acceptance.test_disabling_last_quota_still_blocks_over_target_unclassified_task",
+      "trace": "Traceback (most recent call last):\n  File \"C:\\Users\\ronfu\\.codex\\worktrees\\d2bc\\novel xunlian\\tools\\review_fragment_quota_candidate.py\", line 527, in test_disabling_last_quota_still_blocks_over_target_unclassified_task\n    self.assertEqual(len(self.seen),before,'removing the last quota must not disable the reduced total-cap guard')\nAssertionError: 4 != 2 : removing the last quota must not disable the reduced total-cap guard\n"
+    }
+  ],
+  "errors": [],
+  "observations": {
+    "test_different_plan_caps_use_global_max_and_fill_late_group": {
+      "summary": {
+        "target": 4,
+        "prepared": 2,
+        "reserved": 0,
+        "deficit": 2,
+        "quota_mode": true,
+        "over_target": 0,
+        "quota_conflict": false
+      },
+      "groups": [
+        {
+          "group_key": "05db9abe9bc607ede168ae63e1f3be9a1418f5c722456235d42082afbf944961",
+          "model_key": "e6438fb7d24e3d001c1d6dac7819d315a1b00749a5dd420d0004767cb48c3f35",
+          "model": "A",
+          "plan_ids": [
+            "30bf7c1b50934467b1f3cbbd384f1662"
+          ],
+          "genre": "x",
+          "target": 2,
+          "prepared": 2,
+          "reserved": 0,
+          "deficit": 0
+        },
+        {
+          "group_key": "22d171e4ebca1c6483282ab5331ee675fd1ba5d48e8370a035d1f411b2b6694a",
+          "model_key": "8a06ea763631f718b2d43ad6586b134733d6321a025433613e1b1ea1fafc2143",
+          "model": "B",
+          "plan_ids": [
+            "cf6322df020940c0be4d4f876cd2c938"
+          ],
+          "genre": "y",
+          "target": 2,
+          "prepared": 0,
+          "reserved": 0,
+          "deficit": 2
+        }
+      ],
+      "models": [
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    "test_disabling_last_quota_still_blocks_over_target_unclassified_task": {
+      "wire_before": 2,
+      "wire_after": 4,
+      "summary": {
+        "target": 1,
+        "prepared": 2,
+        "reserved": 0,
+        "deficit": 0,
+        "quota_mode": false,
+        "over_target": 1,
+        "quota_conflict": false
+      },
+      "states": [
+        "ready",
+        "ready"
+      ]
+    },
+    "test_repeated_readers_claim_same_inventory_without_extra_generation": {
+      "prepared": 3,
+      "reader_issues": 6,
+      "wire_requests": 6
+    },
+    "test_slow_final_unknown_and_budget_resume_preserve_checkpoints": {
+      "wire_requests": 3,
+      "status_http_seconds": 0.0,
+      "states": [
+        "ready",
+        "uncertain"
+      ]
+    }
+  },
+  "seconds": 29.781
+}

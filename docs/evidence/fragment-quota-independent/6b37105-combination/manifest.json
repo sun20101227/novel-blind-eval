@@ -1,0 +1,25 @@
+{
+  "candidate": "6b37105c99c088aeb45e7164800e957ad5a4e56e",
+  "legacy": "6c707833755a024740b55f297e210c88e2423e9b",
+  "legacy_capture": {
+    "plan_id": "84f9ea939a75486084f5929f29540bb1",
+    "wire_requests": 3,
+    "states": [
+      "ready",
+      "uncertain"
+    ],
+    "calls": [
+      "succeeded",
+      "succeeded",
+      "uncertain"
+    ]
+  },
+  "original_archives_unchanged": true,
+  "candidate_files": 888,
+  "returncode": 1,
+  "tool_sha256": "9126aced5e284f7395fe4351baf6afbaffcb177b0972d488534a1303e0d77089",
+  "scope": "Independent backend only; real loopback model/application HTTP, no external services",
+  "production_writes": 0,
+  "real_google_requests": 0,
+  "paid_model_requests": 0
+}
