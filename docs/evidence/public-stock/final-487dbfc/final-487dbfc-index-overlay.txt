@@ -1,0 +1,14 @@
+Candidate 487dbfc; isolated docs/README.md-only overlay; original test unchanged.
+test_docs_index_lists_every_document (test_readme_version.ReadmeVersionTest.test_docs_index_lists_every_document) ... ok
+test_readme_headline_matches_release_metadata (test_readme_version.ReadmeVersionTest.test_readme_headline_matches_release_metadata) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.005s
+
+OK
+
+{
+  "test_sha256": "05f92c8312b38b58bce425865975a77f260dee1c3d674877d2e88ea1083e41f9",
+  "replacement_index_sha256": "2d4a40bb014ccf670aa74774989529b7fbe27f9aea0a11815a6a03cedb3ff88c",
+  "returncode": 0
+}

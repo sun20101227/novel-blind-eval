@@ -2,7 +2,7 @@
 
 本轮按用户要求验收服务器共享内容：上传书籍、人工 AI 成品和已发布长篇对照面向合格读者共享；账户仍拥有各自的阅读、曝光与投票历史。验收分支 `codex/public-stock-acceptance` 只添加独立检查工具、证据与报告，不改业务实现、原测试、版本或发布。
 
-初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端固定 `66ec40e824943fa369dddeb9b295350d856a2450`、前端固定 `8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64` 的公共组合已独立通过本轮22项与Node180项，详见下方固定组合结果。后续含writing修复的最终全量和包检查尚未完成；下文基线红灯仍作为历史证据保留。
+初始基线为 `8ef9a513279fe0f6b8e4ce71ad486d9a87a89c98`。后端固定 `66ec40e824943fa369dddeb9b295350d856a2450`、前端固定 `8c68ee4425b04f84668f6ae1e1d37f9eb82c5b64` 的公共组合已独立通过本轮22项与Node180项，详见下方固定组合结果。含writing修复的最终候选487dbfc已经完成全量：Python936项930通过、6失败；Node180通过，精确包和无凭据启动通过。**候选不放行**，失败归因与修复交接见末节；下文基线红灯作为历史证据保留。
 
 ## 已确认的实现和缺口
 
@@ -142,12 +142,36 @@ claimed 变体通过真实 HTTP 领取已有正文产生，领取不新增模型
 
 公共组合全量Node **180/180**（[日志](evidence/public-stock/combination-866b9f8-node.txt)）。原前端真实HTTP工具独立执行，控制器创建/更新/revision、目标与并发分离、不提交owners、合法synthetic模型/22–06跨日窗口、两读者同文本幂等投票和全站不扣减均通过。真实CUA浏览器已登录合成账号，保存停用计划目标24/并发2，刷新保留编辑、重载后持久化；工作台全站1/个人0；库存/工作台/jobs三页320、390、768、1440px均无横向溢出，console warning/error为空。该浏览器观察记录不冒充原始JSON自动断言；无线上配置变更。浏览器已关闭，10月16日核对14507端口已无监听。
 
-此轮公共组合已完成；**最终三分支尚未放行**。等待writing阶段修复固定SHA后才执行最终Python/Node、演进门禁、精确包和无凭据启动。旧6a00e2f上一版本全绿与本轮结果无关。仍无真实模型质量、生产吞吐、真实Drive或线上故障恢复结论。
+该阶段公共组合专项完成后，再纳入writing固定修复进行最终全量，结果见下一节。旧6a00e2f上一版本全绿与本轮结果无关。仍无真实模型质量、生产吞吐、真实Drive或线上故障恢复结论。
+
+## 含writing的最终固定候选（10月17日）
+
+最终候选分支 `codex/release-public-stock-candidate` 已推送固定 `487dbfc2a1cd447b3ffee7c0bfb17b821395a661`，树 `122f4a700357356529ec9ea3ded044558639a590`，业务树 `a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f`，页面树保持 `1234c0ca848dbb7eb5a2268c7e5e3be996b47c9a`。包含公共后端66ec40e、后端纯证据83cd2bf、前端8c68ee4、独立工具/证据81a9a66、writing238201e及其父18d8f05。只处理协调板追加行冲突；未含下一阶段片段去重、分类配额或预检优化。
+
+| 独立验证 | 结果及证据 |
+|---|---|
+| 原样固定工具的公共/预算/窗口/权限/迁移恢复 | 22/22，55.513秒，0失败/错误/跳过；[JSON](evidence/public-stock/final-487dbfc/final-487dbfc-independent.json)、[日志](evidence/public-stock/final-487dbfc/final-487dbfc-independent.txt) |
+| 原书库共享/脱敏权限 | 5/5，19.221秒；[日志](evidence/public-stock/final-487dbfc/final-487dbfc-library.txt) |
+| 原长篇同组双读者票据/章节/幂等 | 1/1，3.081秒；[日志](evidence/public-stock/final-487dbfc/final-487dbfc-long.txt) |
+| 阶段问题旧版独立复现 | 固定旧8ef9a51按execution→progress原顺序，11项10过1失败，26.982秒，仍为storage!=topic；[原日志](evidence/public-stock/final-487dbfc/baseline-8ef9a51-writing-phase.txt) |
+| 最终阶段及流式恢复 | 相同模块顺序再加stream recovery，17/17，57.179秒；旧progress7个方法AST未改，新增3项生命周期检查；[日志](evidence/public-stock/final-487dbfc/final-487dbfc-writing.txt) |
+| 演进发布门禁 | 11模块48/48，模块测试时间合计100.103秒；成本、校准、权限、回滚、秘密/元数据检查均通过；[日志](evidence/public-stock/final-487dbfc/final-487dbfc-gate.txt) |
+| 运行后代码身份 | 825个归档文件逐字节等于固定候选git archive；[manifest](evidence/public-stock/final-487dbfc/manifest.json)记录各证据hash及原工具外层HEAD说明 |
+
+writing专项使用真实本机SSE和HTTP、模拟Drive：五种协议流内错误均保留unknown、不自动重发；双臂已确认2+1章保留，未经确认/非主管理员/缺CSRF均不改账，确认本身不发请求；窗口外与停用不发送，恢复只补缺失13章。旧版误标rejected/failed的流错误也需明确确认，保留既有预算记录。阶段旧缺陷已实际修复，不能用“基线也失败”豁免；以上独立结果关闭该项。
+
+[固定候选CI 38920279764](https://github.com/sun20101227/novel-blind-eval/actions/runs/38920279764)已完成：**Python936项，930通过、6失败，469.765秒，零错误/跳过；Node180/180，1.790秒；打包及无凭据启动成功。整体结论为不放行。** [Python原日志](evidence/public-stock/final-487dbfc/ci-python.txt)、[六项堆栈](evidence/public-stock/final-487dbfc/ci-failure-stacks.txt)、[Node日志](evidence/public-stock/final-487dbfc/ci-node.txt)、[包验证](evidence/public-stock/final-487dbfc/ci-verify.txt)分别保留，不能由本地专项通过替代全量结果。
+
+原artifact ZIP为13,168,297字节，SHA256 `b7886f165622271c628ed195ae5fe48131f28589b9b1878fbc51fd84bead5987`，与GitHub digest匹配且CRC通过。服务器包SHA256 `bc9957e7282833d36a1937b443387926417e002acd8f59d0336062c20e62c7d3`，解包825个文件逐字节等于487dbfc的git archive，安装manifest对应同SHA，无数据库/私密生成目录。网络缓慢造成的未完成下载保留为下载记录，未触发CI重跑。
+
+[失败归因与最小命令](evidence/public-stock/final-487dbfc/FAILURE_ANALYSIS.md)：remote_guard和shared_download_pool仍使用旧读者取消权限；inventory journey仍按个人owner观察并期待领取即补库；writing continuation仍期待预算不足failed且后续使用普通reader恢复；并发tick测试把同波try-lock调用当成必然两次成功；文档索引缺两个新文档。前四为新旧契约差异，并发为调度时序依赖，索引为集成遗漏，目前没有CI环境故障证据。后端和writing负责人分别修复，必须交固定SHA复验。
+
+独立补充真实锁争用检查1/1、1.405秒：7个竞争者跳过，首轮1条，后续tick必须补齐2条；再次到期8次并发不能超目标且原任务逐行不变，模型0。原并发方法仅单跑一次通过（2.430秒），不覆盖或抵消CI失败。索引独立修复提交5dd9692只加两行；固定候选临时文档副本覆盖该索引，原测试2/2、0.005秒。没有修改业务或原断言，没有生产部署或线上未知计费确认操作。
 
 ## 交付依赖与当前状态
 
-- 后端需给出固定 SHA、迁移入口/版本、公共条目唯一键、逐读者票据关联、健康目标/并发/退避的精确定义，以及旧 claimed/来源下线的处理规则。
-- 前端需给出固定 SHA、API 字段映射和停止原因；新页面测试不能只检查字符串存在。
+- 后端固定66ec40e及契约已验收；当前等待本轮四项失败的独立修复SHA，不混入下一阶段片段去重/分类配额改造。
+- 前端固定8c68ee4的页面/真实HTTP及浏览器检查已完成；当前全量Node180/180。
 - 总控已确认模型 ID 为 `gpt-6-astra`；线上非敏感标识 profile_id `ea211129b8b54d43a7874c5ec99549cd`、group_id `1aa58e65b4b34afd8112267b2e55e04c`。人工 AI generation/extraction、长篇 profile/memory、生成/分析/改进路由均同一绑定。独立测试使用另建合成绑定，不读取凭据、不调用线上。
-- 北京 UTC+8 每日 17:00（含）至21:00（不含）覆盖所有自动计划新增发送：选题、人工文本提炼、正文、摘要/压缩、对照分支、自动重试/恢复及演进。拿到槽位后再检查；窗口外不得新发，已经发出的请求允许收完保存，后续步骤等窗口。原禁用计划保持禁用；旧冻结未知任务不擅自换模型或恢复。首轮仅验证helper，后续必须增加真实发送边界模拟。
-- 后端/前端固定公共组合专项已完成；最终含writing修复的完整候选待冻结及全量，不据公共22项通过判断可发布。归档保留旧全部红灯及夹具契约适配说明。
+- 北京 UTC+8 每日 17:00（含）至21:00（不含）覆盖所有自动计划新增发送：选题、人工文本提炼、正文、摘要/压缩、对照分支、自动重试/恢复及演进。拿到槽位后再检查；窗口外不得新发，已经发出的请求允许收完保存，后续步骤等窗口。原禁用计划保持禁用；旧冻结未知任务不擅自换模型或恢复。首轮helper与后续实际发送边界模拟分开留档。
+- 固定487dbfc最终全量失败，暂不放行；等待后端/writing测试修复SHA与5dd9692索引补丁合成下一固定候选，独立专项后再全量。保留487dbfc及旧全部红灯与适配说明。

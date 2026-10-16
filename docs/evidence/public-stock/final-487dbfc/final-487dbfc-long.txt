@@ -1,0 +1,8 @@
+test_same_published_group_two_readers_have_independent_history (__main__.LongPublic.test_same_published_group_two_readers_have_independent_history) ... http.response elapsed_ms=15
+http.response elapsed_ms=31
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 3.081s
+
+OK
