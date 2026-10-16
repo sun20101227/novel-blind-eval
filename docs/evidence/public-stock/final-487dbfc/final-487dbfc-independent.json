@@ -1,0 +1,142 @@
+{
+  "candidate": "487dbfc2a1cd447b3ffee7c0bfb17b821395a661",
+  "application": {
+    "files": 81,
+    "git_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f"
+  },
+  "application_after": {
+    "files": 81,
+    "git_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f"
+  },
+  "tool_sha256": "f7792e7a931ce1cdb45ff3872300ddf9444ee86b3e406ae2f0ce815a186af642",
+  "inherited_sends_sha256": "a4afd2ed6118a572cc29b6d6e49d0a6346497bd1c23db1de24e14e5d9f9e412a",
+  "tests": 22,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.AdminRetrySends.test_disabled_long_plan_and_out_of_window_tick_never_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_evolution_real_slot_wait_crossing_21_never_sends_proposal",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_evolution_sent_proposal_saves_then_later_steps_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_actual_slot_wait_crossing_21_sends_nothing",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_extraction_finishes_outside_window_then_resumes_without_replay",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_final_sent_generation_can_save_ready_after_21",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_normal_two_steps_use_only_confirmed_model_binding",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_pause_after_durable_reservation_preserves_budget_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_long_comparison_arms_share_window_and_keep_completed_branch",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_long_confirmed_topic_saved_and_chapter_waits_for_window",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_long_memory_saved_after_21_and_not_regenerated_on_resume",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_long_memory_slot_crossing_21_prevents_compression_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_long_model_topic_slot_crossing_21_prevents_send",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_http_control_requires_primary_admin_and_rejects_forged_fields",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_multiple_plans_share_last_target_slot_and_single_source_is_not_regenerated",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_no_source_has_explicit_reason_durable_backoff_and_daily_attempt_cap",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_ready_reuse_with_disabled_model_and_public_personal_counts",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.PublicHTTP.test_status_is_readonly_and_damaged_schema_never_reports_zero",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyContract.test_claimed_pair_is_reused_and_original_owner_cannot_manage_public_task",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.LegacyContract.test_old_model_wait_new_binding_and_distinct_source_refill_keep_old_rows",
+      "result": "pass"
+    },
+    {
+      "test": "__main__.UnknownContract.test_real_old_site_unknown_is_not_cleared_replayed_or_bypassed_by_reader_keys",
+      "result": "pass"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.AdminRetrySends.test_human_actual_slot_wait_crossing_21_sends_nothing",
+      "wire_requests": 0,
+      "task_status": "budget_wait",
+      "site_statuses": []
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_final_sent_generation_can_save_ready_after_21",
+      "wire_requests": 2,
+      "saved_outputs": 1,
+      "task_status": "ready"
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_human_pause_after_durable_reservation_preserves_budget_wait",
+      "wire_requests": 0,
+      "task_status": "budget_wait",
+      "site_statuses": [
+        "not_sent"
+      ]
+    },
+    {
+      "test": "__main__.AdminRetrySends.test_two_human_workers_share_last_site_call_and_resume_as_budget_wait",
+      "wire_requests": 1,
+      "site_calls": 1,
+      "task_states": [
+        "budget_wait",
+        "budget_wait"
+      ],
+      "site_statuses": [
+        "succeeded"
+      ]
+    }
+  ],
+  "scope": "Fixed archive, isolated SQLite, synthetic credentials/model replies; sends suite uses real loopback model HTTP; contract suite uses synthetic llm.chat for setup/refill"
+}

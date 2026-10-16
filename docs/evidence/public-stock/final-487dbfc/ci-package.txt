@@ -1,0 +1,4 @@
+/home/runner/work/novel-blind-eval/novel-blind-eval/deploy/package-server.py:50: DeprecationWarning: Python 3.14 will, by default, filter extracted tar archives and reject files or modify their metadata. Use the filter argument to control this behavior.
+  source.extractall(stage)
+打包好了：/home/runner/work/novel-blind-eval/novel-blind-eval/dist/novel-blind-eval-server-candidate-487dbfc2a1cd447b3ffee7c0bfb17b821395a661.tar.gz（13.1 MB）
+SHA256  bc9957e7282833d36a1937b443387926417e002acd8f59d0336062c20e62c7d3

@@ -1,0 +1,35 @@
+{
+  "candidate": "487dbfc2a1cd447b3ffee7c0bfb17b821395a661",
+  "application": {
+    "files": 81,
+    "git_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f"
+  },
+  "application_after": {
+    "files": 81,
+    "git_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f"
+  },
+  "tool_sha256": "03e28cd09ff071a110ac79cc82214332f1d620acce94f62c6cc2aee9013b0686",
+  "tests": 1,
+  "failures": 0,
+  "errors": 0,
+  "skipped": 0,
+  "checks": [
+    {
+      "test": "__main__.TickLiveness.test_skipped_contenders_refill_on_later_tick_and_never_exceed_target",
+      "result": "pass"
+    }
+  ],
+  "observations": [
+    {
+      "test": "__main__.TickLiveness.test_skipped_contenders_refill_on_later_tick_and_never_exceed_target",
+      "first_wave_reserved": 1,
+      "skipped_contenders": 7,
+      "next_tick_reserved": 2,
+      "further_calls": 8,
+      "final_reserved": 2,
+      "model_calls": 0,
+      "original_assertions_modified": false
+    }
+  ],
+  "scope": "Deterministic real scheduler lock contention; synthetic local fixtures; no model transport"
+}

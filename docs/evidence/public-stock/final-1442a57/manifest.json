@@ -1,0 +1,134 @@
+{
+  "candidate": "1442a57f695fdc64818ab74a6879339aeefd724b",
+  "tree": "f1c2cdf42b8b404ed5f7b273873be911776e5798",
+  "application_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f",
+  "static_tree": "1234c0ca848dbb7eb5a2268c7e5e3be996b47c9a",
+  "application_unchanged_from": "487dbfc2a1cd447b3ffee7c0bfb17b821395a661",
+  "archive_files": 830,
+  "all_tracked_bytes_match_after_tests": true,
+  "backend_source_and_log_hashes_match": true,
+  "independent_tests": 22,
+  "independent_seconds": 49.616,
+  "regression_tests": 36,
+  "regression_seconds": 82.95,
+  "tick_tests": 1,
+  "tick_seconds": 1.482,
+  "files": [
+    {
+      "file": "final-1442a57-independent.json",
+      "source_sha256": "8cd6c0bae789062b81707f4e2cd7ebed5907f49df9547292ff9d739b4df3dec2",
+      "archived_sha256": "c3a7b4cf7c49836f954c7c75c8dbf70443cbe18424db7190da4cddbd4df0ae05"
+    },
+    {
+      "file": "final-1442a57-independent.txt",
+      "source_sha256": "664b5048cfd100fb68fb49dadebaba8989b706cfce29e3a1a8e553b45871a968",
+      "archived_sha256": "aede87302798b5ada42845ead39ed7b8ac563db58b00ce85b6b52745ba6bf76e"
+    },
+    {
+      "file": "final-1442a57-contract-regression.txt",
+      "source_sha256": "f8bf34f2b0730ee2ad3b0f6e9dcea5b2c7ea15e7a9f942822ad25ac60f3393db",
+      "archived_sha256": "744fd3bff405fe84da2062b876f3f44db7c369e4de2db31cfc637e0521f77fc9"
+    },
+    {
+      "file": "final-1442a57-tick-liveness.json",
+      "source_sha256": "b1f0d123b6fb0bbb43165d857e259c6450ba9eb4c55e210b36159a888815af55",
+      "archived_sha256": "7f6f8045200e1fa8651fa9202a0ec5ab489916b62d522f8db38f1e783bcd1c2b"
+    },
+    {
+      "file": "final-1442a57-tick-liveness.txt",
+      "source_sha256": "674bc4a668dd84cba1a46c786c86fc1f87f5cf1260a7c5a4f24f1b538225abf9",
+      "archived_sha256": "b67ff857dc3b9198ecf11099a2f7a072748576a954f9dce693cd6f214bf883e0"
+    },
+    {
+      "file": "final-1442a57-test-scope.json",
+      "source_sha256": "26af9fdac2102464c7ee19be66fe1c1080fdf6baaf67ce1f37a17934503c6745",
+      "archived_sha256": "a4e67d4854a5a66f297fd1f3b2cebe161a1f61db9f3c5b8592e8268449e8156f"
+    },
+    {
+      "file": "final-1442a57-gate.txt",
+      "source_sha256": "67825b316901ab0139c9e082d86ea53b5a80491ebab014cf7e306e9d3fb41893",
+      "archived_sha256": "0fb71bf7bd49727d67f37d3e4daa7b692d48f671db7cbb47abfb09c0a5b29a63"
+    },
+    {
+      "file": "ci-environment.txt",
+      "source_sha256": "21304c48dca8d28caad5ac18f41b1225d93f85d246fd85753eae57559e7e33b7",
+      "archived_sha256": "21304c48dca8d28caad5ac18f41b1225d93f85d246fd85753eae57559e7e33b7"
+    },
+    {
+      "file": "ci-node.txt",
+      "source_sha256": "f4bc1c6a56b4d1fb186f57332aab4dbb82671517cce8089fe2de39777a61a33b",
+      "archived_sha256": "f4bc1c6a56b4d1fb186f57332aab4dbb82671517cce8089fe2de39777a61a33b"
+    },
+    {
+      "file": "ci-package.txt",
+      "source_sha256": "e7e2b7d341eaee068438d96acf16544ff808ecc711c2dd2740691ccf1feed022",
+      "archived_sha256": "e7e2b7d341eaee068438d96acf16544ff808ecc711c2dd2740691ccf1feed022"
+    },
+    {
+      "file": "ci-python.txt",
+      "source_sha256": "49d29f693856866cc894a0488a2c362d7561ff3d7987e2ce8006f1cdbb28880a",
+      "archived_sha256": "49d29f693856866cc894a0488a2c362d7561ff3d7987e2ce8006f1cdbb28880a"
+    },
+    {
+      "file": "ci-verify.txt",
+      "source_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "archived_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98"
+    },
+    {
+      "file": "ci-package-sha256.txt",
+      "source_sha256": "eb88af915939e54b3b284eaeaf29d1262ea0034baebab3690b1d3c4e65516682",
+      "archived_sha256": "eb88af915939e54b3b284eaeaf29d1262ea0034baebab3690b1d3c4e65516682"
+    },
+    {
+      "file": "ci-status.json",
+      "source_sha256": "19c39ac8cbf1bac04043902119735c545be1c144d802625752af54ea8f0d0b69",
+      "archived_sha256": "19c39ac8cbf1bac04043902119735c545be1c144d802625752af54ea8f0d0b69"
+    },
+    {
+      "file": "ci-artifact.json",
+      "source_sha256": "c9997007793f851ca6a3314964de2c472302eb4b34eb85b3af664d83e040a61b",
+      "archived_sha256": "b23b5d7429f192f73fb4c75b4c409b54705ff0650083c739f38ed28f57aa6b8b"
+    }
+  ],
+  "ci_run": 38924246130,
+  "ci_status": "success",
+  "gate": {
+    "modules": 11,
+    "tests": 48,
+    "seconds": 99.06,
+    "all_gates_passed": true
+  },
+  "ci_python": {
+    "tests": 936,
+    "passed": 936,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 504.701
+  },
+  "ci_node": {
+    "tests": 180,
+    "passed": 180,
+    "failures": 0,
+    "skipped": 0,
+    "milliseconds": 2328.600234
+  },
+  "ci_artifact": {
+    "id": 12056262542,
+    "size_bytes": 13174630,
+    "sha256": "994fb08f48f6a8ad96757e716532805c513114bcd1901322a6d1859fd6614b4b",
+    "github_digest_matched": true,
+    "zip_crc_passed": true
+  },
+  "ci_package": {
+    "file": "novel-blind-eval-server-candidate-1442a57f695fdc64818ab74a6879339aeefd724b.tar.gz",
+    "size_bytes": 13127038,
+    "sha256": "d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872",
+    "files_identical_to_git_archive": 830,
+    "install_manifest_sha_matched": true,
+    "no_database": true,
+    "credential_free_startup": "CI verify.log success"
+  },
+  "candidate_scope_passed": true,
+  "limitations": "Synthetic model/Drive and loopback HTTP; no real provider quality, production throughput, live Drive or production deployment claims. Previous487dbfc CI failure is retained, not overwritten."
+}

@@ -1,0 +1,31 @@
+test_actual_legacy_resolver_rejects_changed_model_without_network (test_long_context_execution.LongContextExecutionTest.test_actual_legacy_resolver_rejects_changed_model_without_network) ... ok
+test_comparison_freezes_same_source_model_and_budget_and_is_split_isolated (test_long_context_execution.LongContextExecutionTest.test_comparison_freezes_same_source_model_and_budget_and_is_split_isolated) ... ok
+test_full_is_complete_or_fails_before_call_and_budget_is_reserved (test_long_context_execution.LongContextExecutionTest.test_full_is_complete_or_fails_before_call_and_budget_is_reserved) ... ok
+test_pause_after_chapter_then_resume_reuses_confirmed_output (test_long_context_execution.LongContextExecutionTest.test_pause_after_chapter_then_resume_reuses_confirmed_output) ... ok
+test_restart_reuses_paid_output_saved_before_chapter_checkpoint (test_long_context_execution.LongContextExecutionTest.test_restart_reuses_paid_output_saved_before_chapter_checkpoint) ... ok
+test_summary_retains_early_evidence_and_usage_uses_nested_transport_shape (test_long_context_execution.LongContextExecutionTest.test_summary_retains_early_evidence_and_usage_uses_nested_transport_shape) ... ok
+test_unknown_call_requires_acknowledgement_and_retains_reserved_budget (test_long_context_execution.LongContextExecutionTest.test_unknown_call_requires_acknowledgement_and_retains_reserved_budget) ... long_context.call error=51c401c71547
+ok
+test_blank_topic_live_stages_three_chapters_and_admin_only_content (test_long_context_progress.ProgressJourney.test_blank_topic_live_stages_three_chapters_and_admin_only_content) ... FAIL
+test_capacity_wait_during_chapter_is_retryable_without_losing_saved_work (test_long_context_progress.ProgressJourney.test_capacity_wait_during_chapter_is_retryable_without_losing_saved_work) ... long_context.call error=887f35f429db
+ok
+test_daily_budget_and_unknown_result_are_distinct_and_retain_ledger (test_long_context_progress.ProgressJourney.test_daily_budget_and_unknown_result_are_distinct_and_retain_ledger) ... long_context.call error=8ee9fd1a360a
+http.response elapsed_ms=0
+ok
+test_empty_library_explains_failure_without_model_or_fallback (test_long_context_progress.ProgressJourney.test_empty_library_explains_failure_without_model_or_fallback) ... ok
+
+======================================================================
+FAIL: test_blank_topic_live_stages_three_chapters_and_admin_only_content (test_long_context_progress.ProgressJourney.test_blank_topic_live_stages_three_chapters_and_admin_only_content)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "C:\Users\ronfu\.codex\worktrees\dcf3\novel xunlian\outputs\public-stock-old-8ef9a51\tests\test_long_context_progress.py", line 52, in test_blank_topic_live_stages_three_chapters_and_admin_only_content
+    self.assertEqual(active['execution']['phase'], 'topic')
+AssertionError: 'storage' != 'topic'
+- storage
++ topic
+
+
+----------------------------------------------------------------------
+Ran 11 tests in 26.982s
+
+FAILED (failures=1)

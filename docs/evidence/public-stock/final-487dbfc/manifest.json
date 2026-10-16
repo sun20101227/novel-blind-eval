@@ -1,0 +1,165 @@
+{
+  "candidate": "487dbfc2a1cd447b3ffee7c0bfb17b821395a661",
+  "tree": "122f4a700357356529ec9ea3ded044558639a590",
+  "application_tree": "a0b4e1be4fb0c95c3620f3276fa8325684cd0c9f",
+  "static_tree": "1234c0ca848dbb7eb5a2268c7e5e3be996b47c9a",
+  "archive_files": 825,
+  "archive_file_list_sha256": "44aa574cd6fc4886f22a5de0246fcabbe6f44e6b0cadeb2aabebc18a213e9fd9",
+  "all_tracked_bytes_match_after_tests": true,
+  "original_progress_methods_unchanged": 7,
+  "gate_modules": 11,
+  "gate_tests": 48,
+  "gate_summed_test_seconds": 100.103,
+  "files": [
+    {
+      "file": "final-487dbfc-independent.json",
+      "source_sha256": "adec03ec18c77fbcc7d160b399bf2ec9bba5612400c4bc136f66152a8893cd5e",
+      "archived_sha256": "3ee10f175c8e65f77247d186a96f7b0de05979fb1edf52528b221fe56385d6f0"
+    },
+    {
+      "file": "final-487dbfc-independent.txt",
+      "source_sha256": "2e4079fd045870be773c81c27751e4a088a6d6a52082982c4e98925f1d49f50e",
+      "archived_sha256": "e3b9cf9e5eade7da73e16a8528eb8e56006f046f515d63fd0cc20207a4878116"
+    },
+    {
+      "file": "final-487dbfc-library.json",
+      "source_sha256": "d15b2ee18ee3b9fbec135e2d3db9efeea307ee304c43d389ac22497d073086be",
+      "archived_sha256": "243ea994a7d9b3cc7ecd4f3ce1e45984b932c2cb57184d06ba19c9603e144d9a"
+    },
+    {
+      "file": "final-487dbfc-library.txt",
+      "source_sha256": "e39e4e642e820b8686ac291dd54d71a42ec407a3a3fe80a139c7a37a3c052f26",
+      "archived_sha256": "88cc40eda1f28436eb70d497bfc14fb9c68881e2afd2f607a2d2f38c14174cae"
+    },
+    {
+      "file": "final-487dbfc-long.json",
+      "source_sha256": "319b05791f4ec38ab28c58ae9af220fc8458a1063f45b79a0ff9fd93541aa44e",
+      "archived_sha256": "50608009054a16821fe8316555c3339cc50bb318f5aead35821a295f47074b8d"
+    },
+    {
+      "file": "final-487dbfc-long.txt",
+      "source_sha256": "0c7ea03a47941b770c9d69132f73654261432f47db84370a973ae693ab02a3e9",
+      "archived_sha256": "f9d400cddd7ec84ca761612f06618e9864b9f5a6d8b1e41da3102f49c42518f5"
+    },
+    {
+      "file": "final-487dbfc-writing.txt",
+      "source_sha256": "d20f0c2887ae7629812391701fe4f7ba85b962337cb19aa20d0796a7ffd19495",
+      "archived_sha256": "2804bce2c7ceeeadb244e53b61fca1d73937ced2a7bf19a081bf08cce68e88fe"
+    },
+    {
+      "file": "baseline-8ef9a51-writing-phase.txt",
+      "source_sha256": "5decda360ed7adbe74e2f2ad7bc2211b1043533e755e16b3d5941e0167f0ae12",
+      "archived_sha256": "1fd4c1be50b1715a3f628f90e3696e4f68999888325d229522ddef8741c299d4"
+    },
+    {
+      "file": "final-487dbfc-gate.txt",
+      "source_sha256": "80ed3a7f92e9678e7443a7393cdc08ac27ffd9d2b6e9f02ece0b1efaa0efd65a",
+      "archived_sha256": "3052369e90c59c349a7f68041ae1900bdcfe0a392b1d7bde2797edf0245855ec"
+    },
+    {
+      "file": "ci-environment.txt",
+      "source_sha256": "0d0a0db41ab192583237d0ecac55f2757d8213fdc0f47500d825a149dbd49b4c",
+      "archived_sha256": "0d0a0db41ab192583237d0ecac55f2757d8213fdc0f47500d825a149dbd49b4c"
+    },
+    {
+      "file": "ci-node.txt",
+      "source_sha256": "d5b19509d1327f0093bf45e5b367c1cfcff402889f65f4a93e161dac04aa382a",
+      "archived_sha256": "d5b19509d1327f0093bf45e5b367c1cfcff402889f65f4a93e161dac04aa382a"
+    },
+    {
+      "file": "ci-package.txt",
+      "source_sha256": "79630ac3c20fbe06296b18332b4b61834972c65941fa7d0239a8cc51ffb4dd85",
+      "archived_sha256": "79630ac3c20fbe06296b18332b4b61834972c65941fa7d0239a8cc51ffb4dd85"
+    },
+    {
+      "file": "ci-python.txt",
+      "source_sha256": "a23d5f8865918a80082ccbe6fdac1bab21041440bc3318aa7c88b35e8a52e04b",
+      "archived_sha256": "a23d5f8865918a80082ccbe6fdac1bab21041440bc3318aa7c88b35e8a52e04b"
+    },
+    {
+      "file": "ci-verify.txt",
+      "source_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98",
+      "archived_sha256": "c961cdc3d69c2709e729cb3336735fa3b0fb78e39b14f93508ae89f28a487e98"
+    },
+    {
+      "file": "ci-package-sha256.txt",
+      "source_sha256": "2da60fdff93395870853e34293caae85a5fda6961e67f735d9cc78e05e255b5b",
+      "archived_sha256": "2da60fdff93395870853e34293caae85a5fda6961e67f735d9cc78e05e255b5b"
+    },
+    {
+      "file": "ci-status.json",
+      "source_sha256": "6daa9cb4f69c531d93d95b1af74d4383ce21670abb4654fcfd380dd6154273e5",
+      "archived_sha256": "6daa9cb4f69c531d93d95b1af74d4383ce21670abb4654fcfd380dd6154273e5"
+    },
+    {
+      "file": "final-487dbfc-concurrent-single.txt",
+      "source_sha256": "266e69ff82f21200e7ade4920acc5d105f31c40922df76ea85725abf7de57918",
+      "archived_sha256": "931db8d9e1cb92370022b111da445af7213a0c64dd8adc3a3a94e8ef5d45291f"
+    },
+    {
+      "file": "final-487dbfc-tick-liveness.json",
+      "source_sha256": "317753e7725248a327eea8cc0fdc85e6088267798bc670fdc9e661a918a09d03",
+      "archived_sha256": "17ded1ab4f2d7651cb414eb05b82c7992e44d84c85d34bdda2cb660524644b94"
+    },
+    {
+      "file": "final-487dbfc-tick-liveness.txt",
+      "source_sha256": "b60e06a7b50f7e19e9443e0612ae31c27f29788ac51b921fb6569acf182e6df1",
+      "archived_sha256": "eb03fabd52ebab5acadbb9c1bbebb595033bc304610b61668eef3997f34be223"
+    },
+    {
+      "file": "final-487dbfc-index-overlay.txt",
+      "source_sha256": "8a7487d7c2b9818790e68a6df86672ad7e4a316360334762bf6b31ea824bfc61",
+      "archived_sha256": "9c9759e1e33120b62028cb39eda35042f94527f197b4ebe38c55ac8441004d03"
+    }
+  ],
+  "original_tool_candidate_note": "Original library/long JSON tools ran inside an archive and report outer acceptance repository HEAD81a9a66, not the application. Actual application is frozen487dbfc as verified here.",
+  "ci_run": 38920279764,
+  "ci_status": "failure",
+  "ci_python": {
+    "tests": 936,
+    "passed": 930,
+    "failures": 6,
+    "errors": 0,
+    "skipped": 0,
+    "seconds": 469.765
+  },
+  "ci_node": {
+    "tests": 180,
+    "passed": 180,
+    "failures": 0,
+    "skipped": 0,
+    "milliseconds": 1789.554705
+  },
+  "ci_archive_verified": true,
+  "ci_artifact": {
+    "id": 12054304976,
+    "size_bytes": 13168297,
+    "sha256": "b7886f165622271c628ed195ae5fe48131f28589b9b1878fbc51fd84bead5987",
+    "github_digest_matched": true,
+    "zip_crc_passed": true
+  },
+  "ci_package": {
+    "file": "novel-blind-eval-server-candidate-487dbfc2a1cd447b3ffee7c0bfb17b821395a661.tar.gz",
+    "size_bytes": 13119621,
+    "sha256": "bc9957e7282833d36a1937b443387926417e002acd8f59d0336062c20e62c7d3",
+    "files_identical_to_git_archive": 825,
+    "install_manifest_sha_matched": true,
+    "no_database": true,
+    "credential_free_startup": "CI verify.log success"
+  },
+  "download_note": "Initial gh download stalled; bounded attempt and resumed partial transfer retained locally. Partial length 12730368 failed digest. Remaining byte range completed to13168297; final full ZIP digest equals GitHub digest, CRC passes. Download failures do not change CI result.",
+  "independent_tick_liveness": {
+    "tests": 1,
+    "passed": 1,
+    "seconds": 1.405,
+    "original_single_run_seconds": 2.43,
+    "does_not_override_ci_failure": true
+  },
+  "index_overlay": {
+    "commit": "5dd9692",
+    "tests": 2,
+    "passed": 2,
+    "seconds": 0.005,
+    "only_replaced_file": "docs/README.md"
+  }
+}

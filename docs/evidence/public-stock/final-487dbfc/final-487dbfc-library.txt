@@ -1,0 +1,49 @@
+test_cross_user_library_reads_are_anonymous_for_cookie_and_personal_key (test_user_uploads.UserUploads.test_cross_user_library_reads_are_anonymous_for_cookie_and_personal_key) ... http.response elapsed_ms=47
+ok
+test_all_upload_sources_share_reads_but_only_admins_see_attribution (test_user_uploads.UserUploads.test_all_upload_sources_share_reads_but_only_admins_see_attribution) ... ok
+test_shared_library_still_requires_login_invitation_and_csrf (test_user_uploads.UserUploads.test_shared_library_still_requires_login_invitation_and_csrf) ... http.response elapsed_ms=78
+http.response elapsed_ms=77
+http.response elapsed_ms=47
+http.response elapsed_ms=77
+http.response elapsed_ms=93
+http.response elapsed_ms=47
+http.response elapsed_ms=77
+http.response elapsed_ms=94
+http.response elapsed_ms=61
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+http.response elapsed_ms=63
+http.response elapsed_ms=93
+http.response elapsed_ms=46
+http.response elapsed_ms=78
+http.response elapsed_ms=47
+ok
+test_shared_reading_never_grants_mutation_or_admin_access (test_user_uploads.UserUploads.test_shared_reading_never_grants_mutation_or_admin_access) ... http.response elapsed_ms=46
+http.response elapsed_ms=47
+http.response elapsed_ms=47
+http.response elapsed_ms=47
+http.response elapsed_ms=125
+http.response elapsed_ms=61
+http.response elapsed_ms=63
+http.response elapsed_ms=47
+http.response elapsed_ms=47
+http.response elapsed_ms=63
+http.response elapsed_ms=61
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=155
+http.response elapsed_ms=0
+http.response elapsed_ms=93
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+http.response elapsed_ms=0
+ok
+test_shared_catalog_paginates_across_owners_and_strips_internal_metadata (test_user_uploads.UserUploads.test_shared_catalog_paginates_across_owners_and_strips_internal_metadata) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 19.221s
+
+OK

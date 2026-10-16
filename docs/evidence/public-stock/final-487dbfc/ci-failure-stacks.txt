@@ -1,0 +1,68 @@
+======================================================================
+FAIL: test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send (test_arena_remote_guard.RemoteGuardTest.test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_arena_remote_guard.py", line 60, in test_metadata_read_does_not_hold_db_lock_and_cancellation_blocks_send
+    self.assertEqual(tasks.get(c, self.client.pid, tid)['status'], 'cancelled')
+AssertionError: 'running' != 'cancelled'
+- running
++ cancelled
+
+
+======================================================================
+FAIL: test_primary_configuration_no_browser_preparation_claim_and_bounded_refill (test_arena_user_journeys.InventoryJourney.test_primary_configuration_no_browser_preparation_claim_and_bounded_refill)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_arena_user_journeys.py", line 113, in test_primary_configuration_no_browser_preparation_claim_and_bounded_refill
+    first = self.wait_ready()
+            ^^^^^^^^^^^^^^^^^
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_arena_user_journeys.py", line 91, in wait_ready
+    self.fail('server scheduler did not prepare the inventory')
+AssertionError: server scheduler did not prepare the inventory
+
+======================================================================
+FAIL: test_multiple_plans_atomically_share_global_target_and_source_reservation (test_public_server_inventory.PublicInventoryTest.test_multiple_plans_atomically_share_global_target_and_source_reservation)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_public_server_inventory.py", line 133, in test_multiple_plans_atomically_share_global_target_and_source_reservation
+    self.assertEqual(len(rows), 2)
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_docs_index_lists_every_document (test_readme_version.ReadmeVersionTest.test_docs_index_lists_every_document)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_readme_version.py", line 23, in test_docs_index_lists_every_document
+    self.assertEqual(missing, [], "新增文档请登记到 docs/README.md")
+AssertionError: Lists differ: ['PUBLIC_INVENTORY_UI.md', 'PUBLIC_SERVER_INVENTORY.md'] != []
+
+First list contains 2 additional elements.
+First extra element 0:
+'PUBLIC_INVENTORY_UI.md'
+
+- ['PUBLIC_INVENTORY_UI.md', 'PUBLIC_SERVER_INVENTORY.md']
++ [] : 新增文档请登记到 docs/README.md
+
+======================================================================
+FAIL: test_holdout_private_ai_nontext_and_corrupt_files_are_excluded (test_shared_download_pool.SharedPool.test_holdout_private_ai_nontext_and_corrupt_files_are_excluded)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_shared_download_pool.py", line 200, in test_holdout_private_ai_nontext_and_corrupt_files_are_excluded
+    self.assertEqual(self.fx.alice.call('POST', '/api/human-ai/tasks/' + task + '/cancel', {}, self.fx.access)[0], 200)
+AssertionError: 403 != 200
+
+======================================================================
+FAIL: test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap (test_writing_continuation_transport.ContinuationTransport.test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/runner/work/novel-blind-eval/novel-blind-eval/tests/test_writing_continuation_transport.py", line 381, in test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap
+    self.assertEqual(task['status'], 'failed')
+AssertionError: 'budget_wait' != 'failed'
+- budget_wait
++ failed
+
+
+----------------------------------------------------------------------
+Ran 936 tests in 469.765s
+
+FAILED (failures=6)
