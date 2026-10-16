@@ -1,0 +1,10 @@
+{
+  "candidate": "66ec40e824943fa369dddeb9b295350d856a2450",
+  "files": {
+    "check_source_wait_http.py": "71bc84460f8bdb4dc5d9207e7dd969dc4bea8901215b45e8f52008a83e258ee9",
+    "fixed-14.json": "98b81bf77a5121172d35e626183123fc513bff3259d9348f8f49f3fb962b3b5c",
+    "public-stock-sends-fixed-14.txt": "7cdb48ad2cad7325f2c93244206e32a745f0dec8e3a19e6fc60034df1700963d",
+    "source-wait-http-66ec40e-final.txt": "5de3cbf26978aeb3bb4d24ba21459b35c0f472fa24c41a8526b7430079818839",
+    "source-wait-http-66ec40e.txt": "68b090dfc941f5c630055080e2fd015cea051239f7d2fa312e7f8e5e28c9432c"
+  }
+}
