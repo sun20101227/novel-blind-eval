@@ -361,33 +361,85 @@ class ContinuationTransport(unittest.TestCase):
         self.assertEqual(self.statuses(), ['succeeded', 'succeeded', 'uncertain'])
 
     def test_human_ai_worker_reaches_ready_with_real_transport_and_daily_cap(self):
+        from account_fixture import reader_session
+        from test_auth import Client
+        from novel_blind_eval import server
+
+        self.enterContext(patch.multiple(config, PRIVATE=False, ACCESS_TOKEN='', RATE_LIMIT_PER_MIN=100000))
+        http = ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        self.addCleanup(http.server_close)
+        worker = threading.Thread(target=http.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(worker.join, 3)
+        self.addCleanup(http.shutdown)
+        reader, primary = [Client(f'http://127.0.0.1:{http.server_port}') for _ in range(2)]
+        for client in (reader, primary):
+            client.cookie, client.csrf, client.pid = reader_session()
         ep = self.endpoint()
         self.enterContext(patch.object(llm, 'endpoint', return_value=ep))
         with db.connect() as c:
+            c.execute("UPDATE users SET role='admin' WHERE participant_id=?", (primary.pid,))
+            uid = c.execute('SELECT id FROM users WHERE participant_id=?', (primary.pid,)).fetchone()[0]
+            db.set_meta(c, 'primary_admin_identity', json.dumps([uid, primary.pid]))
             c.execute('UPDATE premises SET active=0')
             pid = c.execute("INSERT INTO premises(text,source,active) VALUES('公共小说','fixture-book',1)").lastrowid
             vid = db.human_variant_id(c)
             source = '原小说人物站在河边。'*30
             c.execute('INSERT INTO texts(premise_id,variant_id,content,full_content,chars) VALUES(?,?,?,?,?)',
                       (pid, vid, source, source, len(source)))
-            tid = human_ai_tasks.enqueue(c, 'reader', blind.snapshot(ep))['id']
+            tid = human_ai_tasks.enqueue(c, reader.pid, blind.snapshot(ep))['id']
+        def ledger():
+            with db.read() as c:
+                return ([tuple(r) for r in c.execute('SELECT * FROM blind_calls ORDER BY rowid')],
+                        [tuple(r) for r in c.execute('SELECT * FROM site_model_calls ORDER BY rowid')])
+
         self.reply('一个信使寻找失落的信件。')
         self.reply('信使推开门，屋里很', 'length')
         # Two daily calls permit extraction and the first fragment, but not continuation.
         with patch.object(human_ai_tasks, 'DAILY_CALLS', 2):
             human_ai_tasks.process(tid)
         with db.read() as c:
-            task = human_ai_tasks.get(c, 'reader', tid)
-            self.assertEqual(task['status'], 'failed')
+            task = human_ai_tasks.get(c, reader.pid, tid)
+            self.assertEqual(task['status'], 'budget_wait')
             self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_outputs').fetchone()[0], 0)
+            fragment = tuple(c.execute('SELECT id,fragment FROM blind_cases WHERE id=?', (task['case_id'],)).fetchone())
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 2)
+            self.assertEqual(governance.totals(c, db.now()[:10])['calls'], 2)
+        before = ledger()
+        self.assertEqual(self.statuses(), ['succeeded'] * 2)
         self.assertEqual(len(self.seen), 2)
-        human_ai_tasks.control('reader', tid, 'retry')
+        # A valid reader session cannot maintain public stock, even its initiator.
+        path = '/api/admin/human-ai/tasks/' + tid + '/retry'
+        for route, body in (('/api/human-ai/tasks/' + tid + '/retry', {}),
+                            (path, {'acknowledge_uncertain': True})):
+            code, out = reader.call('POST', route, body)
+            self.assertEqual(code, 403, out)
+            with db.read() as c:
+                self.assertEqual(dict(human_ai_tasks.get(c, reader.pid, tid)), dict(task))
+            self.assertEqual(ledger(), before)
+            self.assertEqual(len(self.seen), 2)
+        code, out = primary.call('POST', path, {'acknowledge_uncertain': True})
+        self.assertEqual(code, 200, out)
+        self.assertEqual(out['task']['status'], 'queued')
+        self.assertEqual(ledger(), before)
+        self.assertEqual(len(self.seen), 2, 'Administrator recovery must not send a model request')
         self.reply('暗。他找回了信，随后独自走进雨中。'*16)
-        human_ai_tasks.process(tid)
-        human_ai_tasks.process(tid)
+        # One additional daily call is sufficient: reuse extraction and prefix.
+        with patch.object(human_ai_tasks, 'DAILY_CALLS', 3):
+            human_ai_tasks.process(tid)
+            human_ai_tasks.process(tid)
         with db.read() as c:
-            self.assertEqual(human_ai_tasks.get(c, 'reader', tid)['status'], 'ready')
+            task = human_ai_tasks.get(c, reader.pid, tid)
+            self.assertEqual(task['status'], 'ready')
+            self.assertEqual(tuple(c.execute('SELECT id,fragment FROM blind_cases WHERE id=?', (task['case_id'],)).fetchone()), fragment)
             self.assertIn('屋里很暗', c.execute('SELECT content FROM blind_outputs').fetchone()[0])
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_outputs').fetchone()[0], 1)
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM blind_calls').fetchone()[0], 3)
+            self.assertEqual(c.execute('SELECT COUNT(DISTINCT operation) FROM site_model_calls').fetchone()[0], 3)
+            self.assertEqual(governance.totals(c, db.now()[:10])['calls'], 3)
+        after = ledger()
+        self.assertEqual((after[0][:2], after[1][:2]), before, 'Paid extraction and fragment must stay unchanged')
+        self.assertEqual(self.statuses(), ['succeeded'] * 3)
         self.assertEqual(len(self.seen), 3)
 
 
