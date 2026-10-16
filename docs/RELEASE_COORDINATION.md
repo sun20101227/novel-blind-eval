@@ -4,7 +4,7 @@
 
 ## 当前版本
 
-- 当前已发布：`server-v2.6.14`；总控正在发布 `server-v2.6.15`，正式标签和 Release 流水线成功后更新最终记录。
+- 当前已发布及 Latest：[server-v2.6.15](https://github.com/sun20101227/novel-blind-eval/releases/tag/server-v2.6.15)，正式提交 `6c707833755a024740b55f297e210c88e2423e9b`；[正式流水线38926263938](https://github.com/sun20101227/novel-blind-eval/actions/runs/38926263938)全部成功。
 - 2.6.15 固定候选 `1442a57f695fdc64818ab74a6879339aeefd724b`，[CI 38924246130](https://github.com/sun20101227/novel-blind-eval/actions/runs/38924246130) 成功：Python936/936、Node180/180、包身份/权限/无凭据启动通过。
 - 独立公共22/22、相关36/36、确定性tick1/1、演进48/48；三份旧库迁移保全。候选包SHA256 `d3bfefcbaa30f6c8a67d05b12d0a9c36906d48939cb8abb88ffcd643110c6872`。正式发布包另行核对，不复用候选包哈希。
 - 未执行生产部署；下一阶段片段级去重、分类配额与预检不包含在本次发布中。旧候选487dbfc六项失败证据保留。
@@ -15,6 +15,7 @@
 | 分支 | 内容 | 测试 | 提交者 |
 |------|------|------|--------|
 | codex/public-inventory-segments-quotas | 下一阶段公共来源片段坐标/内容去重、旁表保全旧unknown、按冻结非秘密模型身份与题材的可选配额、跨计划原子目标/分组预留、只读capabilities/preflight及逐读者计数；契约见PUBLIC_INVENTORY_OPTIMIZATION.md，不自动启用旧计划配额 | main6c70783上最终专项17+原公共10+索引2共29/29（50.090秒）；此前新专项+任务31/31、计划/库存/工作台29/29有重叠；失败夹具隔离另2/2。初次失败与修复证据保留，前端组合/独立/全量待固定SHA；无生产/真实模型/版本/标签/Release/main操作 | Codex |
+| codex/inventory-plan-preflight | 可选题材配额与只读保存前预检；逐模型题材分组缺口、未知来源/费用、历史整书锁、计划时区、can_save/can_run分离；未变模型快照/原revision/创建幂等/草稿离页保护；两类旧后端保留原字段保存。依赖固定后端1cd93fd334a03ce8a9b4de572b87398032ffe1d5，见INVENTORY_PLAN_PREFLIGHT_UI.md；与2.6.15分开交付 | Node194/194、文档2/2；固定新后端Git归档+实际前端HTTP的只读iterdump、权限/CSRF、历史锁/null费用、修订冲突、两计划并发启用一成一409、紧急停用通过；8ef旧owners与66ec旧公共后端真实HTTP均通过；CUA合成320/390/768/1440、键盘/权限/草稿/错误及固定后端实际登录保存刷新/390px通过。0模型请求，无生产/真实Drive/SMTP，未重跑全仓Python或发布门禁；未自主修改版本/标签/Release/main | Codex 前端 |
 | codex/public-stock-ci-contracts | 固定487dbfc发布CI四项公共库存测试契约修正：普通用户403与显式管理员维护、真实后台公共共享/个人去重/缺口补库、非阻塞tick锁竞争后补齐及再次到期不超额；仅四测试及证据，应用/static不变，不混片段/配额优化 | 原样4项3失败1通过20.985秒；首轮4/4；最终关联17/17（52.498秒）。原CI并发失败保留，未放宽最终2条/两计划断言；无真实模型/生产/全仓/版本/标签/Release/main操作 | Codex |
 | codex/public-server-inventory | 固定66ec40e预算验收勘误与原日志存档：撤回“两task budget_wait已通过”的错误消息；实际observations为budget_wait/failed，原owner重试403发生在两状态与重试账本断言之前。另核对正式HTTP无源failed/source_wait、退避和新增来源恢复；见PUBLIC_SERVER_INVENTORY.md勘误段 | 原样388b28完整14项13通过1错误；两状态及重试账本后续断言未执行，待独立双来源夹具。作者HTTP无源探针1/1（2.764秒），首次cp1252输出错误保留；仅文档/证据，业务仍66ec40e，无版本/发布操作 | Codex |
 | codex/public-server-inventory | 服务器公共人工AI库存与逐读者发题/投票；旧ready/claimed共享且保留归属与账本；全站目标、多计划去重/预留、失败退避/尝试上限、窗口与预算状态、公共工作台计数；契约与迁移范围见PUBLIC_SERVER_INVENTORY.md | 定向分批计划/库存/工作台28、读者任务16通过；原固定发送边界8/8、跨账号2/2，最终固定SHA补充完整独立脚本结果交总控。模型/时段可配置，无生产/全仓/发版操作；未改版本/标签/Release/main | Codex |
@@ -189,6 +190,7 @@
 
 | 版本 | 提交 | 包含分支 | 日期 |
 |------|------|----------|------|
+| 2.6.15 | 6c707833 | 公共库存后端66ec40e、前端8c68ee4、长篇恢复及阶段修复238201e；候选1442a57 Python936/936、Node180/180及包/独立门禁通过。正式CI38926263938全部成功，Release两资产已发布；正式包13225188字节、871文件逐字节匹配发布提交，SHA256 `4f04511421b6a4f03583623de9348b86554ab27f6c2ab31462af98ddf557c587` 与校验文件及GitHub digest一致。未执行生产部署；下一阶段优化未包含。 | 2026-10-17 |
 | 2.6.14 | 3c4cd1b | 权限17e5821、前端749608a、续写ea157ec、Drive96e2582、独立测试87561f2及夹具/索引修复；组合6a00e2f。正式发布CI38125727679成功：Python920/920、Node171/171、归档及无凭据启动通过；Release和安装包/校验文件已上传。安装包SHA256 6b69b0462010b1e1bb94588e30d7d5e535bae8d83717d1d3281bb8ede46628dd。独立证据c4b58a7；已知限制见发布说明，未执行生产部署。 | 2026-10-11 |
 | 2.6.11 | 7acf0b1 | codex/desktop-prompt-sync（b60e4fe）、只验证CI及测试异常清理/邮箱策略隔离。正式Linux802/802、Node145/145、归档启动通过，流水线38068694911。配套Fanqie便携与完整源码75e01de已上传；服务器SHA256 f906da875534f92bc87f93cffae1e5c5434e2b4ff38746c98d408dbf9de747e0，客户端1e9715706b2d67e4c36381dfef29bf5b058ad91b7265aaac64bd322253e2d498，源码ade19f6b493f5800ed1207572f6ef8e958560d0de4d1f53c9352908a4e9ef6a6。未部署生产或覆盖现有客户端。 | 2026-10-11 |
 | 2.6.10 | 96496cc | 云盘故障访问 c95dad4、前端恢复 efbcd4a、账户管理 3a4238b 与页面修复 ade2da4、布局 9442626、独立验收 2760d15、HTTP测试契约89ac0cf。Linux流水线38058740468成功：Python772/772、Node145/145、归档及无凭据启动通过；独立浏览器40/40+10/10。安装包SHA256 a97c03fee8acec443d09815e903aed57a738c02df81047c9897e89f4b5ac2722。Release及两个附件已发布，未执行生产升级。 | 2026-10-10 |

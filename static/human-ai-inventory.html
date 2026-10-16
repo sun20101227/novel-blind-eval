@@ -22,7 +22,20 @@
     .inventory-stock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.7rem}
     .inventory-stock>div{padding:1rem;border:1px solid var(--rule);border-radius:12px;min-width:0}
     .inventory-stock dd{font-size:1.7rem;font-variant-numeric:tabular-nums;margin:.35rem 0 0}
+    .inventory .quota-row{min-width:0;margin:.75rem 0;padding:1rem;border:1px solid var(--rule);border-radius:10px}
+    .inventory .quota-row .fields{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto;align-items:end}
+    .inventory .quota-row button{min-height:48px}
+    .inventory .preflight{padding:1rem;border:1px solid var(--rule);border-radius:12px;background:var(--sheet)}
+    .inventory .preflight h3{margin-top:0}
+    .inventory .preflight p{white-space:pre-wrap}
+    .inventory .preflight-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+    .inventory .preflight-group{min-width:0;border:1px solid var(--rule);border-radius:10px;padding:1rem}
+    .inventory .preflight-group h4{margin:0 0 .5rem}
+    .inventory .preflight-issue{padding:.6rem .8rem;border-left:3px solid var(--muted)}
+    .inventory .preflight-issue[data-severity="error"]{border-left-color:var(--danger,#a33)}
+    .inventory .preflight[aria-busy="true"]{opacity:.8}
     @media(max-width:700px){.inventory{padding:1rem}.inventory .fields{grid-template-columns:1fr}.inventory-stock{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:700px){.inventory .quota-row .fields,.inventory .preflight-groups{grid-template-columns:1fr}}
   </style>
 </head>
 <body><main class="inventory">
@@ -39,7 +52,7 @@
   <h2>全站公共库存</h2>
   <div id="inventoryPublic">正在核对公共库存……</div>
   <p id="inventoryLegacy"></p>
-  <form id="inventoryForm">
+  <form id="inventoryForm" data-unsaved>
     <fieldset id="inventoryFields" disabled>
       <legend>配置当前计划</legend>
       <div class="fields">
@@ -60,13 +73,28 @@
       </div>
       <p>时段按所选 UTC 时差执行；北京时间为 UTC+8（480 分钟）。窗口结束后不再发送新请求，已发送请求可完成保存。</p>
       <p id="inventoryModelError" role="status"></p><p id="inventoryModels"></p>
-      <p>保存时分别冻结生成与提炼模型，只用于后续新任务。已有准备任务、已完成库存及未知结果保留原模型，不会因保存配置重新生成。仅启停不会重选模型。</p>
+      <p>新建计划或更改模型绑定时，分别冻结生成与提炼模型，只用于后续新任务。未更改的绑定保留原快照；已有任务、成品与未知结果不会重新生成。</p>
+      <section aria-labelledby="inventoryQuotaHeading">
+        <h2 id="inventoryQuotaHeading">题材配额（可选）</h2>
+        <p>每组使用本计划的冻结生成模型；需要不同模型时新增独立计划。未设置配额时沿用原有补库方式。</p>
+        <p id="inventoryQuotaSupport" role="status">正在核对后端能力……</p>
+        <datalist id="inventoryGenres"></datalist>
+        <div id="inventoryQuotaRows"></div>
+        <button type="button" class="ghost" id="inventoryQuotaAdd" disabled>添加题材配额</button>
+        <p>最多 16 组，每组 1～1000 份，本计划配额合计不得超过全站目标。空题材归入未知题材。启用计划中，相同模型与题材取最大配额；所有分组目标之和不得超过各计划中最大的全站目标。停用草稿的目标暂不计入全站汇总，启用前会重新检查。</p>
+      </section>
       <p id="inventoryLimits"></p>
       <p>失败和结果未知不计入健康库存。未知请求保留计费账本，需明确核验后处理，不会自动重发。停用或归档会停止后续发送，已发请求无法撤回；归档保留账本与历史任务。</p>
     </fieldset>
-    <div class="studio-actions"><button class="solid" id="inventorySave" disabled>保存计划</button><button type="button" class="ghost" id="inventoryToggle" disabled>启停计划</button><button type="button" class="ghost" id="inventoryArchive" disabled>归档计划</button><button type="button" class="ghost" id="inventoryRefresh">刷新状态（保留未保存编辑）</button></div>
+    <div class="studio-actions"><button type="button" class="ghost" id="inventoryCheck" disabled>检查当前配置</button><button class="solid" id="inventorySave" disabled>保存计划</button><button type="button" class="ghost" id="inventoryToggle" disabled>启停计划</button><button type="button" class="ghost" id="inventoryArchive" disabled>归档计划</button><button type="button" class="ghost" id="inventoryRefresh">刷新状态（保留未保存编辑）</button></div>
+    <section id="inventoryPreview" class="preflight" aria-labelledby="inventoryPreviewHeading" aria-busy="false">
+      <h3 id="inventoryPreviewHeading">保存前检查</h3>
+      <p id="inventoryPreviewState" role="status" aria-live="polite">检查当前草稿的来源、缺口、预算与时段。不会创建任务或调用模型。</p>
+      <div id="inventoryPreviewReport"></div>
+    </section>
   </form>
   <h2>本计划库存与预算</h2><pre id="inventorySummary"></pre>
+  <div id="inventoryQuotaSummary"></div>
   <h2>待核验任务与等待原因</h2><div id="inventoryConflicts"></div>
   <h2>当前计划最近 50 份准备任务</h2><div id="inventoryTasks" aria-live="polite"></div>
 </main><script src="/static/motion.js"></script><script src="/static/app.js"></script><script src="/static/human-ai-inventory.js"></script></body>
