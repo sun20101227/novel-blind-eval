@@ -161,6 +161,7 @@
 | codex/public-stock-acceptance | 独立追加全站最后一次额度双worker真实HTTP测试、不可变旧库捕获工具和脱敏证据；旧main真实scheduler生成7ready/3failed/1uncertain及真实claim变体，数据库只留本地忽略目录；见PUBLIC_STOCK_ACCEPTANCE.md。后端/前端固定SHA与迁移契约仍待交 | 新增1项失败：发送/额度各1、账本重试不变及无泄漏通过，但两task均failed应budget_wait；累计14个不同发送方法分批10过4红，非单轮。两份旧快照hash已固定，尚未新候选迁移；原8项/13项断言保留。仅测试/工具/报告，无业务/版本/main/标签/Release操作 | Codex 独立验收 |
 
 | codex/public-stock-acceptance | 固定公共组合866b9f8（后端66ec40e+前端8c68ee4）独立22项、旧SQLite副本迁移3份、权限与模型失效领取、双源预算重试、去重与20次上限、unknown保全；新增3工具与原始失败/最终证据，见PUBLIC_STOCK_ACCEPTANCE.md。三份DB只留忽略outputs | 22/22（73.790秒）及Node180/180；真实HTTP控制器/双账号与CUA三页四尺寸通过，业务hash前后相同。保留原14项13过1权限错误、admin-only单源失败及字数夹具首失败；适配不改原工具/断言。最终含writing全量/包待固定SHA；无业务/版本/main/标签/Release或生产操作 | Codex 独立验收 |
+| codex/fragment-quota-acceptance | aea7077c93497b19aaef228a123c3caa33140b6a：下一阶段片段去重、模型题材配额、只读预检独立验收标准与契约快照；覆盖legacy整书锁/unknown、跨计划原子目标、紧急停用、冻结模型身份、公开信息脱敏及旧计划迁移。仅测试/证据/文档，见FRAGMENT_QUOTA_ACCEPTANCE.md；不修改487dbfc发布组合 | 固定旧业务66ec40e归档6/6（10.703秒），含真实loopback HTTP；首轮5/6为单轮非阻塞tick假设，改多轮后通过并保留证据。同书另一片段仍被拒绝是旧基线限制；新功能/浏览器/全仓待实现固定SHA，未称通过。零真实模型/Google/生产；未改版本/标签/Release，main仅追加本行 | Codex 独立验收 |
 
 ## 已合并功能记录
 
