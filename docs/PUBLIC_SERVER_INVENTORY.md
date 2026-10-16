@@ -139,3 +139,20 @@ HTTP/浏览器组合通过及Node180/180，独立后端验收仍待完成；发�
 首次探针在输出中文 JSON 时触发本机 cp1252 编码错误，未记为通过；
 [该错误日志](evidence/public-server-inventory/66ec40e/source-wait-http-66ec40e.txt) 一并保留。
 最终探针修正输出编码并追加退避/新来源检查后通过，没有修改业务代码或独立预算脚本。
+
+## 487dbfc 发布 CI 的公共库存测试契约修正
+
+原 Linux CI `38920279764` 的四处公共库存失败均保留：普通读者取消公共任务应为 403；后台库存 owner 已为服务器；领取共享成品不减少全站库存；非阻塞 tick 的同波竞争不能保证两次成功。本次只改四个测试文件，应用与 static 树相对固定候选 `487dbfc2a1cd447b3ffee7c0bfb17b821395a661` 无差异。
+
+- 远端元数据锁测试先验证原请求者取消返回 403，再以显式管理员服务调用取消；取消线程异常回传主测试，保持两秒内取消、不发送、无调用/成品记录断言。
+- 共享下载池保留 Alice HTTP 取消 403 和失败任务未改变的负例，随后以管理员服务边界维护。reader-created 公共任务没有计划维护 HTTP 路由，不为测试新增或放宽接口。
+- HTTP 旅程运行真实后台 worker：无需浏览器预热即备好一项；两个读者复用同一对、各自投票且重复投票幂等、个人已读不再候选；领取后真实 scheduler wake 不新增。通过主管理员 API 将目标 1 提到 2 才补齐第二项，调用总计四次；停用保留成品与预算账本。
+- 并发用例强制持锁，八次竞争 tick 均不进入；释放后三波调度最终必须精确两条、分属两个计划，每波均不超二。再次令计划到期后并发八次，任务逐行不变且不调用模型。原同书去重断言仍保留。
+
+本机原样四项 **3 失败、1 通过，20.985 秒**；并发本次通过不抵消原 CI 的 `1 != 2`。首轮修正四项 **4/4，15.344 秒**。增加再次到期断言后，关联四模块中的 **17/17，52.498 秒**（仅 InventoryJourney 类，未运行无关长篇旅程）。命令：
+
+```text
+python -X utf8 -B -m unittest -v test_arena_remote_guard test_arena_user_journeys.InventoryJourney test_public_server_inventory test_shared_download_pool
+```
+
+从仓库根目录执行并设置 `PYTHONPATH=tests`。逐字节[原失败](evidence/public-server-inventory/ci-38920279764/before.txt)、[首轮四项](evidence/public-server-inventory/ci-38920279764/after-four.txt)、[最终17项](evidence/public-server-inventory/ci-38920279764/final-seventeen.txt)与[文件哈希清单](evidence/public-server-inventory/ci-38920279764/manifest.json)一并保存。未运行本机全量；其余 CI 失败由对应负责人处理，组合与正式发布门禁仍由总控负责。片段/配额/预检新优化未混入本修复。
