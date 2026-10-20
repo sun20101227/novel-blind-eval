@@ -31,7 +31,8 @@ async function fixture({seen = false, done = false, configured = true, taskApi} 
   const timers=[];
   const context = { $:element, header() {}, toast:m=>messages.push(m), on() {}, setTimeout:fn=>timers.push(fn),
     esc:s=>String(s).replace(/</g,'&lt;'), matchMedia:()=>({matches:false}), getSelection:()=>({removeAllRanges(){}}),
-    crypto:require("node:crypto").webcrypto, window:{scrollTo(){}}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
+    crypto:require("node:crypto").webcrypto, window:{scrollTo(){}},
+    Annotations:{create:()=>({load(){},clear(){},items:()=>[],flush(){},lock(){},setOthers(){},refresh(){},busy:()=>false})}, localStorage:{getItem:()=>seen?'1':null,setItem(){}},
     document:{querySelector:()=>null, querySelectorAll:s=>s==='[data-mode]'?modes:[], addEventListener:(k,fn)=>handlers[k]=fn},
     api:async (path, options) => {
       calls.push({path, options});

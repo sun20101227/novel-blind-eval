@@ -1,0 +1,92 @@
+/* 阅读批注：正文高亮、选中后的小工具条、可收起的批注栏（宽屏推开正文，窄屏从底部弹出） */
+.ann-mark{color:inherit;border-radius:2px;cursor:pointer;padding:.1em 0}
+.ann-mark.ann-ai{background:var(--bad-bg);box-shadow:inset 0 -2px 0 var(--bad)}
+.ann-mark.ann-human{background:var(--good-bg);box-shadow:inset 0 -2px 0 var(--good)}
+.ann-mark.ann-note{background:var(--note-bg);box-shadow:inset 0 -2px 0 var(--note)}
+.ann-mark.ann-other{background:transparent;box-shadow:none;text-decoration:underline dashed;text-underline-offset:.3em;text-decoration-thickness:1.5px}
+.ann-mark.ann-other.ann-ai{text-decoration-color:var(--bad)}.ann-mark.ann-other.ann-human{text-decoration-color:var(--good)}.ann-mark.ann-other.ann-note{text-decoration-color:var(--note)}
+.ann-mark.ann-active{outline:2px solid var(--ink);outline-offset:1px}
+/* 悬停加深一点，提示可以点开 */
+@media(hover:hover){
+  .ann-mark.ann-ai:not(.ann-other):hover{background:color-mix(in srgb,var(--bad) 32%,transparent)}
+  .ann-mark.ann-human:not(.ann-other):hover{background:color-mix(in srgb,var(--good) 30%,transparent)}
+  .ann-mark.ann-note:not(.ann-other):hover{background:color-mix(in srgb,var(--note) 30%,transparent)}
+  .ann-mark.ann-other:hover{text-decoration-thickness:2.5px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+}
+.ann-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.5em;height:1.5em;margin-left:.4em;padding:0 .35em;border:1px solid var(--rule);border-radius:999px;background:var(--paper);color:var(--muted);font:500 .7rem/1 var(--sans);text-indent:0;vertical-align:.2em;cursor:pointer;user-select:none;-webkit-user-select:none}
+.ann-count:hover{border-color:var(--muted);color:var(--ink)}
+
+/* 选中工具条：和 Claude 一样跟随主题（浅色白底、深色深灰底），图标按钮 + 分隔线 + 即时提示 */
+.ann-bar{position:fixed;z-index:25;display:flex;align-items:center;gap:2px;padding:4px;background:var(--sheet);color:var(--ink);border:1px solid var(--rule);border-radius:12px;box-shadow:0 8px 24px #0000001f,0 2px 6px #00000014}
+.ann-bar-in{animation:ann-bar-in 120ms var(--motion-ease)}
+@keyframes ann-bar-in{from{opacity:0;transform:translateY(4px)}}
+.ann-bar button{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:transparent;color:inherit}
+.ann-bar button svg{width:18px;height:18px}
+.ann-bar button:hover,.ann-bar button:focus-visible{background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.ann-bar button[data-k="ai"]:hover{color:var(--bad)}.ann-bar button[data-k="human"]:hover{color:var(--good)}
+.ann-bar-label{display:none}
+@media(pointer:coarse){
+  .ann-bar button{width:auto;padding:0 10px;grid-auto-flow:column;gap:5px;font-size:13px}
+  .ann-bar-label{display:inline}
+  .ann-bar button::after{display:none}
+}
+.ann-bar-sep{width:1px;height:18px;margin:0 3px;background:var(--rule)}
+.ann-bar button::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);padding:3px 8px;border-radius:6px;background:var(--ink);color:var(--paper);font-size:12px;line-height:1.5;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 80ms}
+.ann-bar button:hover::after,.ann-bar button:focus-visible::after{opacity:1}
+.ann-tab svg,.ann-close svg{width:15px;height:15px;flex:none}
+
+.ann-tab{position:fixed;z-index:14;right:0;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 7px;border:1px solid var(--rule);border-right:0;border-radius:10px 0 0 10px;background:var(--sheet);color:var(--muted);font-size:12px;box-shadow:0 2px 10px #00000010}
+.ann-tab span{writing-mode:vertical-rl;letter-spacing:.15em}
+.ann-tab b{min-width:1.6em;padding:1px 4px;border-radius:999px;background:var(--accent);color:var(--sheet);font-weight:600;font-size:11px;text-align:center}
+.ann-tab:hover{color:var(--ink)}
+.ann-tab.ann-pulse b{animation:ann-pulse .5s var(--motion-ease)}
+@keyframes ann-pulse{50%{transform:scale(1.35)}}
+
+.ann-panel{position:fixed;z-index:16;top:0;right:0;bottom:0;width:340px;display:flex;flex-direction:column;background:var(--sidebar);border-left:1px solid var(--rule)}
+.ann-panel.ann-floating{box-shadow:-14px 0 36px #00000022}
+.ann-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 4px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--paper);font-size:13px}
+.ann-undo .link{color:var(--paper);text-decoration:underline;font-size:13px}
+.ann-head{display:flex;align-items:center;justify-content:space-between;padding:18px 16px 10px 20px}
+.ann-head h2{margin:0;font-size:16px;display:flex;gap:8px;align-items:baseline}
+.ann-close{border:0;background:transparent;color:var(--muted);padding:6px;border-radius:6px;display:grid;place-items:center}
+.ann-close:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.ann-body{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:4px 16px 24px;display:flex;flex-direction:column;gap:8px}
+.ann-body h3{margin:12px 4px 2px;font-size:12px;font-weight:500;color:var(--muted);display:flex;gap:6px}
+.ann-empty,.ann-note{margin:6px 4px;line-height:1.7}
+.ann-card{background:var(--sheet);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6;cursor:default}
+.ann-card.active{border-color:var(--ink)}
+.ann-card.editing{border-color:var(--pick);box-shadow:0 0 0 2px var(--pick-soft)}
+.ann-card-other{background:transparent}
+.ann-card-head{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+.ann-kind{font-size:11px;border-radius:6px;padding:1px 7px}
+.ann-kind.ann-ai{background:var(--bad-bg);color:var(--bad)}.ann-kind.ann-human{background:var(--good-bg);color:var(--good)}.ann-kind.ann-note{background:var(--note-bg);color:var(--note)}
+.ann-side{font-size:11px;color:var(--muted)}
+.ann-quote,.ann-quote-static{display:block;width:100%;margin:0 0 4px;padding:0 0 0 8px;border:0;border-left:2px solid var(--rule);background:none;text-align:left;font:13px/1.7 var(--serif);color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.ann-quote{cursor:pointer}.ann-quote:hover{color:var(--ink);border-left-color:var(--muted)}
+.ann-tagline{font-size:11px;color:var(--muted);margin-bottom:2px}
+.ann-comment{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ann-actions{display:flex;gap:12px;align-items:center;margin-top:6px}
+.ann-actions .link{font-size:12px;text-decoration:none}
+.ann-actions .grow{flex:1}
+.ann-actions .solid,.ann-actions .ghost{min-height:30px;padding:4px 12px;font-size:12px}
+.ann-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0}
+.ann-kinds button{border:1px solid var(--rule);background:transparent;border-radius:6px;padding:4px 0;font-size:12px}
+.ann-kinds button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
+.ann-tags{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+.ann-tag-hint{flex-basis:100%;font-size:11px}
+.ann-tags .chip:disabled{opacity:.4;cursor:not-allowed}
+.ann-tags .chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--sheet)}
+.ann-card textarea{width:100%;font-size:13px;min-height:4.5em}
+
+/* 宽屏：批注栏常驻右边，正文和底栏让出位置 */
+html.ann-docked body{padding-right:340px}
+html.ann-docked body .bar{right:340px}
+/* 窄屏：从底部弹出，盖住底栏，收起后回到投票 */
+@media(max-width:1099px){
+  .ann-panel{top:auto;left:0;width:auto;max-height:70vh;max-height:70dvh;z-index:26;border-left:0;border-top:1px solid var(--rule);border-radius:14px 14px 0 0;box-shadow:0 -10px 34px #00000024;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .ann-tab{top:76px;transform:none;flex-direction:row;padding:7px 10px;right:12px;border:1px solid var(--rule);border-radius:999px}
+  .ann-tab span{writing-mode:horizontal-tb;letter-spacing:0}
+  .ann-tab.ann-tab-inline{position:static;padding:2px 10px;box-shadow:none;background:transparent}
+}
+@media(min-width:1001px) and (max-width:1099px){.ann-tab{top:20px}}
+@media(prefers-reduced-motion:reduce){.ann-tab.ann-pulse b,.ann-bar-in{animation:none}}
